@@ -52,14 +52,14 @@ extension fills out the application on the company's own page. It attaches the r
 picked and shows the questions that still need you. You look it over and send it.
 
 After that it keeps track of where each application stands, gathers your interviews in one
-place and puts together a basic prep sheet for each one. You can also connect your own AI
+place and can put together a basic prep sheet for each one. You can also connect your own AI
 assistant, which reads the job emails and keeps your applications up to date.
 
 ## How Role Runway is built
 
-The website is Next.js and the API is FastAPI on PostgreSQL. It runs on Google Cloud Run
-behind Cloudflare, with slower work like making PDFs handed to a queue. The extension is
-plain JavaScript on Chrome's Manifest V3.
+The website is Next.js and the API is FastAPI on PostgreSQL. Cloudflare serves the site
+and the API runs on Google Cloud Run, with slower work like making PDFs handed to a queue.
+The extension is plain JavaScript on Chrome's Manifest V3.
 
 Job postings are public and the same for everyone, so Role Runway collects each one once and
 shares it between accounts. It reads company job boards four times a day, spaced out so no
