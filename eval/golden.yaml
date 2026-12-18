@@ -38,7 +38,7 @@ cases:
     must_include: ['Azure', '100\s?million']
   # ---------------------------------- portfolio on About Basel (owner, 2026-10-09)
   # About Basel also retrieves corpus/portfolio/ (prompt v22). A project's facts stay
-  # with that project: RAG is this site's, never GoalBuddy's or Buildpair's.
+  # with that project: RAG is this site's, never another project's.
   - id: me-portfolio-buildpair
     origin: new
     corpus: about_me
@@ -60,6 +60,27 @@ cases:
       - Each space has its own Durable Object that owns its
     must_include: ['React Native|Expo', 'Cloudflare|Durable Object']
     must_not_include: ['\bRAG\b', 'Redis', 'Bedrock']
+  - id: me-portfolio-role-runway
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Tell me about Role Runway.
+    expected_sources: [corpus/portfolio/role-runway.md]
+    gold_snippets:
+      - fills out the application on the company's own page
+    must_include: ['Role Runway', 'resume', 'application|job']
+  - id: me-portfolio-role-runway-stack
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: What is Role Runway built with?
+    expected_sources: [corpus/portfolio/role-runway.md]
+    gold_snippets:
+      - The website is Next.js and the API is FastAPI on PostgreSQL
+    must_include: ['FastAPI', 'Next\.js', 'Postgre']
+    must_not_include: ['\bRAG\b', 'Redis', 'Bedrock']
   - id: me-portfolio-rag-scope
     origin: new
     corpus: about_me
@@ -69,7 +90,7 @@ cases:
     expected_sources: [private/projects.md]
     gold_snippets: [RAG]  # the technique name only: no About Basel text here
     must_include: ['basel\.engineering|this site|Glassbox|portfolio site']
-    must_not_include: ['GoalBuddy', 'Buildpair']
+    must_not_include: ['GoalBuddy', 'Buildpair', 'Role Runway']
   - id: me-portfolio-projects
     origin: new
     corpus: about_me
