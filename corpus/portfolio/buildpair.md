@@ -3,7 +3,7 @@ title: Buildpair
 one_liner: A to-do app you share with the few people who keep you honest.
 kind: personal
 year: 2026
-order: 1
+order: 2
 stack: [React Native, Cloudflare Workers, Durable Objects, TypeScript, Expo, Hono, D1, Drizzle, Zod]
 links:
   code: https://github.com/hacka-tron/buildpair
