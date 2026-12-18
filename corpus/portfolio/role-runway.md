@@ -16,7 +16,7 @@ visuals:
     alt: Apply page listing open software roles, each with a match score, pay range and an Open and fill button
     caption: New roles scored against your resume.
     aspect: "16/10"
-  - src: role-runway/form.png
+  - src: role-runway/form-v2.png
     alt: A job application filled in with name, contact details, resume and work authorization, with the Role Runway panel showing two questions left to answer
     caption: The extension fills out the form and lists what is left for you.
     aspect: "16/10"
