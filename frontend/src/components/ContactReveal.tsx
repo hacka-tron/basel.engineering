@@ -28,13 +28,15 @@ function ContactReveal() {
       type="button"
       onClick={() => { void copy() }}
       aria-label="Copy email"
-      className="boop group relative flex size-11 shrink-0 items-center justify-center rounded-full text-primary"
+      className="group relative flex size-11 shrink-0 items-center justify-center rounded-full text-primary"
     >
-      <EnvelopeIcon />
+      {/* The tilt is on the icon, never the button: a transform would trap the
+          bubble below in the button's layer, behind the panel under the header. */}
+      <span className="boop flex size-full items-center justify-center"><EnvelopeIcon /></span>
       {/* Tooltip while idle (hover/focus), the result after a click. */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute right-0 top-full z-20 mt-1 whitespace-nowrap rounded-xl bg-canvas px-3 py-1.5 text-sm font-medium text-primary shadow-lg on-sheet ${
+        className={`pointer-events-none absolute right-0 top-full z-20 mt-1 whitespace-nowrap rounded-xl bg-primary px-3 py-1.5 text-sm font-semibold text-panel shadow-lg ${
           result ? 'block' : 'hidden [@media(hover:hover)]:group-hover:block group-focus-visible:block'
         }`}
       >
