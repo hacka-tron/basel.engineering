@@ -3,7 +3,7 @@ import { useCopyEmail } from '../hooks/useCopyEmail'
 /** Sized like the GitHub mark beside it (24px, 28px from sm); the tight viewBox makes the envelope fill it optically. */
 function EnvelopeIcon() {
   return (
-    <svg viewBox="2 2 20 20" className="size-6 sm:size-7 md:size-6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="2 2 20 20" className="size-6 sm:size-7 md:size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="3" y="5" width="18" height="14" rx="2" />
       <path d="m3.5 6.5 8.5 6.5 8.5-6.5" />
     </svg>
@@ -28,13 +28,13 @@ function ContactReveal() {
       type="button"
       onClick={() => { void copy() }}
       aria-label="Copy email"
-      className={`group relative flex size-11 shrink-0 items-center justify-center transition-colors hover:text-primary md:size-auto ${result ? 'text-primary' : 'text-muted'}`}
+      className="boop group relative flex size-11 shrink-0 items-center justify-center rounded-full text-primary"
     >
       <EnvelopeIcon />
       {/* Tooltip while idle (hover/focus), the result after a click. */}
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute right-0 top-full z-20 mt-1 whitespace-nowrap rounded-[3px] border border-hairline bg-panel px-2 py-1 text-xs font-normal text-primary shadow-lg ${
+        className={`pointer-events-none absolute right-0 top-full z-20 mt-1 whitespace-nowrap rounded-xl bg-canvas px-3 py-1.5 text-sm font-medium text-primary shadow-lg on-sheet ${
           result ? 'block' : 'hidden [@media(hover:hover)]:group-hover:block group-focus-visible:block'
         }`}
       >

@@ -163,7 +163,7 @@ class _LockRedis:
 
 def test_capacity_reports_cooldown_while_real_burst_lock_is_held(monkeypatch):
     # Codex review: another visitor's lock must show every visitor the
-    # simulated state, not a tiger that promises a real burst.
+    # simulated state, not a label that promises a real burst.
     from services.glassbox.api import capacity
 
     monkeypatch.setenv("REDIS_URL", "redis://unused")
@@ -192,7 +192,7 @@ def test_capacity_falls_through_to_node_check_without_a_lock(monkeypatch):
 
 def test_capacity_denies_when_the_cooldown_lock_cannot_be_read(monkeypatch):
     # Codex review: a failed lock read must not fall through to a node check
-    # that could show the tiger for a burst that can't take the lock.
+    # that could promise a real run for a burst that can't take the lock.
     from services.glassbox.api import capacity
 
     monkeypatch.setenv("REDIS_URL", "redis://unused")

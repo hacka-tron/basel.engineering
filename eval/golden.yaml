@@ -917,7 +917,7 @@ cases:
     gold_snippets:
       - live free memory (allocatable minus current usage) is at least 512 MiB
       - That is a 5-minute cooldown shared by every visitor.
-      - After a real burst the global 5-minute cooldown switches the icon to the bunny
+      - the global 5-minute cooldown after one is still running, the button plays a simulation instead
     must_include: ['512\s?MiB', '\b(5|five)[- ]?min|\bEX 300\b|\b300[- ]?s(ec(ond)?s?)?\b', 'simulat']
     # Prompt v19 (owner, live 2026-10-05): this answer ended with "Sources: 1, 4, 5, 9".
     must_not_include: ['(?im)^sources?:']
