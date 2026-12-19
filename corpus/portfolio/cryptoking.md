@@ -8,7 +8,7 @@ stack: [Angular, Node.js, Express, MongoDB, TypeScript, AWS Lambda]
 links:
   live: https://cryptoking.fyi
   code: https://github.com/hacka-tron/CryptoKing
-cover: cryptoking/cover.png
+cover: cryptoking/logo.png
 visuals:
   - src: cryptoking/wallet.png
     alt: CryptoKing wallet page listing dollars, Bitcoin, Ethereum and Solana with a Sell button beside each coin
