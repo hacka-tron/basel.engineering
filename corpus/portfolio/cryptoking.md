@@ -51,5 +51,4 @@ Looking back at your own first code is humbling. When I cleaned it up in 2026, I
 the server never checked who owned a wallet, so one player could have spent another player's
 money. Logging in with an unknown email could crash the whole server.
 
-I fixed those and left the design alone. These days I check who is allowed to do what before
-I build anything else.
+I fixed those and left the design alone.
