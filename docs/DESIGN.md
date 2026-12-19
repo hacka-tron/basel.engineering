@@ -523,7 +523,7 @@ spec:
 3. API adds 300 synthetic jobs to `retrieval:jobs` (flag `synthetic=1`, about 200 ms simulated work each). No LLM calls, no Bedrock calls (embeddings come from cache).
 4. Backlog exceeds the KEDA target; workers scale up toward 3 within 10 to 20 seconds.
 5. Frontend watches `/api/cluster/stream`; each worker pod appears as a small face on the worker node (a tiger, or a bunny during a stress test), with a live backlog counter.
-6. Backlog drains; after the HPA's 45-second scale-down stabilization window, workers drop back to 1 and the dots disappear (about a minute).
+6. Backlog drains; after the HPA's 45-second scale-down stabilization window, workers drop back to 1 and the extra faces disappear (about a minute).
 
 While KEDA is suspended (§9.3) the live free memory is also below the 512 MiB gate, so the capacity check says no and every click plays the simulation.
 
