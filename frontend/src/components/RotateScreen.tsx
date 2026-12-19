@@ -55,20 +55,20 @@ function RotateScreen() {
       aria-modal="true"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className="fixed inset-0 z-[100] flex h-dvh flex-col items-center justify-center gap-4 bg-canvas px-6 text-center font-mono text-primary outline-none"
+      className="fixed inset-0 z-[100] flex h-dvh flex-col items-center justify-center gap-4 bg-panel px-6 text-center font-sans text-primary outline-none on-ground"
     >
-      <svg viewBox="0 0 24 24" className="rotate-upright size-12 text-cyan" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="rotate-upright size-12 text-accent" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="6.5" y="2" width="11" height="20" rx="2" />
         <path d="M10.5 18.5h3" />
       </svg>
-      <h1 id={titleId} className="max-w-[32ch] text-[13px] leading-[1.6]">
+      <h1 id={titleId} className="max-w-[32ch] text-[15px] leading-[1.6]">
         Turn your phone upright to use basel.engineering
       </h1>
       <a
         href={GITHUB_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex min-h-11 items-center gap-2 px-2 text-xs text-muted transition-colors hover:text-primary"
+        className="inline-flex min-h-11 items-center gap-2 px-2 text-sm text-muted transition-colors hover:text-primary"
       >
         {FULL_NAME}
         <span aria-hidden="true">·</span>

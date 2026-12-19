@@ -74,8 +74,8 @@ export function useStressTest(onVisual?: () => void, onReal?: () => void): Stres
   }, [])
 
   // A real burst holds the server's demo lock for its cooldown. Until it
-  // expires, show the bunny and simulate; afterwards recheck capacity so the
-  // tiger comes back only if there's still room. Counts down to a deadline
+  // expires, presses are simulated; afterwards recheck capacity, so the next
+  // one is real only if there's still room. Counts down to a deadline
   // rather than decrementing per tick, since background tabs throttle timers.
   const startRealCooldown = useCallback((seconds: number) => {
     if (realIntervalRef.current !== null) window.clearInterval(realIntervalRef.current)

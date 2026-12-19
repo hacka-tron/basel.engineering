@@ -19,7 +19,7 @@ function Arrow({ direction }: { direction: 'left' | 'right' }) {
   )
 }
 
-const NAV_BUTTON = 'flex size-11 shrink-0 items-center justify-center rounded-[3px] border border-hairline bg-panel text-muted transition-colors hover:text-primary disabled:opacity-30 disabled:hover:text-muted focus-visible:outline-1 focus-visible:outline-cyan'
+const NAV_BUTTON = 'flex size-11 shrink-0 items-center justify-center rounded-full bg-canvas text-primary disabled:opacity-30 focus-visible:outline-1 focus-visible:outline-accent'
 
 function Lightbox({ project, index, onIndex, onClose }: { project: Project; index: number; onIndex: (index: number) => void; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -59,18 +59,18 @@ function Lightbox({ project, index, onIndex, onClose }: { project: Project; inde
       onCancel={(event) => { event.preventDefault(); onClose() }}
       // A tap on the backdrop area (the dialog itself, not its content) closes.
       onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
-      className="m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-black/90 p-4 font-mono text-primary backdrop:bg-transparent [@media(prefers-reduced-transparency:reduce)]:bg-black"
+      className="m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-black/90 p-4 font-sans text-primary on-ground backdrop:bg-transparent [@media(prefers-reduced-transparency:reduce)]:bg-black"
     >
       <div className="pointer-events-none flex h-full flex-col items-center justify-center gap-3">
-        <button type="button" aria-label="Close visuals" onClick={onClose} className="pointer-events-auto absolute right-2 top-2 flex size-11 items-center justify-center rounded-[3px] text-xl text-muted transition-colors hover:text-primary focus-visible:outline-1 focus-visible:outline-cyan">✕</button>
+        <button type="button" aria-label="Close visuals" onClick={onClose} className="pointer-events-auto absolute right-2 top-2 flex size-11 items-center justify-center rounded-xl text-xl text-muted transition-colors hover:text-primary focus-visible:outline-1 focus-visible:outline-accent">✕</button>
         <img
           src={visual.src}
           alt={visual.alt}
           width={visual.width}
           height={visual.height}
-          className="pointer-events-auto h-auto max-h-[calc(100dvh-9rem)] w-auto max-w-full rounded-[3px] object-contain"
+          className="pointer-events-auto h-auto max-h-[calc(100dvh-9rem)] w-auto max-w-full rounded-xl object-contain"
         />
-        <div className="pointer-events-auto flex max-w-full items-center gap-3 text-[13px] leading-[1.6]">
+        <div className="pointer-events-auto flex max-w-full items-center gap-3 text-[15px] leading-[1.6]">
           {controls && <button type="button" aria-label="Previous visual" disabled={index === 0} onClick={() => onIndex(index - 1)} className={NAV_BUTTON}><Arrow direction="left" /></button>}
           <p className="min-w-0 text-center">
             {controls && <span className="text-muted">{index + 1} / {count}</span>}
@@ -138,12 +138,12 @@ export function VisualsGallery({ project }: { project: Project }) {
                 type="button"
                 onClick={(event) => { openerRef.current = event.currentTarget; setLightbox(index) }}
                 aria-label={`Open ${visual.alt} full screen`}
-                className="block rounded-[3px] transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan"
+                className="block rounded-xl transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 {/* Fixed height, width from the declared aspect: a 9:19.5 phone shot sits beside 16:10 ones, and nothing shifts as images load. */}
-                <img src={visual.src} alt="" width={visual.width} height={visual.height} loading="lazy" decoding="async" style={{ aspectRatio: `${visual.width} / ${visual.height}` }} className="block h-[clamp(9rem,42vw,15rem)] w-auto max-w-none rounded-[3px] border border-hairline bg-canvas object-cover" />
+                <img src={visual.src} alt="" width={visual.width} height={visual.height} loading="lazy" decoding="async" style={{ aspectRatio: `${visual.width} / ${visual.height}` }} className="block h-[clamp(9rem,42vw,15rem)] w-auto max-w-none rounded-xl border border-hairline bg-canvas object-cover" />
               </button>
-              {visual.caption && <figcaption className="mt-1.5 break-words text-xs leading-snug text-muted">{visual.caption}</figcaption>}
+              {visual.caption && <figcaption className="mt-1.5 break-words text-sm leading-snug text-muted">{visual.caption}</figcaption>}
             </figure>
           </li>
         ))}
@@ -151,8 +151,8 @@ export function VisualsGallery({ project }: { project: Project }) {
       {galleryControlsShown(count) && (
         <div className="mt-1 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2" aria-hidden="true">
-            {project.visuals.map((visual, index) => <span key={`${index}:${visual.src}`} className={`size-1.5 rounded-full ${index === current ? 'bg-cyan' : 'bg-hairline'}`} />)}
-            <span className="ml-1 text-xs text-muted">{current + 1} / {count}</span>
+            {project.visuals.map((visual, index) => <span key={`${index}:${visual.src}`} className={`size-1.5 rounded-full ${index === current ? 'bg-accent' : 'bg-hairline'}`} />)}
+            <span className="ml-1 text-sm text-muted">{current + 1} / {count}</span>
           </div>
           {/* Phones swipe; desktop gets buttons. */}
           <div className="hidden gap-2 md:flex">

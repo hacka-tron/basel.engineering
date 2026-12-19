@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { deselectsOnKey } from '../lib/detailsPanel'
 import { scrollTopForItem } from '../lib/detailsSheet'
 import type { Project } from '../lib/portfolio'
-import { PORTFOLIO_DETAILS_HINT, PORTFOLIO_EMPTY_TEXT, portfolioHeading } from '../lib/portfolioView'
+import { PORTFOLIO_DETAILS_HINT, PORTFOLIO_EMPTY_TEXT } from '../lib/portfolioView'
 import { DetailsSheet, LockedBar } from './DetailsSheet'
 import ProjectCard from './ProjectCard'
 import ProjectDetails from './ProjectDetails'
@@ -101,10 +101,10 @@ function PortfolioPanel({ projects, phone = false, selectedSlug, answerText, onS
   }, [hasSelection, deselect])
 
   return (
-    <section aria-label="Projects" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel">
+    <section aria-label="Projects" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel text-primary on-ground md:rounded-[2.25rem]">
       {/* Desktop title bar; on phones the toggle already says where you are. */}
-      <div className="flex shrink-0 items-center max-md:sr-only md:min-h-14 md:border-b md:border-hairline md:px-7">
-        <h2 className="text-xs font-medium text-primary">{portfolioHeading(projects.length)}</h2>
+      <div className="flex shrink-0 items-center max-md:sr-only md:px-3 md:pb-1 md:pt-6">
+        <h2 className="font-display text-[2.125rem] leading-none">Projects</h2>
       </div>
       <div
         ref={listRef}
@@ -114,12 +114,12 @@ function PortfolioPanel({ projects, phone = false, selectedSlug, answerText, onS
         onClick={hasSelection ? (event) => {
           if (phone || !(event.target as HTMLElement).closest('button, a')) deselect('pointer')
         } : undefined}
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-3 md:px-7 md:py-5"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-3 md:px-3 md:py-4"
       >
         {projects.length === 0 ? (
-          <p ref={setFocusTarget} tabIndex={-1} className="max-w-[65ch] text-[13px] leading-[1.6] text-muted outline-none">{PORTFOLIO_EMPTY_TEXT}</p>
+          <p ref={setFocusTarget} tabIndex={-1} className="max-w-[65ch] text-[15px] leading-[1.6] text-muted outline-none">{PORTFOLIO_EMPTY_TEXT}</p>
         ) : (
-          <ul inert={phone && hasSelection} className={`grid grid-cols-1 gap-3 min-[390px]:grid-cols-2 min-[390px]:gap-2 md:gap-4 xl:grid-cols-3 ${phone && hasSelection ? 'pointer-events-none' : ''}`}>
+          <ul inert={phone && hasSelection} className={`grid grid-cols-1 gap-4 min-[390px]:grid-cols-2 min-[390px]:gap-x-3 min-[390px]:gap-y-6 md:gap-x-7 md:gap-y-8 ${phone && hasSelection ? 'pointer-events-none' : ''}`}>
             {projects.map((project, index) => (
               <li key={project.slug} data-project={project.slug} className="min-w-0">
                 <ProjectCard

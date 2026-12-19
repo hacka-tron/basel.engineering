@@ -103,4 +103,4 @@ Tests: `pytest services/tests -q` (needs the MySQL and Redis containers above) a
 
 ## Credits
 
-The tiger and rabbit status icons are from Microsoft's [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) (high-contrast set), MIT licensed.
+Typefaces: [Bagel Fat One](https://github.com/JAMO-TYPEFACE/BagelFat) and [Figtree](https://github.com/erikdkennedy/figtree), both under the SIL Open Font License 1.1.
