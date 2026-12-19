@@ -169,7 +169,7 @@ KEDA is installed but suspended since the 2026-09-30 memory incident (its Flux K
 
 1. Browser sends `POST /api/ask` with `{question, corpus}` and receives a Server-Sent Events (SSE) stream.
 2. **API** assigns a `request_id`, checks the per-IP rate limit, embeds the question (embedding cache first), and checks the **semantic answer cache**. On a hit, it replays the cached answer and trace and finishes.
-3. On a miss, the API adds a job to the Redis Stream `retrieval:jobs` and subscribes to `trace:{request_id}`.
+3. On a miss, the API adds a job to the Redis Stream `retrieval:questions` and subscribes to `trace:{request_id}`.
 4. A **retrieval worker** reads the job via its consumer group, runs vector search in Redis, fetches full chunk text and metadata from MySQL (through a chunk cache), and publishes trace events plus the final ranked chunks.
 5. The API builds the prompt from the retrieved chunks, calls the **LLM**, and streams tokens to the browser.
 6. The API writes the answer to the semantic cache, logs the query to MySQL, and sends a `done` event with totals.
@@ -221,7 +221,7 @@ A job queue is more than this traffic needs. It exists to demonstrate backpressu
 ### 6.3 Retrieval worker
 
 - Same codebase and image as the API, different entrypoint (`python -m services.glassbox.worker.main`).
-- Consumes `retrieval:jobs` with `XREADGROUP` (group `workers`, one message at a time), acks with `XACK` after publishing results.
+- Consumes `retrieval:questions` (visitors' questions), then `retrieval:jobs` (stress-test jobs), with `XREADGROUP` (group `workers`, one message per stream at a time), acks with `XACK` after publishing results.
 - Steps: embed (cached) then hybrid search in Redis (a KNN vector query and a BM25 full-text query, 20 candidates each, filtered by corpus and embedding-model tag, merged by reciprocal rank fusion with k=10; RAG plan phase 8) then load chunk text from the chunk cache or MySQL then publish. About This System keeps 8 chunks, at most 3 per file, always including the vector leg's top 4 (its BM25 pool is 10); About Basel keeps 8, at most 2 per file, with one slot each for the best work and personal-project chunk naming the technology in a "have you used X?" question (`retrieval/search.py`, `RETRIEVAL_CONFIGS`).
 - Not built: a score threshold or a reranker (DESIGN-005 §3.3: skipped on cost).
 - Emits `stage` events for each step to `trace:{request_id}`.
@@ -350,7 +350,8 @@ Privacy: questions and answers are logged without IP addresses or any client ide
 | `chunktxt:{id}` | hash | Chunk text/metadata cache (avoids MySQL round trip) | 1 day |
 | `idx:answers:v2` over `ans2:{corpus}:{id}` | Vector index + hashes | Semantic answer cache (question vector, answer, citations, and `sources`: each source chunk id with its `content_sha`); corpus and model identity are TAG filters. Not keyed by corpus version: each read checks every source chunk still holds the same `content_sha` (7.3) | 24 hours |
 | `corpus:ver:{corpus}` | integer | Corpus version; invalidates the retrieval cache | none |
-| `retrieval:jobs` (group `workers`) | Stream | Job queue | trimmed with `MAXLEN ~ 10000` |
+| `retrieval:questions` (group `workers`) | Stream | Visitors' questions, read first | trimmed with `MAXLEN ~ 10000` |
+| `retrieval:jobs` (group `workers`) | Stream | Stress-test jobs; also questions until a worker has created `retrieval:questions` | trimmed with `MAXLEN ~ 10000` |
 | `trace:{request_id}` | pub/sub channel | Trace events worker to API | n/a |
 | `seq:{request_id}` | counter | Shared event sequence for API and worker | refreshed to 5 minutes on each event |
 | `rl:{ip_hash}` | token bucket | 20 questions per 10 minutes per IP | 10 minutes |
@@ -384,7 +385,7 @@ No scan-and-delete.
 
 The `POST /api/ask` response is an SSE stream. The frontend maps `node` to diagram node IDs.
 
-The API writes `request_start_ts` as epoch milliseconds in each `retrieval:jobs` payload. Both the API and worker allocate each trace event's `seq` with Redis `INCR seq:{request_id}` and refresh that key's TTL with `EXPIRE seq:{request_id} 300` after each increment. The worker computes `t_ms` from the job's `request_start_ts`; `duration_ms` remains the elapsed time of the individual worker stage.
+The API writes `request_start_ts` as epoch milliseconds in each question's job payload. Both the API and worker allocate each trace event's `seq` with Redis `INCR seq:{request_id}` and refresh that key's TTL with `EXPIRE seq:{request_id} 300` after each increment. The worker computes `t_ms` from the job's `request_start_ts`; `duration_ms` remains the elapsed time of the individual worker stage.
 
 ```ts
 type NodeId =
@@ -520,7 +521,7 @@ spec:
 
 1. Visitor clicks **Stress test**. The frontend rechecks `GET /api/demo/capacity`, which reports the cooldown if `demo:load:lock` is held, or otherwise the node's live free memory. If a cooldown is running or there isn't room, the click plays the simulated animation and sends no load request. Otherwise the frontend calls `POST /api/demo/load`, which rechecks capacity before taking the lock.
 2. API tries `SET demo:load:lock 1 NX EX 300`. If the lock exists, returns the remaining cooldown.
-3. API adds 300 synthetic jobs to `retrieval:jobs` (flag `synthetic=1`, about 200 ms simulated work each). No LLM calls, no Bedrock calls (embeddings come from cache).
+3. API adds 300 synthetic jobs to `retrieval:jobs` (flag `synthetic=1`, about 200 ms simulated work each). No LLM calls, no Bedrock calls (embeddings come from cache). Visitors' questions use their own stream, which workers read first, so a question waits for one synthetic job at most, not for the backlog (a shared stream made questions time out during a stress test, 2026-12-18).
 4. Backlog exceeds the KEDA target; workers scale up toward 3 within 10 to 20 seconds.
 5. Frontend watches `/api/cluster/stream`; each worker pod appears as a small face on the worker node (a tiger, or a bunny during a stress test), with a live backlog counter.
 6. Backlog drains; after the HPA's 45-second scale-down stabilization window, workers drop back to 1 and the extra faces disappear (about a minute).

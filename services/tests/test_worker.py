@@ -20,6 +20,7 @@ from services.glassbox.retrieval.search import search_chunks
 from services.glassbox.worker import main as worker_module
 from services.glassbox.worker.main import (
     GROUP_NAME,
+    QUESTION_STREAM_NAME,
     RETRIEVAL_FAILED_MESSAGE,
     STREAM_NAME,
     enqueue_retrieval_job,
@@ -180,7 +181,7 @@ async def test_enqueue_packs_float32_embedding():
     )
     stream, fields, _ = client.enqueued
     assert message_id == b"1-0"
-    assert stream == STREAM_NAME
+    assert stream == QUESTION_STREAM_NAME
     assert fields["request_id"] == "test-id"
     assert fields["question"] == "Why?"
     assert fields["corpus"] == "about_me"
@@ -566,3 +567,68 @@ async def test_bad_embedding_publishes_error_and_is_acked(integration_stack, iso
         finally:
             await client.delete(isolated_stream)
             await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_question_never_waits_behind_a_stress_test(
+    monkeypatch, integration_stack, isolated_stream
+):
+    """A burst is 60s of work for one worker and a question gives up after 30s,
+    so a question asked mid-burst must be the next job the worker finishes."""
+    questions = f"{isolated_stream}:questions"
+    monkeypatch.setattr(worker_module, "QUESTION_STREAM_NAME", questions)
+    client = redis.from_url(os.environ["REDIS_URL"])
+    request_id = uuid4().hex
+    try:
+        await ensure_consumer_group(client)
+        await enqueue_synthetic_jobs(client, count=20, simulated_delay_ms=1)
+        async with client.pubsub() as pubsub:
+            await pubsub.subscribe(f"trace:{request_id}")
+            await enqueue_retrieval_job(
+                client,
+                request_id=request_id,
+                question="Why?",
+                corpus="about_me",
+                embedding=[0.25] * 512,
+                request_start_ts=int(time.time() * 1000),
+            )
+            assert await process_one_message(
+                client,
+                sessionmaker(bind=integration_stack),
+                consumer_name=f"test-{request_id}",
+                block_ms=100,
+            )
+            assert (await next_trace_message(pubsub, "stage"))["request_id"] == request_id
+    finally:
+        await client.delete(isolated_stream, questions)
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_a_question_uses_the_shared_stream_until_a_worker_opens_the_question_stream(
+    monkeypatch, integration_stack, isolated_stream
+):
+    """Mid-rollout: a new API beside an old worker, which reads only the shared stream."""
+    questions = f"{isolated_stream}:questions"
+    monkeypatch.setattr(worker_module, "QUESTION_STREAM_NAME", questions)
+    client = redis.from_url(os.environ["REDIS_URL"])
+
+    async def enqueue():
+        return await enqueue_retrieval_job(
+            client,
+            request_id=uuid4().hex,
+            question="Why?",
+            corpus="about_me",
+            embedding=[0.25] * 512,
+            request_start_ts=0,
+        )
+
+    try:
+        assert await enqueue()
+        assert (await client.xlen(isolated_stream), await client.exists(questions)) == (1, 0)
+        await ensure_consumer_group(client)
+        assert await enqueue()
+        assert (await client.xlen(isolated_stream), await client.xlen(questions)) == (1, 1)
+    finally:
+        await client.delete(isolated_stream, questions)
+        await client.aclose()

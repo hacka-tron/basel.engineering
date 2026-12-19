@@ -62,7 +62,7 @@ On an answer-cache miss, the request continues to the retrieval queue, described
 
 After a semantic answer-cache miss, the Glassbox API hands retrieval to a separate worker through Redis Streams:
 
-1. **Subscribe, then enqueue.** The API subscribes to the Redis pub/sub channel `trace:{request_id}` first, then adds a job to the Redis Stream `retrieval:jobs` with `XADD` (the stream is trimmed to about 10,000 entries). The job carries the request ID, corpus, retrieval query, request start timestamp, embedding model ID and the question vector packed as 512 float32 values. The `queue` stage wraps this step.
+1. **Subscribe, then enqueue.** The API subscribes to the Redis pub/sub channel `trace:{request_id}` first, then adds a job to the Redis Stream `retrieval:questions` with `XADD` (trimmed to about 10,000 entries). The job carries the request ID, corpus, retrieval query, request start timestamp, embedding model ID and the question vector packed as 512 float32 values. The `queue` stage wraps this step.
 2. **Worker picks up the job.** A `retrieval-worker` pod reads it with `XREADGROUP` in the consumer group `workers`, one message at a time, blocking up to 3 seconds per read. Each pod uses its hostname as its consumer name.
 3. **Hybrid search.** The worker checks the retrieval cache, then runs a KNN vector query and a BM25 keyword query on the RediSearch index `idx:chunks`, both filtered to the topic's corpora (About Basel also searches the portfolio) and embedding model, and fuses the two rankings (see the hybrid search section). The `vector_search` stage (the diagram's Hybrid Search node) reports cache `hit` or `miss`.
 4. **MySQL chunk fetch.** The worker loads chunk text, line ranges, source path and title for the matched IDs, first from the Redis chunk cache and otherwise from MySQL (`chunks` joined to `documents`). This is the `mysql` stage.
@@ -246,7 +246,7 @@ Redis structures and keys:
 - **`ret:{corpus}:v{version}:{sha256}`**: the retrieval cache. 1-hour TTL.
 - **`chunktxt:{chunk_id}`**: the chunk text cache. 1-day TTL.
 - **`corpus:ver:{corpus}`**: the corpus version counter that invalidates the retrieval cache.
-- **`retrieval:jobs`**: the Redis Stream job queue, with consumer group `workers`, trimmed to about 10,000 entries. KEDA reads this group's lag to autoscale workers.
+- **`retrieval:questions`** and **`retrieval:jobs`**: the Redis Stream job queues for visitors' questions and for stress-test jobs, with consumer group `workers`, each trimmed to about 10,000 entries. Workers read questions first. KEDA reads the lag on `retrieval:jobs` to autoscale workers.
 - **`trace:{request_id}`**: the pub/sub channel carrying worker trace events back to the API.
 - **`seq:{request_id}`**: the shared trace sequence counter, refreshed to 5 minutes on each event.
 - **`lock:answer:{sha256}`**: a 15-second lock that stops duplicate LLM calls for concurrent identical first questions.
@@ -324,7 +324,7 @@ Glassbox has one personal-data detector (`services/glassbox/privacy.py`) used at
 
 ## Stress test and KEDA autoscaling of retrieval workers
 
-The Glassbox stress-test button is built to show queue-driven autoscaling live. It floods the Redis Stream `retrieval:jobs` with synthetic work so KEDA scales the `retrieval-worker` Deployment from 1 to 3 pods and back.
+The Glassbox stress-test button is built to show queue-driven autoscaling live. It floods the Redis Stream `retrieval:jobs` with synthetic work so KEDA scales the `retrieval-worker` Deployment from 1 to 3 pods and back. Visitors' questions wait in their own stream, which workers read first, so the chat keeps answering.
 
 **Capacity gate.** The node has only 2 GiB of memory, so a real burst runs only when the node has room. `GET /api/demo/capacity` uses the api ServiceAccount to list nodes and read live node memory usage from metrics-server (bundled with k3s). It approves a burst only when there is exactly one node, its `MemoryPressure` condition is `False`, and live free memory (allocatable minus current usage) is at least 512 MiB: two extra workers at their 128 MiB limit plus a 256 MiB safety margin. Anything it cannot confirm counts as a denial. The Stress test button's tooltip says whether a run will be real or simulated.
 

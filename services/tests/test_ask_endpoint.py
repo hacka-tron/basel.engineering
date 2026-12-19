@@ -148,7 +148,7 @@ class MemoryRedis:
         assert self.channel == f"trace:{fields['request_id']}"
         self.enqueued = fields
         if self.outcome == "timeout":
-            return
+            return b"1-0"
         request_id = fields["request_id"]
         if self.outcome == "retrieval":
             stage_payload = {
@@ -180,6 +180,7 @@ class MemoryRedis:
         if kind == "retrieval" and self.outcome != "old_worker":
             payload["retrieval_mode"] = RETRIEVAL_MODE
         await self.subscription.messages.put({"data": json.dumps(payload).encode()})
+        return b"1-0"
 
     async def aclose(self):
         pass
