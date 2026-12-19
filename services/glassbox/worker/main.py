@@ -32,6 +32,10 @@ from services.glassbox.retrieval.search import (
 from services.glassbox.trace import elapsed_ms, next_seq
 
 STREAM_NAME = "retrieval:jobs"
+# Visitors' questions. Workers read it before STREAM_NAME, which carries the
+# stress test: 300 jobs of 200 ms are 60 s of work for one worker, and a question
+# gives up after 30 s, so in one shared queue a stress test broke the chat.
+QUESTION_STREAM_NAME = "retrieval:questions"
 GROUP_NAME = "workers"
 LOGGER = logging.getLogger(__name__)
 # The only text a failed retrieval job publishes (see process_one_message).
@@ -49,11 +53,12 @@ async def search_version(retrieval_cache: RetrievalCache, corpus: str) -> int:
 
 
 async def ensure_consumer_group(redis_client) -> None:
-    try:
-        await redis_client.xgroup_create(STREAM_NAME, GROUP_NAME, id="0", mkstream=True)
-    except ResponseError as exc:
-        if "BUSYGROUP" not in str(exc):
-            raise
+    for stream in (QUESTION_STREAM_NAME, STREAM_NAME):
+        try:
+            await redis_client.xgroup_create(stream, GROUP_NAME, id="0", mkstream=True)
+        except ResponseError as exc:
+            if "BUSYGROUP" not in str(exc):
+                raise
 
 
 async def enqueue_retrieval_job(
@@ -68,19 +73,23 @@ async def enqueue_retrieval_job(
 ) -> bytes:
     if len(embedding) != VECTOR_DIMENSIONS:
         raise ValueError(f"embedding must have {VECTOR_DIMENSIONS} float32 values")
-    return await redis_client.xadd(
-        STREAM_NAME,
-        {
-            "request_id": request_id,
-            "question": question,
-            "corpus": corpus,
-            "request_start_ts": request_start_ts,
-            "embedding": struct.pack(f"{VECTOR_DIMENSIONS}f", *embedding),
-            "embedding_model": embedding_model,
-        },
-        maxlen=10000,
-        approximate=True,
+    job = {
+        "request_id": request_id,
+        "question": question,
+        "corpus": corpus,
+        "request_start_ts": request_start_ts,
+        "embedding": struct.pack(f"{VECTOR_DIMENSIONS}f", *embedding),
+        "embedding_model": embedding_model,
+    }
+    # The first worker that reads the question stream creates it at startup. Until
+    # then (a rollout where the API is ahead) XADD NOMKSTREAM returns nothing and
+    # the job goes to the stream every worker version reads.
+    message_id = await redis_client.xadd(
+        QUESTION_STREAM_NAME, job, maxlen=10000, approximate=True, nomkstream=True
     )
+    if message_id is not None:
+        return message_id
+    return await redis_client.xadd(STREAM_NAME, job, maxlen=10000, approximate=True)
 
 
 _SYNTHETIC_EMBEDDING = struct.pack(f"{VECTOR_DIMENSIONS}f", *([0.0] * VECTOR_DIMENSIONS))
@@ -170,14 +179,28 @@ def _load_chunks(session_factory, matches: list[dict]) -> list[dict]:
 async def process_one_message(
     redis_client, session_factory, *, consumer_name: str, block_ms: int = 3000
 ) -> bool:
-    """Read and settle one new job; return False when the block timeout expires."""
+    """Read and settle at most one new job per stream, the question first.
+
+    Return False when the block timeout expires. A question that arrives during a
+    stress test waits for one synthetic job (200 ms), never for the backlog.
+    """
     streams = await redis_client.xreadgroup(
-        GROUP_NAME, consumer_name, {STREAM_NAME: ">"}, count=1, block=block_ms
+        GROUP_NAME,
+        consumer_name,
+        {QUESTION_STREAM_NAME: ">", STREAM_NAME: ">"},
+        count=1,
+        block=block_ms,
     )
-    if not streams:
-        return False
-    _, messages = streams[0]
-    message_id, fields = messages[0]
+    # Redis answers in the order the streams were asked for.
+    for stream, messages in streams or []:
+        name = stream.decode() if isinstance(stream, bytes) else stream
+        for message_id, fields in messages:
+            await _process_job(redis_client, session_factory, name, message_id, fields)
+    return bool(streams)
+
+
+async def _process_job(redis_client, session_factory, stream: str, message_id, fields) -> None:
+    """Run one job and acknowledge it, whatever its outcome."""
 
     synthetic = _field(fields, "synthetic")
     if isinstance(synthetic, bytes):
@@ -194,8 +217,8 @@ async def process_one_message(
         try:
             await asyncio.sleep(delay_ms / 1000)
         finally:
-            await redis_client.xack(STREAM_NAME, GROUP_NAME, message_id)
-        return True
+            await redis_client.xack(stream, GROUP_NAME, message_id)
+        return
 
     request_id = _field(fields, "request_id")
     if isinstance(request_id, bytes):
@@ -312,8 +335,7 @@ async def process_one_message(
             except Exception:
                 LOGGER.exception("Could not publish failure for job %s", message_id)
     finally:
-        await redis_client.xack(STREAM_NAME, GROUP_NAME, message_id)
-    return True
+        await redis_client.xack(stream, GROUP_NAME, message_id)
 
 
 async def run_worker() -> None:
