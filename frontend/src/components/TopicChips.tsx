@@ -12,7 +12,7 @@ type TopicChipsProps<T extends string> = {
 
 /**
  * Below md, the question topic as a radio group directly above the ask box:
- * "Asking about (● Basel) (○ System)". One 44px row, Chat view only (the
+ * "(Basel) System", named "Asking about" for screen readers. One 44px row, Chat view only (the
  * Projects and Diagram views unmount it and give their panel that height; each
  * view belongs to its topic, so a question typed there uses that topic). Roving
  * tabindex: Tab reaches the checked chip; arrows (and Home/End) move and
@@ -52,11 +52,9 @@ function TopicChips<T extends string>({ value, options, onChange, onUnmountWithF
 
   return (
     <div ref={rootRef} className="flex min-h-11 items-center gap-1 md:hidden">
-      {/* Two chips (since 2026-10-09) and the label fit down to 320px; below
-          that the label is screen-reader-only (the radiogroup keeps it as its
-          name). Below 360px the chips' padding tightens and below 320px their
-          dots hide. Three chips would hide the label below 440px. */}
-      <span id="topic-chips-label" className={`mr-1 whitespace-nowrap text-xs text-muted ${options.length > 2 ? 'max-[440px]:sr-only' : 'max-[320px]:sr-only'}`}>Asking about</span>
+      {/* The label is the radiogroup's name only: the mascot sits where it was
+          shown (owner, 2026-12-18). Below 360px the chips' padding tightens. */}
+      <span id="topic-chips-label" className="sr-only">Asking about</span>
       <div role="radiogroup" aria-labelledby="topic-chips-label" onKeyDown={onKeyDown} className="flex items-center">
         {options.map((option, index) => {
           const checked = option.value === value
@@ -73,11 +71,10 @@ function TopicChips<T extends string>({ value, options, onChange, onUnmountWithF
               className="group flex min-h-11 items-center px-1 outline-none max-[360px]:px-0.5"
             >
               <span
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-sm max-[360px]:px-2 leading-tight transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-cyan ${
-                  checked ? 'border-cyan text-cyan' : 'border-hairline text-muted group-hover:text-primary'
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold leading-tight max-[360px]:px-2.5 transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-accent ${
+                  checked ? 'bg-primary text-panel' : 'text-primary'
                 }`}
               >
-                <span aria-hidden="true" className={`size-2 shrink-0 rounded-full border max-[320px]:hidden ${checked ? 'border-cyan bg-cyan' : 'border-muted'}`} />
                 {option.short}
               </span>
             </button>

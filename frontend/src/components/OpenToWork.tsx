@@ -27,7 +27,7 @@ function CopyEmailButton() {
     <button
       type="button"
       onClick={() => { void copy() }}
-      className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-[3px] border border-cyan/60 px-3 text-left text-xs text-cyan outline-none transition-colors hover:border-cyan focus-visible:ring-1 focus-visible:ring-cyan md:min-h-0 md:py-1.5"
+      className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full bg-tiger px-4 text-left text-sm font-semibold text-tiger-ink outline-none focus-visible:ring-1 focus-visible:ring-accent md:min-h-0 md:py-1.5"
     >
       <span aria-hidden="true">{result === COPIED_TEXT ? '✓' : '@'}</span>
       <span className="min-w-0 break-all">{result || COPY_LABEL}</span>
@@ -101,7 +101,7 @@ function OpenToWork({ onSeeProjects }: {
         aria-expanded={open}
         aria-controls={popoverId}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-11 min-w-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-1.5 whitespace-nowrap text-muted outline-none transition-colors hover:text-primary focus-visible:ring-1 focus-visible:ring-cyan aria-expanded:text-primary md:min-h-0"
+        className="flex min-h-11 min-w-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center gap-2 whitespace-nowrap text-primary outline-none focus-visible:ring-1 focus-visible:ring-accent aria-expanded:text-primary md:min-h-0"
       >
         <StatusDot />
         <span className="max-[359px]:hidden">{LABEL}</span>
@@ -111,13 +111,13 @@ function OpenToWork({ onSeeProjects }: {
         role="dialog"
         aria-labelledby={headlineId}
         hidden={!open}
-        className="absolute bottom-full right-[max(1rem,env(safe-area-inset-right))] z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] whitespace-normal rounded-[3px] border border-hairline bg-panel p-3 text-left font-normal shadow-lg sm:right-4 md:right-8"
+        className="absolute bottom-full right-[max(1rem,env(safe-area-inset-right))] z-30 mb-1 w-72 max-w-[calc(100vw-2rem)] whitespace-normal rounded-2xl bg-canvas p-4 text-left font-normal text-primary shadow-xl on-sheet sm:right-4 md:right-8"
       >
-        <p id={headlineId} className="flex items-center gap-2 text-xs font-medium text-primary">
+        <p id={headlineId} className="flex items-center gap-2 text-sm font-medium text-primary">
           <StatusDot />
           {HEADLINE}
         </p>
-        <p className="mt-1.5 text-xs leading-relaxed text-muted">{BODY}</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-muted">{BODY}</p>
         <div className="mt-2 flex">
           <CopyEmailButton />
         </div>
@@ -129,7 +129,7 @@ function OpenToWork({ onSeeProjects }: {
               setOpen(false)
               onSeeProjects()
             }}
-            className="mt-1 inline-flex min-h-11 items-center text-xs text-primary underline underline-offset-4 outline-none transition-colors hover:text-cyan focus-visible:ring-1 focus-visible:ring-cyan md:mt-2 md:min-h-0"
+            className="mt-1 inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 outline-none transition-colors hover:text-accent focus-visible:ring-1 focus-visible:ring-accent md:mt-2 md:min-h-0"
           >
             {PROJECTS_LINK}
           </button>

@@ -3,7 +3,7 @@ import Chat from './components/Chat'
 import ArchitecturePanel, { type WorkerPod } from './components/ArchitecturePanel'
 import Collapsible from './components/Collapsible'
 import ContactReveal from './components/ContactReveal'
-import PipelineStrip from './components/PipelineStrip'
+import ViewSwitch from './components/ViewSwitch'
 import TopicChips from './components/TopicChips'
 import { createViewNav, OTHER_VIEWS, viewFromHistoryState, type MobileView } from './lib/diagramNav'
 import StatsBar from './components/StatsBar'
@@ -14,7 +14,8 @@ import { DESKTOP_QUERY } from './lib/layout'
 import { useRotateScreen } from './hooks/useRotateScreen'
 import RotateScreen from './components/RotateScreen'
 import { useStressTest } from './hooks/useStressTest'
-import { questionForComponent, type NodeId } from './architecture'
+import { realTestOver, stressStatus, type StressKind } from './lib/stressMascot'
+import { architectureNodes, questionForComponent, type NodeId } from './architecture'
 import { askQuestion, type RetrievalChunk } from './lib/sse'
 import type { LastStats } from './lib/lastStats'
 import { pickBudgetReply, retrievalOnlyReply } from './lib/budgetReplies'
@@ -41,7 +42,7 @@ import { questionForProject } from './lib/portfolioView'
 import { selectionAnswer, selectionQuestions } from './lib/selection'
 import { linkSearch, parseDeepLink } from './lib/deepLink'
 
-const NAME_TEXT = 'text-[clamp(1rem,0.9rem+0.5vw,1.25rem)] font-semibold tracking-tight'
+const NAME_TEXT = 'font-display text-[clamp(1.375rem,1.2rem+0.6vw,1.75rem)] leading-none'
 
 // Component and project questions are sent without history (they stay
 // answer-cache eligible); Retry recognises them by their exact wording.
@@ -154,8 +155,11 @@ function App() {
   const [simulatedPodCount, setSimulatedPodCount] = useState<number | null>(null)
   const [simulatedBacklog, setSimulatedBacklog] = useState<number | null>(null)
   const simulationTimerRef = useRef<number | null>(null)
+  // Which stress test is running, if any: the mascot and the worker pods are
+  // bunnies meanwhile, and the line under the diagram says which kind it is.
+  const [stressKind, setStressKind] = useState<StressKind | null>(null)
 
-  const startVisualStressTest = useCallback(() => {
+  const playWorkers = useCallback(() => {
     if (simulationTimerRef.current !== null) window.clearInterval(simulationTimerRef.current)
     const podCounts = [1, 2, 3, 3, 3, 3, 3, 2, 2, 1]
     let frame = 0
@@ -168,12 +172,32 @@ function App() {
         simulationTimerRef.current = null
         setSimulatedPodCount(null)
         setSimulatedBacklog(null)
+        setStressKind((kind) => kind === 'simulated' ? null : kind)
         return
       }
       setSimulatedPodCount(podCounts[frame])
       setSimulatedBacklog(Math.max(0, 300 - frame * 35))
     }, 850)
   }, [])
+  const startVisualStressTest = useCallback(() => {
+    setStressKind('simulated')
+    playWorkers()
+  }, [playWorkers])
+
+  // A real run ends when the cluster stream shows its backlog drained
+  // (lib/stressMascot.ts). A ref, so each snapshot doesn't restart the clock.
+  const backlogRef = useRef(backlog)
+  backlogRef.current = backlog
+  useEffect(() => {
+    if (stressKind !== 'real') return
+    const startedAt = performance.now()
+    let sawBacklog = false
+    const timer = window.setInterval(() => {
+      if ((backlogRef.current ?? 0) > 0) sawBacklog = true
+      if (realTestOver(performance.now() - startedAt, sawBacklog, backlogRef.current)) setStressKind(null)
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [stressKind])
 
   useEffect(() => {
     const disconnect = connectClusterStream({
@@ -227,8 +251,9 @@ function App() {
   const clusterViewRef = useRef(false)
   clusterViewRef.current = podsById !== undefined
   const startRealStressTest = useCallback(() => {
-    if (!clusterViewRef.current) startVisualStressTest()
-  }, [startVisualStressTest])
+    setStressKind('real')
+    if (!clusterViewRef.current) playWorkers()
+  }, [playWorkers])
 
   // Every stress-test tap shows the diagram on mobile at once: one that starts
   // a run, and one ignored while a run is in flight or counting down (the
@@ -259,6 +284,8 @@ function App() {
     ? podsById && Object.values(podsById)
     : Array.from({ length: simulatedPodCount }, (_, index) => ({ name: `demo-worker-${index}`, ready: true }))
   const shownBacklog = simulatedPodCount === null ? backlog : simulatedBacklog
+  // Counts only from the cluster itself, never from the played animation.
+  const stressText = stressStatus(stressKind, simulatedPodCount === null ? shownWorkerPods?.length : undefined, simulatedPodCount === null ? backlog : undefined)
 
   function handleStressTestClick() {
     // Shake on every press, immediately — the click itself is the wow
@@ -834,19 +861,17 @@ function App() {
   // md+ only; below md the topic is chosen with the chips above the ask box
   // (Chat view only; the Projects and Diagram views belong to their topics).
   const topicNav = (
-      <nav ref={navRef} aria-label="Question topic" className="order-2 ml-4 flex items-center gap-2 text-xs">
-        {TOPICS.map((topic, index) => (
-          <span key={topic.value} className="contents">
-            {index > 0 && <span aria-hidden="true" className="text-hairline">|</span>}
-            <button
-              type="button"
-              aria-pressed={corpus === topic.value}
-              onClick={() => selectTopic(topic.value)}
-              className={`inline-flex items-center whitespace-nowrap rounded-[3px] px-3 py-2 transition-colors hover:text-primary ${corpus === topic.value ? 'text-cyan' : 'text-muted'}`}
-            >
-              {topic.label}
-            </button>
-          </span>
+      <nav ref={navRef} aria-label="Question topic" className="order-2 ml-6 flex items-center rounded-full bg-canvas text-[15px]">
+        {TOPICS.map((topic) => (
+          <button
+            key={topic.value}
+            type="button"
+            aria-pressed={corpus === topic.value}
+            onClick={() => selectTopic(topic.value)}
+            className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-[1.125rem] font-semibold outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${corpus === topic.value ? 'bg-primary text-panel' : 'text-primary'}`}
+          >
+            {topic.label}
+          </button>
         ))}
       </nav>
   )
@@ -857,25 +882,26 @@ function App() {
       inert={showRotateScreen}
       aria-hidden={showRotateScreen || undefined}
       // --chrome-top: below md, how much of the page's top the floating header
-      // covers (its 44px row plus py-2), so the message list and the diagram
+      // covers (its 44px row plus py-2, then the 44px view switch plus 8px), so the message list and the diagram
       // start below it. 0 in focus mode, when the header slides away; the
       // paddings that use it animate with the slide.
-      className={`flex h-dvh min-h-0 flex-col overflow-hidden bg-canvas font-mono text-primary max-md:relative ${focusMode ? '' : 'max-md:[--chrome-top:3.75rem]'} ${shaking ? 'earthquake-shake' : ''} ${showRotateScreen ? 'invisible' : ''}`}
+      className={`flex h-dvh min-h-0 flex-col overflow-hidden bg-[var(--ground-panel)] font-sans text-primary on-sheet max-md:relative ${focusMode ? '' : 'max-md:[--chrome-top:7rem]'} ${shaking ? 'earthquake-shake' : ''} ${showRotateScreen ? 'invisible' : ''}`}
     >
       {/*
-        Below md the header floats over the page (owner, 2026-10-01): no
-        border, the messages scroll under it. The header itself is opaque in
-        the chat's colour and takes taps (nothing hidden under it can be
-        tapped or long-pressed); below it, the fade band is pass-through.
+        Below md the header floats over the page (owner, 2026-10-01): the
+        messages scroll under it. It is opaque in the ground colour and takes
+        taps (nothing hidden under it can be tapped or long-pressed); below it
+        hang the sheet's rounded corners (owner, 2026-12-18), pass-through.
       */}
       <Collapsible
         open={!focusMode}
         className="max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:z-20"
-        // Outside the clipped wrapper, so the band rides on the closing edge
+        // Outside the clipped wrapper, so the corners ride on the closing edge
         // while the header slides away instead of being cut off.
-        after={<div aria-hidden="true" className="header-fade pointer-events-none absolute inset-x-0 top-[calc(100%-0.5rem)] h-6 md:hidden" />}
+        after={<div aria-hidden="true" className="sheet-corners pointer-events-none absolute inset-x-0 top-[calc(100%-1px)] md:hidden" />}
       >
-      <header ref={headerRef} className={`relative flex shrink-0 md:min-h-[72px] flex-nowrap items-center gap-x-4 gap-y-0 border-hairline px-4 py-2 max-md:bg-panel md:gap-0 md:border-b md:px-8 md:py-0`}>
+      <div className="bg-panel pb-2 text-primary on-ground md:contents">
+      <header ref={headerRef} className="relative flex shrink-0 flex-nowrap items-center gap-x-4 gap-y-0 px-4 py-2 text-primary on-ground md:min-h-[72px] md:gap-0 md:px-8 md:py-0">
         {/*
           Below md: one row, [h1 ... envelope (Copy email), GitHub] (the topic
           chips sit above the ask box in Chat view). The envelope sits directly
@@ -893,14 +919,14 @@ function App() {
         <span ref={nameMeasureRef} aria-hidden="true" className={`pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap ${NAME_TEXT}`}>{FULL_NAME}</span>
           {isDesktop && topicNav}
 
-        <div ref={actionsRef} data-auto-margin className="order-2 ml-auto flex items-center max-md:shrink-0 md:order-3 md:gap-3">
+        <div ref={actionsRef} data-auto-margin className="order-2 ml-auto flex items-center max-md:shrink-0 md:order-3">
           <ContactReveal />
           <a
             href="https://github.com/hacka-tron/basel.engineering"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="View source on GitHub"
-            className="-mr-2.5 flex size-11 items-center justify-center text-muted transition-colors hover:text-primary md:mr-0 md:size-auto"
+            className="boop -mr-2.5 flex size-11 items-center justify-center rounded-full md:mr-0"
           >
             <svg viewBox="0 0 16 16" className="size-6 sm:size-7 md:size-6" fill="currentColor" aria-hidden="true">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z" />
@@ -908,9 +934,16 @@ function App() {
           </a>
         </div>
       </header>
+      <ViewSwitch
+        view={mobileView}
+        onViewChange={showMobileView}
+        toggleRefs={{ diagram: diagramButtonRef, portfolio: portfolioButtonRef }}
+        panel={topicPanel}
+      />
+      </div>
       </Collapsible>
 
-      <main className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[40%_60%]">
+      <main className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[2fr_3fr] md:gap-6 md:px-5">
         <Chat
           corpus={corpus}
           messages={messages}
@@ -920,8 +953,10 @@ function App() {
           onRetry={handleRetry}
           onNewChat={handleNewChat}
           onInputFocusChange={handleAskFocusChange}
+          stage={architectureNodes.find((node) => node.id === activeNode)?.data.label}
+          stressTesting={stressKind !== null}
           replacement={showOtherView ? (
-            <div className="flex min-h-0 flex-1 flex-col pt-[var(--chrome-top,0rem)] transition-[padding-top] duration-200 ease-out motion-reduce:transition-none [&>section]:flex-1">
+            <div className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--ground-panel)] ${selectedNode || selectedProject ? '' : 'rounded-b-[1.75rem]'} pt-[var(--chrome-top,0rem)] transition-[padding-top] duration-200 ease-out motion-reduce:transition-none [&>section]:flex-1`}>
               {showPortfolioView ? portfolioPanel(true) : (
                 <ArchitecturePanel
                   portrait
@@ -936,6 +971,7 @@ function App() {
                   onDeselect={handleDeselectComponent}
                   workerPods={shownWorkerPods}
                   backlog={shownBacklog}
+                  stressStatus={stressText}
                 />
               )}
             </div>
@@ -943,15 +979,6 @@ function App() {
           inputTopic={isDesktop || showOtherView ? undefined : (
             <TopicChips value={corpus} options={TOPICS} onChange={selectTopic} onUnmountWithFocus={rescueChipFocus} />
           )}
-          inputAccessory={
-            <PipelineStrip
-              view={isDesktop ? 'chat' : mobileView}
-              onViewChange={showMobileView}
-              activeNode={activeNode}
-              toggleRefs={{ diagram: diagramButtonRef, portfolio: portfolioButtonRef }}
-              views={[topicPanel]}
-            />
-          }
         />
         {/*
           Each React Flow instance is mounted only where it is shown instead
@@ -967,7 +994,7 @@ function App() {
             This System, so its workers show). */}
         {isDesktop && (topicPanel === 'portfolio'
           ? portfolioPanel(false)
-          : <ArchitecturePanel fitMinZoom={0.65} activeNode={activeNode} nodeCacheStatus={nodeCacheStatus} retrievedChunks={retrievedChunks} selectedNode={selectedNode} onInspect={handleInspectComponent} onDeselect={handleDeselectComponent} workerPods={shownWorkerPods} backlog={shownBacklog} />)}
+          : <ArchitecturePanel fitMinZoom={0.65} activeNode={activeNode} nodeCacheStatus={nodeCacheStatus} retrievedChunks={retrievedChunks} selectedNode={selectedNode} onInspect={handleInspectComponent} onDeselect={handleDeselectComponent} workerPods={shownWorkerPods} backlog={shownBacklog} stressStatus={stressText} />)}
       </main>
 
       <Collapsible open={!focusMode}>

@@ -1,6 +1,5 @@
-@import '@fontsource/jetbrains-mono/latin-400.css';
-@import '@fontsource/jetbrains-mono/latin-500.css';
-@import '@fontsource/jetbrains-mono/latin-600.css';
+@import '@fontsource/bagel-fat-one/latin-400.css';
+@import '@fontsource-variable/figtree';
 @import 'tailwindcss';
 
 /*
@@ -19,15 +18,91 @@
  * its size (not its color) render invisible. Hence "canvas", not "base".
  */
 @theme {
-  --color-canvas: #0b0d11;
-  --color-panel: #12151b;
-  --color-hairline: #232830;
-  --color-primary: #e6e9ee;
-  --color-muted: #7c8494;
-  --color-cyan: #22d3ee;
-  --color-hit: #34d399;
-  --color-miss: #f5a623;
-  --font-mono: 'JetBrains Mono', monospace;
+  --color-canvas: #ffffff;
+  --color-panel: #e6f2e6;
+  --color-hairline: #b9d3c2;
+  --color-primary: #0c2a23;
+  --color-muted: #48665b;
+  --color-accent: #a84300;
+  --color-hit: #177a43;
+  --color-edge: #7fb3a0;
+  --color-bubble: #12463a;
+  --color-bubble-ink: #f2faf4;
+  --color-tiger: #ff9a3d;
+  --color-tiger-ink: #24140a;
+  --color-bunny: #ffa9c0;
+  --font-sans: 'Figtree Variable', system-ui, sans-serif;
+  --font-display: 'Bagel Fat One', 'Figtree Variable', system-ui, sans-serif;
+}
+
+/*
+ * Two surfaces, each in two colour schemes (canvas approved by the owner,
+ * 2026-12-18). The *sheet* is the chat, the details sheet and every popover:
+ * the @theme values above (App's root is `on-sheet`, for dark). The *ground* is the page behind it: header, project
+ * grid, diagram, desktop footer. `on-ground` / `on-sheet` re-point the same
+ * token names for everything inside them, so a component never asks which
+ * surface it is on: `bg-panel` is always "this surface", `bg-canvas` "raised
+ * on it", `text-accent` an accent that passes 4.5:1 there. The scheme follows
+ * the device (Jungle in light, Night in dark); there is no toggle.
+ */
+:root {
+  color-scheme: light dark;
+  --sheet-canvas: #ffffff;
+  --sheet-panel: #e6f2e6;
+  --sheet-hairline: #b9d3c2;
+  --sheet-primary: #0c2a23;
+  --sheet-muted: #48665b;
+  --sheet-accent: #a84300;
+  --sheet-hit: #177a43;
+  --ground-canvas: #1d5c4c;
+  --ground-panel: #12463a;
+  --ground-hairline: #3a7766;
+  --ground-primary: #f2faf4;
+  --ground-muted: #b4d3c4;
+  --ground-accent: #ffab5e;
+  --ground-hit: #5be08a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sheet-canvas: #3d3290;
+    --sheet-panel: #2a2163;
+    --sheet-hairline: #5548b0;
+    --sheet-primary: #f4f1ff;
+    --sheet-muted: #bdb4e6;
+    --sheet-accent: #ffb066;
+    --sheet-hit: #5be08a;
+    --ground-canvas: #33297a;
+    --ground-panel: #1c1547;
+    --ground-hairline: #4a3f9a;
+    --ground-primary: #f4f1ff;
+    --ground-muted: #bdb4e6;
+    --ground-accent: #ffb066;
+    --ground-hit: #5be08a;
+    --color-edge: #8e82d6;
+    --color-bubble: #f4f1ff;
+    --color-bubble-ink: #1c1547;
+  }
+}
+
+@utility on-sheet {
+  --color-canvas: var(--sheet-canvas);
+  --color-panel: var(--sheet-panel);
+  --color-hairline: var(--sheet-hairline);
+  --color-primary: var(--sheet-primary);
+  --color-muted: var(--sheet-muted);
+  --color-accent: var(--sheet-accent);
+  --color-hit: var(--sheet-hit);
+}
+
+@utility on-ground {
+  --color-canvas: var(--ground-canvas);
+  --color-panel: var(--ground-panel);
+  --color-hairline: var(--ground-hairline);
+  --color-primary: var(--ground-primary);
+  --color-muted: var(--ground-muted);
+  --color-accent: var(--ground-accent);
+  --color-hit: var(--ground-hit);
 }
 
 /*
@@ -50,25 +125,66 @@
 }
 
 /*
- * Below md the header floats over the page (App.tsx, owner 2026-10-01). The
- * header itself is opaque --color-panel; this band starts 8px above its
- * bottom edge and reaches 16px below it, fading from the panel colour to
- * transparent, so messages scrolling up fade out instead of being cut by a
- * line. With reduced transparency there is no band: the header ends in a
- * hard edge.
+ * Below md the header floats over the page (App.tsx, owner 2026-10-01) and the
+ * chat is a sheet with rounded top corners under it (owner, 2026-12-18). These
+ * are those corners: two ground-coloured notches hanging from the header's
+ * bottom edge, so messages scroll away behind the header and the curve.
  */
-.header-fade {
-  background-image: linear-gradient(
-    to bottom,
-    var(--color-panel),
-    color-mix(in srgb, var(--color-panel) 55%, transparent) 50%,
-    transparent
-  );
+.sheet-corners {
+  --r: 1.75rem;
+  height: var(--r);
+  background:
+    radial-gradient(circle at 100% 100%, transparent calc(var(--r) - 0.5px), var(--ground-panel) var(--r)) left / var(--r) var(--r) no-repeat,
+    radial-gradient(circle at 0 100%, transparent calc(var(--r) - 0.5px), var(--ground-panel) var(--r)) right / var(--r) var(--r) no-repeat;
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .header-fade {
-    display: none;
+/*
+ * The mascot (components/Mascot.tsx): it pops in when the tiger and the bunny
+ * swap, sways while an answer is on its way, and hops during a stress test.
+ * `boop` is the small tilt on things you can press.
+ */
+@keyframes mascot-pop {
+  from { transform: scale(0.5); }
+}
+@keyframes mascot-think {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+@keyframes mascot-hop {
+  from { transform: translateY(5%); }
+  to { transform: translateY(-5%); }
+}
+
+.mascot-pop {
+  transform-origin: 50% 100%;
+  animation: mascot-pop 350ms cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.mascot-think {
+  transform-origin: 50% 90%;
+  animation: mascot-think 1s ease-in-out infinite alternate;
+}
+.mascot-hop {
+  animation: mascot-hop 320ms cubic-bezier(0.3, 0, 0.4, 1) infinite alternate;
+}
+.boop {
+  transition: transform 180ms cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+@media (hover: hover) {
+  .boop:hover:not(:disabled, [aria-disabled='true']) {
+    transform: rotate(-1.5deg) scale(1.02);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-pop,
+  .mascot-think,
+  .mascot-hop {
+    animation: none;
+  }
+  .boop,
+  .boop:hover:not(:disabled, [aria-disabled='true']) {
+    transition: none;
+    transform: none;
   }
 }
 
@@ -92,14 +208,11 @@
 }
 
 :root {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-sans);
   color: var(--color-primary);
-  background: var(--color-canvas);
-  /* Phones: the panel colour, like the floating header, so iOS's status-bar
-     tint and overscroll match it (the app covers the rest). */
-  @variant max-md {
-    background: var(--color-panel);
-  }
+  /* The ground, like the header, so a phone's status-bar tint and overscroll
+     match it (the app covers the rest). */
+  background: var(--ground-panel);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;

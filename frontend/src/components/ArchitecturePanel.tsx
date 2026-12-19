@@ -6,6 +6,7 @@ import { deselectsOnKey, PORTRAIT_DETAILS_HINT } from '../lib/detailsPanel'
 import { boundsOf, createRefitter } from '../lib/diagramFit'
 import { panIntoStrip } from '../lib/detailsSheet'
 import type { RetrievalChunk } from '../lib/sse'
+import { PodFace } from './Mascot'
 import { ContinueInChat, DetailsSheet, LockedBar, SheetSection, SHEET_BODY, SHEET_TITLE } from './DetailsSheet'
 
 export type WorkerPod = { name: string; ready: boolean }
@@ -21,6 +22,8 @@ type LiveNode = Node<{
   cache?: 'hit' | 'miss'
   pods?: WorkerPod[]
   backlog?: number | null
+  /** A stress test is running: the worker pods are bunnies instead of tigers. */
+  stressTesting?: boolean
   onPreview: (id: NodeId) => void
   onLeave: () => void
   onInspect: (id: NodeId) => void
@@ -41,6 +44,8 @@ type ArchitecturePanelProps = {
   onDeselect?: () => void
   workerPods?: WorkerPod[]
   backlog?: number | null
+  /** During a stress test: says whether it is real or simulated (lib/stressMascot.ts). */
+  stressStatus?: string | null
   /** Smallest zoom fitView may pick (mobile: keep labels readable and pan instead of shrinking). */
   fitMinZoom?: number
   /**
@@ -74,19 +79,20 @@ const nodeHandles: NodeHandle[] = [
 
 const flowStyle = {
   '--xy-background-color': 'var(--color-panel)',
-  '--xy-edge-stroke': 'var(--color-muted)',
-  '--xy-edge-stroke-selected': 'var(--color-cyan)',
+  '--xy-edge-stroke': 'var(--color-edge)',
+  '--xy-edge-stroke-width': 2,
+  '--xy-edge-stroke-selected': 'var(--color-accent)',
   '--xy-attribution-background-color': 'var(--color-panel)',
 } as CSSProperties
 
 function ArchitectureNodeView({ data }: NodeProps<LiveNode>) {
   const nodeStyle = [
-    data.active ? 'bg-cyan text-canvas' : 'bg-panel text-primary hover:bg-canvas focus-within:bg-canvas',
-    data.selected ? 'border-primary ring-1 ring-primary/60' : data.active ? 'border-cyan' : 'border-hairline hover:border-muted focus-within:border-muted',
+    data.active ? 'bg-tiger text-tiger-ink' : 'bg-primary text-panel',
+    data.selected ? 'outline-3 outline-offset-2 outline-tiger' : '',
   ].join(' ')
   return (
     <div
-      className={`relative h-[42px] w-[124px] rounded-[3px] border text-center text-xs transition-colors ${nodeStyle}`}
+      className={`relative h-[42px] w-[124px] boop rounded-2xl text-center text-sm font-semibold ${nodeStyle}`}
     >
       <Handle id="left" type="target" position={Position.Left} style={handleStyle} />
       <Handle id="top" type="target" position={Position.Top} style={handleStyle} />
@@ -99,14 +105,14 @@ function ArchitectureNodeView({ data }: NodeProps<LiveNode>) {
         onFocus={() => data.onPreview(data.id)}
         onBlur={data.onLeave}
         onClick={() => data.onInspect(data.id)}
-        className="nopan nodrag relative flex h-full w-full after:absolute after:-inset-[11px] after:content-[''] cursor-pointer flex-col items-center justify-center px-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan"
+        className="nopan nodrag relative flex h-full w-full after:absolute after:-inset-[11px] after:content-[''] cursor-pointer flex-col items-center justify-center px-2 rounded-2xl leading-[1.15] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         {data.label}
-        {data.cache && <span className={`text-[11px] ${data.active ? 'text-canvas/80' : 'text-muted'}`}>{data.cache}</span>}
+        {data.cache && <span className={`text-xs font-medium opacity-80`}>{data.cache}</span>}
         {data.pods && (
-          <span className="flex items-center gap-1" role="img" aria-label={`${data.pods.length} worker pods`}>
-            {data.pods.map((pod) => <span key={pod.name} aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${pod.ready ? 'bg-cyan' : 'bg-muted'}`} />)}
-            {typeof data.backlog === 'number' && data.backlog > 0 && <span className="text-[11px] text-muted">{data.backlog}</span>}
+          <span className={`flex items-center gap-0.5 ${data.active ? 'rounded-full bg-white px-1.5' : ''}`} role="img" aria-label={`${data.pods.length} worker pods`}>
+            {data.pods.map((pod) => <PodFace key={pod.name} bunny={data.stressTesting === true} ready={pod.ready} />)}
+            {typeof data.backlog === 'number' && data.backlog > 0 && <span className="ml-1 text-xs font-medium tabular-nums opacity-80">{data.backlog}</span>}
           </span>
         )}
       </button>
@@ -119,13 +125,13 @@ function ArchitectureNodeView({ data }: NodeProps<LiveNode>) {
 const nodeTypes = { architecture: ArchitectureNodeView }
 const defaultEdgeOptions = {
   type: 'smoothstep',
-  markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: 'var(--color-muted)' },
+  markerEnd: { type: MarkerType.ArrowClosed, width: 12, height: 12, color: 'var(--color-edge)' },
 }
 // Portrait rows sit closer together than the default 20px step offset allows
 // for, which made the Hybrid Search (vector_search) -> MySQL arrow loop back on itself.
 const portraitEdgeOptions = { ...defaultEdgeOptions, pathOptions: { offset: 8 } }
 
-function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], selectedNode, answerText, onInspect, onDeselect, workerPods, backlog, fitMinZoom, portrait = false, onContinueInChat }: ArchitecturePanelProps) {
+function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], selectedNode, answerText, onInspect, onDeselect, workerPods, backlog, stressStatus = null, fitMinZoom, portrait = false, onContinueInChat }: ArchitecturePanelProps) {
   const [hoveredNode, setHoveredNode] = useState<NodeId | null>(null)
   // Portrait: the details panel is open exactly while a component is
   // selected; otherwise the bar under the diagram is locked (lib/detailsPanel.ts).
@@ -239,49 +245,51 @@ function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], 
       cache: nodeCacheStatus?.[node.id],
       pods: node.id === 'worker' ? workerPods : undefined,
       backlog: node.id === 'worker' ? backlog : undefined,
+      stressTesting: node.id === 'worker' && stressStatus !== null,
       onPreview: previewNode,
       onLeave: leaveNode,
       onInspect: inspectNode,
     },
-  })), [activeNode, inspectNode, leaveNode, nodeCacheStatus, previewNode, selectedNode, workerPods, backlog, portrait])
+  })), [activeNode, inspectNode, leaveNode, nodeCacheStatus, previewNode, selectedNode, workerPods, backlog, stressStatus, portrait])
 
   // The same details render in the desktop inspector and the portrait panel.
   const details = (
     <>
+      {stressStatus && <p className="mb-3 text-base font-semibold text-accent">{stressStatus}</p>}
       {inspectedComponent ? (
         <div className="mb-4" aria-live="polite">
-          <h2 className="text-xs font-medium text-primary">{inspectedComponent.data.label}</h2>
-          <p className="mt-1 text-xs text-cyan">{inspectedComponent.data.implementation}</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">{inspectedComponent.data.description}</p>
+          <h2 className="text-base font-bold text-primary">{inspectedComponent.data.label}</h2>
+          <p className="mt-1 text-sm text-accent">{inspectedComponent.data.implementation}</p>
+          <p className="mt-1 text-sm leading-relaxed text-muted">{inspectedComponent.data.description}</p>
           {answerText !== undefined && inspectedNode === selectedNode ? (
-            <div className="mt-3 border-l border-cyan pl-3">
-              <h3 className="text-[11px] text-cyan">About This System answer</h3>
-              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-primary">{answerText || 'Working…'}</p>
+            <div className="mt-3 rounded-xl bg-canvas px-4 py-3">
+              <h3 className="text-xs text-accent">About This System answer</h3>
+              <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-primary">{answerText || 'Working…'}</p>
               {onContinueInChat && answerText && (
                 <button
                   type="button"
                   onClick={onContinueInChat}
-                  className="-ml-2 mt-1 inline-flex min-h-11 items-center px-2 text-xs text-primary underline underline-offset-4 transition-colors hover:text-cyan"
+                  className="-ml-2 mt-1 inline-flex min-h-11 items-center px-2 text-sm text-primary underline underline-offset-4 transition-colors hover:text-accent"
                 >
                   Continue in chat →
                 </button>
               )}
             </div>
           ) : (
-            <p className="mt-1 text-[11px] text-muted">Select the component for a full answer in About This System.</p>
+            <p className="mt-1 text-xs text-muted">Select the component for a full answer in About This System.</p>
           )}
         </div>
       ) : (
         // Desktop only: the portrait panel opens only with a component selected.
-        <p className="mb-4 text-xs text-muted">Hover or focus a component to see what runs it. Select it to ask more.</p>
+        <p className="mb-4 text-sm text-muted">Hover or focus a component to see what runs it. Select it to ask more.</p>
       )}
-      <h2 className="text-xs font-medium text-primary">Retrieved chunks</h2>
+      <h2 className="text-base font-bold text-primary">Retrieved chunks</h2>
       {retrievedChunks.length === 0 ? (
-        <p className="mt-4 text-xs text-muted">No query yet.</p>
+        <p className="mt-4 text-sm text-muted">No query yet.</p>
       ) : (
         <ol className="mt-3 space-y-2">
           {retrievedChunks.map((chunk) => (
-            <li key={chunk.chunk_id} className="min-w-0 text-xs">
+            <li key={chunk.chunk_id} className="min-w-0 text-sm">
               <p className="truncate text-primary">
                 {chunk.url ? (
                   <a
@@ -305,14 +313,14 @@ function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], 
   )
 
   const chunkList = retrievedChunks.length === 0 ? (
-    <p className="text-[13px] text-muted">No query yet.</p>
+    <p className="text-[15px] text-muted">No query yet.</p>
   ) : (
     <ol className="space-y-3">
       {retrievedChunks.map((chunk) => (
-        <li key={chunk.chunk_id} className="min-w-0 text-[13px] leading-[1.5]">
+        <li key={chunk.chunk_id} className="min-w-0 text-[15px] leading-[1.5]">
           <p className="break-words text-primary">
             {chunk.url ? (
-              <a href={chunk.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 transition-colors hover:text-cyan">{chunk.title}</a>
+              <a href={chunk.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 transition-colors hover:text-accent">{chunk.title}</a>
             ) : chunk.title}
           </p>
           <p className="break-words text-muted">{chunk.source_path === chunk.title ? '' : `${chunk.source_path} · `}{chunk.score.toFixed(2)}</p>
@@ -322,7 +330,8 @@ function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], 
   )
 
   return (
-    <section aria-label="Architecture" className={`flex min-h-0 min-w-0 flex-col bg-panel ${portrait ? 'relative overflow-hidden' : ''}`}>
+    <section aria-label="Architecture" className={`flex min-h-0 min-w-0 flex-col bg-panel text-primary on-ground ${portrait ? 'relative overflow-hidden' : ''}`}>
+      {!portrait && <h2 className="shrink-0 px-3 pt-6 font-display text-[2.125rem] leading-none">How this site answers you</h2>}
       <div ref={flowBoxRef} className="min-h-0 flex-1">
         <ReactFlow
           onInit={(instance) => {
@@ -359,12 +368,12 @@ function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], 
         />
       </div>
       {!portrait ? (
-        <div ref={inspectorRef} className="h-44 shrink-0 overflow-y-auto border-t border-hairline px-4 py-4 md:px-7">
+        <div ref={inspectorRef} className="h-44 shrink-0 overflow-y-auto px-4 py-4 md:px-3">
           {details}
         </div>
       ) : (
         <>
-          <LockedBar hint={PORTRAIT_DETAILS_HINT} barRef={lockedBarRef} covered={detailsOpen} />
+          <LockedBar hint={stressStatus ?? PORTRAIT_DETAILS_HINT} barRef={lockedBarRef} covered={detailsOpen} mascot={stressStatus !== null} />
           {selectedComponent && (
             <DetailsSheet
               label={`${selectedComponent.data.label} details`}
@@ -375,13 +384,13 @@ function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], 
             >
               <header>
                 <h2 className={SHEET_TITLE}>{selectedComponent.data.label}</h2>
-                <p className={`mt-2 ${SHEET_BODY} text-cyan`}>{selectedComponent.data.implementation}</p>
+                <p className={`mt-2 ${SHEET_BODY} text-accent`}>{selectedComponent.data.implementation}</p>
               </header>
               <SheetSection heading="What it does">
                 <p className={`${SHEET_BODY} break-words text-primary/90`}>{selectedComponent.data.description}</p>
               </SheetSection>
               <SheetSection heading="About This System answer">
-                <div className="max-w-[70ch] rounded-[3px] border border-hairline bg-canvas px-4 py-3">
+                <div className="max-w-[70ch] rounded-xl bg-canvas px-4 py-3">
                   <p aria-live="polite" className={`whitespace-pre-wrap break-words ${SHEET_BODY} text-primary`}>{answerText || 'Working…'}</p>
                 </div>
                 {onContinueInChat && answerText && <ContinueInChat onClick={onContinueInChat} />}

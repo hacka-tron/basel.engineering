@@ -9,7 +9,7 @@ function Inlines({ inlines }: { inlines: readonly Inline[] }) {
   return (
     <>
       {inlines.map((inline, n) => inline.kind === 'link' ? (
-        <a key={n} href={inline.href} target="_blank" rel="noopener noreferrer" className="break-words text-cyan underline underline-offset-4 transition-colors hover:text-primary">
+        <a key={n} href={inline.href} target="_blank" rel="noopener noreferrer" className="break-words text-accent underline underline-offset-4 transition-colors hover:text-primary">
           {inline.text}
         </a>
       ) : (
