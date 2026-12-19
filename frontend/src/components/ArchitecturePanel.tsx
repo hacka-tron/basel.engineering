@@ -331,7 +331,7 @@ function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], 
 
   return (
     <section aria-label="Architecture" className={`flex min-h-0 min-w-0 flex-col bg-panel text-primary on-ground ${portrait ? 'relative overflow-hidden' : ''}`}>
-      {!portrait && <h2 className="shrink-0 px-3 pt-6 font-display text-[2.125rem] leading-none">How this site answers you</h2>}
+      {!portrait && <h2 className="shrink-0 px-3 pt-6 font-display text-[2.125rem] leading-tight">How this site answers you</h2>}
       <div ref={flowBoxRef} className="min-h-0 flex-1">
         <ReactFlow
           onInit={(instance) => {
