@@ -179,7 +179,13 @@ function App() {
       setSimulatedBacklog(Math.max(0, 300 - frame * 35))
     }, 850)
   }, [])
+  const stressKindRef = useRef(stressKind)
+  stressKindRef.current = stressKind
   const startVisualStressTest = useCallback(() => {
+    // The button is back after 9s, often before a real burst has drained. A
+    // press then only shakes the screen: the real run stays on show, so the page
+    // never says "nothing scales" over workers that are scaling (#227 review).
+    if (stressKindRef.current === 'real') return
     setStressKind('simulated')
     playWorkers()
   }, [playWorkers])
