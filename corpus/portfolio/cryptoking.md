@@ -1,6 +1,6 @@
 ---
 title: CryptoKing
-one_liner: My first website, a game for trading crypto with fake money.
+one_liner: My first website, coded by hand before AI. A game for trading crypto with fake money.
 kind: personal
 year: 2018
 order: 3
@@ -25,13 +25,13 @@ visuals:
 draft: false
 ---
 
-## Why I built CryptoKing
+## CryptoKing is the first website I ever built
 
-CryptoKing is the first website I ever made. I started it in August 2018 to teach myself web
-development, and I learned by piecing together Angular, Node and MongoDB tutorials until
-they turned into something of my own.
+I started CryptoKing in August 2018 to teach myself web development. I built it completely by
+hand, years before AI could write code for you. There was no ChatGPT and no Claude. If
+something broke, I had to work out why myself.
 
-I keep it here to show where I started. My newer projects show where I am now.
+It isn't polished. I keep it here to show where I started.
 
 ## What CryptoKing does
 
@@ -47,8 +47,8 @@ Angular and put the backend on AWS Lambda.
 
 ## What I learned from CryptoKing
 
-Looking back at your own first code is humbling. When I cleaned it up in 2026, I found that
-the server never checked who owned a wallet, so one player could have spent another player's
-money. Logging in with an unknown email could crash the whole server.
+Looking back at your own first code is humbling. I cleaned it up in 2026, this time with AI
+helping, and found that the server never checked who owned a wallet, so one player could have
+spent another player's money. Logging in with an unknown email could crash the whole server.
 
 I fixed those and left the design alone.
