@@ -81,6 +81,37 @@ cases:
       - The website is Next.js and the API is FastAPI on PostgreSQL
     must_include: ['FastAPI', 'Next\.js', 'Postgre']
     must_not_include: ['\bRAG\b', 'Redis', 'Bedrock']
+  - id: me-portfolio-cryptoking
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: What was the first website you made?
+    expected_sources: [corpus/portfolio/cryptoking.md]
+    gold_snippets:
+      - CryptoKing is the first website I ever built
+    must_include: ['CryptoKing', 'crypto', '2018|first']
+  - id: me-portfolio-cryptoking-by-hand
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Did you use AI to build CryptoKing?
+    expected_sources: [corpus/portfolio/cryptoking.md]
+    gold_snippets:
+      - I built it completely by hand, years before AI could write code for you
+    must_include: ['by hand|without AI|before AI', '2018']
+  - id: me-portfolio-cryptoking-stack
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: What is CryptoKing built with?
+    expected_sources: [corpus/portfolio/cryptoking.md]
+    gold_snippets:
+      - It uses the MEAN stack, which is MongoDB, Express, Angular and Node
+    must_include: ['Angular', 'Mongo']
+    must_not_include: ['\bRAG\b', 'Redis', 'Bedrock']
   - id: me-portfolio-rag-scope
     origin: new
     corpus: about_me
