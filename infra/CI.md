@@ -576,6 +576,18 @@ branch, like `terraform-plan`). It has IAM `Get*`/`List*`, bucket-level
 `bootstrap/terraform.tfstate`. It plans with `-lock=false`, so it has no
 write access.
 
+## Budget reading role (another repository)
+
+`glassbox-budget-read` (`infra/bootstrap/budget_read.tf`) is assumed only by
+`cloud-budgets.yml` on `main` of the owner's `bagel.stream` repository, with no
+stored key. It has one permission, `budgets:ViewBudget` on
+`glassbox-monthly-cost` and `glassbox-bedrock-answers`. Remove the file and run
+Bootstrap to take the access away.
+
+**Apply order:** merge, then Actions → Bootstrap → Run workflow on `main` and
+approve. The plan should show 2 to add (the role and its policy) and nothing
+to change or destroy.
+
 ## Release role trust
 
 Applied through the Bootstrap workflow on 2026-10-01 (PR #98).
