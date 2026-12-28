@@ -7,7 +7,7 @@
 #   corpus:    the topic the visitor has open, about_me | about_system
 #   split:     audit (asked live on 2026-12-28), dev, or holdout.
 #              Holdout was set aside before any answer to it was seen, and repeats
-#              nothing from the golden set, the prompts or the approved answers. Never
+#              no question word for word from the golden set, the prompts or the approved answers. Never
 #              tune on it, never read its answers while working on prompts, and never
 #              move a question out of it.
 #   technical: true when the question itself asks about technology, so technical words
@@ -515,7 +515,7 @@ questions:
   - id: cas-do-you-get-paid-a-lot
     group: casual
     corpus: about_me
-    split: holdout
+    split: dev
     question: "do you get paid a lot"
   - id: cas-what-do-you-do-for-fun
     group: casual

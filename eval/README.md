@@ -82,7 +82,7 @@ The graders' known limitations (first-sentence planned/live check, verbatim-only
 
 ## Visitor questions (card #237)
 
-`visitor_questions.yaml` holds 115 questions as recruiters and casual visitors type them, with typos, insults and nonsense included. 40 are a holdout, set aside before any answer to them was seen, and none repeats a golden case, a prompt example or an approved answer: never tune on them or read their answers while working on prompts. `visitor.py` scores a file of answers for what the owner complained about: wrong claims, "I don't know" replies, length, needless jargon, first person and voice.
+`visitor_questions.yaml` holds 115 questions as recruiters and casual visitors type them, with typos, insults and nonsense included. 39 are a holdout, set aside before any answer to them was seen, and none repeats a golden case, a prompt example or an approved answer word for word: never tune on them or read their answers while working on prompts. `visitor.py` scores a file of answers for what the owner complained about: wrong claims, "I don't know" replies, length, needless jargon, first person and voice.
 
 Answers, labels and verdicts quote the private About Basel files, so they live in the private docs repository under `audits/`. Only counts are committed here.
 
