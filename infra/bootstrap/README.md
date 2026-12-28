@@ -156,8 +156,8 @@ terraform import aws_iam_role_policy.bootstrap glassbox-bootstrap:glassbox-boots
 
 `budget_read.tf` adds `glassbox-budget-read`, the only role here that another
 repository can assume: one workflow file on `main` of the owner's
-`bagel.stream` repository. It can view the two `glassbox-*` budgets and nothing
-else. To rebuild its state by import:
+`bagel.stream` repository. It can view the two `glassbox-*` budgets and the
+credits left on the account, and nothing else. To rebuild its state by import:
 
 ```sh
 terraform import aws_iam_role.budget_read glassbox-budget-read
