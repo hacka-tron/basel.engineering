@@ -1,6 +1,8 @@
 """The visitor question set, its scorer and the live audit script (card #237)."""
 
+import http.client
 import json
+import subprocess
 from collections import Counter
 
 import pytest
@@ -50,7 +52,16 @@ def test_score_answer():
     assert score_answer(WORK | {"technical": True}, "I run k3s.")["jargon"] == []
     assert score_answer(WORK, ABSTENTION_ANSWER)["abstained"]
     assert not score_answer(WORK, "Basel says I should answer.")["first_person"]
-    assert not score_answer(WORK, "It is a website.")["first_person"]
+    assert not score_answer(WORK, "It is a website, i.e. disk I/O.")["first_person"]
+    assert not score_answer(SITE, "Basel built it. He told me.")["first_person"]
+
+
+def test_giving_up_does_not_count_as_a_short_first_person_answer():
+    long = "I " + "really " * 39
+    rows = [{"id": "w", "answer": ABSTENTION_ANSWER}, {"id": "s", "answer": long}]
+    overall = report(score_rows([WORK, SITE], rows))["overall"]
+    assert (overall["asked"], overall["abstained"], overall["answered"]) == (2, 1, 1)
+    assert (overall["words_median"], overall["first_person"]) == (40, 1)
 
 
 def verdict(answer, **changes):
@@ -204,3 +215,28 @@ def test_answers_cannot_be_written_where_git_would_commit_them(tmp_path):
     assert ask_live.could_be_committed(ask_live.REPO_ROOT / "eval" / "baselines" / "live.jsonl")
     assert not ask_live.could_be_committed(ask_live.REPO_ROOT / "eval" / "runs" / "live.jsonl")
     assert not ask_live.could_be_committed(tmp_path / "live.jsonl")
+    for name, refused in (("basel.engineering", True), ("basel.engineering-docs", False)):
+        checkout = tmp_path / name
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        url = f"https://github.com/someone/{name}.git"
+        subprocess.run(["git", "-C", str(checkout), "remote", "add", "origin", url], check=True)
+        assert ask_live.could_be_committed(checkout / "live.jsonl") is refused
+
+
+def test_a_damaged_count_stops_the_audit(tmp_path):
+    ledger = tmp_path / "ledger.json"
+    ledger.write_text("")
+    with pytest.raises(ValueError):
+        ask_live.spend(ledger, "2026-12-28", 59)
+
+
+def test_a_broken_stream_is_retried(tmp_path):
+    replies = [http.client.IncompleteRead(b""), KeyError("text"), {"answer": "ok"}]
+
+    def asker(question, corpus):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    assert live(tmp_path, many(1), asker)[0]["asked"] == 1

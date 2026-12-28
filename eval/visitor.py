@@ -9,7 +9,7 @@ claims and voice need a reader: a reviewer records them in a verdicts file, tied
 exact answer text. Answers, labels and verdicts are private (they quote the About Basel
 files), so they stay outside this repository. `report` prints and writes counts only.
 
-    python -m eval.visitor report ANSWERS.jsonl --labels L.yaml --verdicts V.jsonl
+    python -m eval.visitor report ANSWERS.jsonl... --labels L.yaml --verdicts V.jsonl
 """
 
 import argparse
@@ -66,14 +66,20 @@ JARGON = (
     r"vector (?:search|index(?:es)?|database|store)s?",
     r"semantic cach(?:e|ing)",
     r"idempoten\w*",
-    r"infrastructure as code",
+    r"infrastructure[- ]as[- ]code",
     r"ci/cd",
     r"deployment pipelines?",
     r"distributed (?:systems?|tracing)",
     r"data ingestion",
     r"query paths?",
     r"managed clusters?",
-    r"containers?",
+    r"(?<!virtual )containers?",
+    r"worker pods?",
+    r"language models?",
+    r"grpc",
+    r"lua",
+    r"protobuf",
+    r"arm templates?",
     r"durable objects?",
     r"sse",
     r"server-sent events",
@@ -82,7 +88,7 @@ JARGON = (
     r"iam",
 )
 _JARGON = re.compile(r"(?<![\w-])(?:" + "|".join(JARGON) + r")(?![\w-])", re.IGNORECASE)
-_FIRST_PERSON = re.compile(r"\b(?:i|i['’](?:m|ve|d|ll)|me|my|mine|myself)\b", re.IGNORECASE)
+_FIRST_PERSON = re.compile(r"\b(?:i(?![./]\w)|me|my|mine|myself)\b", re.IGNORECASE)
 
 
 class VisitorError(ValueError):
@@ -124,7 +130,7 @@ def score_answer(item: dict, answer: str) -> dict:
     """The free checks on one answer."""
     abstained = is_abstention(answer)
     jargon = [] if item.get("technical") else jargon_terms(item["question"], answer)
-    third_person = item["corpus"] == "about_me" and bool(third_person_hits(answer))
+    third_person = bool(third_person_hits(answer))
     return {
         "words": word_count(answer),
         "abstained": abstained,
@@ -219,19 +225,23 @@ def _p90(values: list[int]) -> int:
 def summarize(scores: list[dict]) -> dict:
     """Counts only: safe to commit and to post."""
     asked = [score for score in scores if score["asked"]]
-    words = [score["words"] for score in asked]
+    # "I don't know" is a fixed short sentence: counting it as an answer would make a bot
+    # that gives up look brief and in the first person.
+    answered = [score for score in asked if not score["abstained"]]
+    words = [score["words"] for score in answered]
     judged = [score for score in asked if "voice" in score]
     labelled = [score for score in asked if "expect" in score]
     return {
         "questions": len(scores),
         "asked": len(asked),
-        "abstained": sum(score["abstained"] for score in asked),
+        "abstained": len(asked) - len(answered),
+        "answered": len(answered),
         "labelled": len(labelled),
         "wrong_abstain": sum(score["wrong_abstain"] for score in labelled),
         "words_median": median(words) if words else None,
         "words_p90": _p90(words) if words else None,
-        "with_needless_jargon": sum(bool(score["jargon"]) for score in asked),
-        "first_person": sum(score["first_person"] for score in asked),
+        "with_needless_jargon": sum(bool(score["jargon"]) for score in answered),
+        "first_person": sum(score["first_person"] for score in answered),
         "judged": len(judged),
         "with_wrong_claims": sum(score["wrong_claims"] > 0 for score in judged),
         "wrong_claims": sum(score["wrong_claims"] for score in judged),
@@ -265,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m eval.visitor", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     cmd = commands.add_parser("report", help="score an answers file, counts only")
-    cmd.add_argument("answers", type=Path)
+    cmd.add_argument("answers", type=Path, nargs="+")
     cmd.add_argument("--labels", type=Path)
     cmd.add_argument("--verdicts", type=Path)
     cmd.add_argument("--name", help="what was measured, such as live-v23 (stored with --out)")
@@ -277,7 +287,8 @@ def main(argv: list[str] | None = None) -> int:
     questions = load_questions()
     labels = load_labels(args.labels, questions) if args.labels else None
     verdicts = load_verdicts(args.verdicts) if args.verdicts else None
-    result = report(score_rows(questions, load_rows(args.answers), labels, verdicts))
+    rows = [row for path in args.answers for row in load_rows(path)]
+    result = report(score_rows(questions, rows, labels, verdicts))
     if args.out:
         stored = {"name": args.name, **result}
         args.out.write_text(json.dumps(stored, indent=2) + "\n", encoding="utf-8")

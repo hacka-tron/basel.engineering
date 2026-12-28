@@ -82,20 +82,21 @@ The graders' known limitations (first-sentence planned/live check, verbatim-only
 
 ## Visitor questions (card #237)
 
-`visitor_questions.yaml` holds 110 questions as recruiters and casual visitors type them, 55 each, with typos, insults and nonsense included. 38 are a holdout, set aside before any tuning: never tune on them or read their answers while working on prompts. `visitor.py` scores a file of answers for what the owner complained about: wrong claims, "I don't know" replies, length, needless jargon, first person and voice.
+`visitor_questions.yaml` holds 115 questions as recruiters and casual visitors type them, with typos, insults and nonsense included. 40 are a holdout, set aside before any answer to them was seen, and none repeats a golden case, a prompt example or an approved answer: never tune on them or read their answers while working on prompts. `visitor.py` scores a file of answers for what the owner complained about: wrong claims, "I don't know" replies, length, needless jargon, first person and voice.
 
 Answers, labels and verdicts quote the private About Basel files, so they live in the private docs repository under `audits/`. Only counts are committed here.
 
 ```sh
 A=~/.basel-engineering/private-docs/audits
-python -m eval.ask_live $A/live-vNN.jsonl          # ask the live site, no AWS needed
-python -m eval.visitor report $A/live-vNN.jsonl --labels $A/visitor-labels.yaml \
+python -m eval.ask_live $A/live-vNN.jsonl                      # ask the live site, no AWS needed
+python -m eval.ask_live $A/live-vNN-holdout.jsonl --holdout    # kept in its own file
+python -m eval.visitor report $A/live-vNN.jsonl $A/live-vNN-holdout.jsonl --labels $A/visitor-labels.yaml \
   --verdicts $A/live-vNN-verdicts.jsonl --name live-vNN --out eval/baselines/visitor-live-vNN.json
 ```
 
 `ask_live` waits 7 seconds between questions and asks at most 59 a UTC day on one machine (`~/.cache/basel-engineering/live-asks.json` keeps count), so the full set takes two days. Run the same command again to finish it. Never run it during a release.
 
-The labels say what a good reply does (`answer`, `gap`, `chat` or `explain`) and were written from the source files before the labeller saw any answer. Wrong claims, whether the reply responds to the question, and voice need a reader: one independent reviewer, not the author of the change, reads each answer against the source files and the owner's approved answers, and writes one JSON line per answer: `{"id", "answer_hash", "wrong_claims": [], "responsive": true, "voice": true}`. A verdict for a different answer text is refused.
+The labels say what a good reply does (`answer`, `gap`, `chat` or `explain`) and were written from the source files before the labeller saw any answer. Wrong claims, whether the reply responds to the question, and voice need a reader: one independent reviewer, not the author of the change, reads each answer against the source files and the owner's approved answers (`examples/approved-answers.yaml` in the private repository), and writes one JSON line per answer: `{"id", "answer_hash", "wrong_claims": [], "responsive": true, "voice": true}`. `responsive` is false for a bare "I don't know", even where the files hold no answer: the visitor should get a kind reply. A verdict for a different answer text is refused.
 
 ## LLM judges and calibration (RAG quality plan phase 4)
 

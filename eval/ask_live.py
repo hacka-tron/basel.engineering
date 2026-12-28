@@ -1,27 +1,28 @@
 """Ask the live site the visitor questions (card #237), politely and resumably.
 
-    python -m eval.ask_live OUT.jsonl
+    python -m eval.ask_live OUT.jsonl                       # the questions to tune on
+    python -m eval.ask_live OUT-holdout.jsonl --holdout     # the held-out third, apart
 
 Skips questions OUT already answers, waits between questions, and never spends more than
 DAILY_LIMIT of the site's daily answers per UTC day (the site counts its cap in UTC days)
 on this machine, whatever OUT is. The full set needs two days: run the same command again.
-OUT holds answers about the owner, so a path in this repository that git does not ignore
-is refused.
+OUT holds answers about the owner, so a path in a checkout of this repository that git
+does not ignore is refused.
 """
 
 import argparse
 import fcntl
+import http.client
 import json
 import os
 import subprocess
 import time
-import urllib.error
 import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from eval.visitor import GROUPS, SPLITS, load_questions, load_rows
+from eval.visitor import load_questions, load_rows
 
 URL = "https://basel.engineering/api/ask"
 # Owner rule (2026-12-28): at most 60 of the site's 200 answers a day, 7 seconds apart.
@@ -35,6 +36,10 @@ LEDGER = Path.home() / ".cache" / "basel-engineering" / "live-asks.json"
 
 class LiveError(RuntimeError):
     pass
+
+
+# Connection trouble (URLError, timeouts and SSL errors are OSErrors), or a broken stream.
+FAILURES = (LiveError, OSError, http.client.HTTPException, ValueError, KeyError)
 
 
 def parse_stream(lines) -> dict:
@@ -76,25 +81,33 @@ def spend(ledger: Path, today: str, limit: int) -> bool:
     a failed request can only make the audit ask less.
     """
     ledger.parent.mkdir(parents=True, exist_ok=True)
-    with open(ledger, "a+", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        handle.seek(0)
-        text = handle.read()
-        used = json.loads(text).get(today, 0) if text else 0
+    with open(ledger.with_suffix(".lock"), "w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        used = json.loads(ledger.read_text()).get(today, 0) if ledger.exists() else 0
         if used >= limit:
             return False
-        handle.truncate(0)
-        handle.write(json.dumps({today: used + 1}))
+        # Replaced whole, so a crash never leaves an empty count behind.
+        fresh = ledger.with_suffix(".tmp")
+        fresh.write_text(json.dumps({today: used + 1}))
+        fresh.replace(ledger)
     return True
 
 
 def could_be_committed(path: Path) -> bool:
-    """True for a path inside this repository that git does not ignore."""
+    """True for a path in any checkout of this public repository that git does not ignore."""
     path = path.resolve()
-    if not path.is_relative_to(REPO_ROOT):
+    folder = next(parent for parent in path.parents if parent.is_dir())
+
+    def git(*command: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["git", "-C", str(folder), *command], capture_output=True, text=True, check=False
+        )
+
+    origin = git("remote", "get-url", "origin").stdout.strip().removesuffix(".git")
+    in_this_checkout = path.is_relative_to(REPO_ROOT)
+    if not in_this_checkout and not origin.endswith("/basel.engineering"):
         return False
-    command = ["git", "-C", str(REPO_ROOT), "check-ignore", "-q", str(path)]
-    return subprocess.run(command, capture_output=True, check=False).returncode != 0
+    return git("check-ignore", "-q", str(path)).returncode != 0
 
 
 def run(
@@ -122,7 +135,7 @@ def run(
             try:
                 result = asker(item["question"], item["corpus"])
                 break
-            except (LiveError, urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            except FAILURES as error:
                 if wait is None:
                     return {"asked": asked, "left": len(todo) - asked, "stopped": str(error)}
                 sleep(wait)
@@ -138,18 +151,18 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m eval.ask_live", description=__doc__)
     parser.add_argument("out", type=Path)
-    parser.add_argument("--group", choices=GROUPS)
-    parser.add_argument("--split", choices=SPLITS)
+    parser.add_argument("--holdout", action="store_true", help="ask the held-out third instead")
     parser.add_argument("--limit", type=int, default=DAILY_LIMIT, help="lower the daily limit")
     args = parser.parse_args(argv)
     if could_be_committed(args.out):
         parser.error("OUT would hold private answers in the public repository, use eval/runs/")
-    questions = [
-        item
-        for item in load_questions()
-        if args.group in (None, item["group"]) and args.split in (None, item["split"])
-    ]
-    result = run(questions, args.out, limit=args.limit)
+    questions = [item for item in load_questions() if (item["split"] == "holdout") == args.holdout]
+    with open(args.out, "a", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error("another audit is writing to OUT")
+        result = run(questions, args.out, limit=args.limit)
     print(json.dumps(result))
     return 0 if result["stopped"] is None else 1
 

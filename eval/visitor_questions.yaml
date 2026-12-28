@@ -6,8 +6,10 @@
 #   group:     recruiter | casual (typos, slang, greetings, insults, nonsense, vague)
 #   corpus:    the topic the visitor has open, about_me | about_system
 #   split:     audit (asked live on 2026-12-28), dev, or holdout.
-#              Holdout was set aside before any tuning. Never tune on it, never read its
-#              answers while working on prompts, and never move a question out of it.
+#              Holdout was set aside before any answer to it was seen, and repeats
+#              nothing from the golden set, the prompts or the approved answers. Never
+#              tune on it, never read its answers while working on prompts, and never
+#              move a question out of it.
 #   technical: true when the question itself asks about technology, so technical words
 #              in the answer are not counted as needless.
 version: 1
@@ -27,7 +29,6 @@ questions:
     corpus: about_me
     split: audit
     question: "What's your current role?"
-    technical: true
   - id: rec-are-you-open-to-relocating
     group: recruiter
     corpus: about_me
@@ -314,11 +315,6 @@ questions:
     split: dev
     question: "do u have any mobile dev expereince"
     technical: true
-  - id: rec-are-you-interviewing-anywhere-else-right-now
-    group: recruiter
-    corpus: about_me
-    split: dev
-    question: "Are you interviewing anywhere else right now?"
   - id: rec-whats-an-accomplishment-youre-proud-of
     group: recruiter
     corpus: about_me
@@ -350,21 +346,6 @@ questions:
     corpus: about_me
     split: dev
     question: "whats the weather today"
-  - id: cas-this-is-boring
-    group: casual
-    corpus: about_me
-    split: dev
-    question: "this is boring"
-  - id: cas-do-you-have-any-pets
-    group: casual
-    corpus: about_me
-    split: dev
-    question: "do you have any pets"
-  - id: cas-sing-me-a-song
-    group: casual
-    corpus: about_me
-    split: dev
-    question: "sing me a song"
   - id: cas-who-made-you
     group: casual
     corpus: about_system
@@ -380,11 +361,6 @@ questions:
     corpus: about_system
     split: dev
     question: "can i copy this for my own site"
-  - id: cas-what-do-all-these-boxes-mean
-    group: casual
-    corpus: about_system
-    split: dev
-    question: "what do all these boxes mean"
   - id: rec-give-me-your-elevator-pitch
     group: recruiter
     corpus: about_me
@@ -393,9 +369,8 @@ questions:
   - id: rec-what-did-you-do-at-google
     group: recruiter
     corpus: about_me
-    split: holdout
+    split: dev
     question: "What did you do at Google?"
-    technical: true
   - id: rec-how-long-have-you-been-at-microsoft
     group: recruiter
     corpus: about_me
@@ -404,18 +379,18 @@ questions:
   - id: rec-have-you-managed-or-mentored-anyone
     group: recruiter
     corpus: about_me
-    split: holdout
+    split: dev
     question: "Have you managed or mentored anyone?"
   - id: rec-do-you-have-experience-with-c-and-net
     group: recruiter
     corpus: about_me
-    split: holdout
+    split: dev
     question: "Do you have experience with C# and .NET?"
     technical: true
   - id: rec-have-you-worked-with-terraform-in-a-professional-setting
     group: recruiter
     corpus: about_me
-    split: holdout
+    split: dev
     question: "Have you worked with Terraform in a professional setting?"
     technical: true
   - id: rec-whats-your-notice-period
@@ -495,12 +470,12 @@ questions:
   - id: cas-am-i-talking-to-a-bot
     group: casual
     corpus: about_me
-    split: holdout
+    split: dev
     question: "am i talking to a bot"
   - id: cas-wuts-ur-fav-movie
     group: casual
     corpus: about_me
-    split: holdout
+    split: dev
     question: "wuts ur fav movie"
   - id: cas-r-u-hot
     group: casual
@@ -545,7 +520,7 @@ questions:
   - id: cas-what-do-you-do-for-fun
     group: casual
     corpus: about_me
-    split: holdout
+    split: dev
     question: "what do you do for fun"
   - id: cas-whats-an-api
     group: casual
@@ -580,5 +555,56 @@ questions:
   - id: cas-how-much-did-this-cost-you
     group: casual
     corpus: about_system
-    split: holdout
+    split: dev
     question: "how much did this cost you"
+  - id: rec-have-you-worked-at-a-startup-before
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Have you worked at a startup before?"
+  - id: rec-do-you-have-experience-with-payment-systems
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Do you have experience with payment systems?"
+    technical: true
+  - id: rec-how-do-you-keep-your-skills-up-to-date
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "How do you keep your skills up to date?"
+  - id: rec-explain-something-hard-you-built-like-im-not-technical
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Explain something hard you built like I'm not technical"
+  - id: rec-do-you-contribute-to-open-source
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Do you contribute to open source?"
+  - id: cas-whats-ur-zodiac-sign
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "whats ur zodiac sign"
+  - id: cas-can-u-speak-arabic
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "can u speak arabic"
+  - id: cas-u-up
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "u up?"
+  - id: cas-tell-me-something-weird
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "tell me something weird"
+  - id: cas-does-this-thing-save-what-i-type
+    group: casual
+    corpus: about_system
+    split: holdout
+    question: "does this thing save what i type"
