@@ -2,7 +2,7 @@
 
 Architecture and repo-state blueprint. Read this first when starting a new session: it should make scanning the repo unnecessary for orientation. It is a snapshot, not a changelog: overwrite stale sections. History lives in `project/status/` and `project/archive/` (old handoff checkpoints). Open work is on the board (`project/BACKLOG.md` "> RESUME HERE").
 
-**Last updated:** 2026-12-28 PT (chat topics and corpus validation, #262)
+**Last updated:** 2026-12-28 PT (only the chat topics and corpus validation, #262; the live prompt is `v23`, and other sections are older and were not checked again)
 
 ## Live state
 
