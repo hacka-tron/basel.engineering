@@ -326,6 +326,11 @@ def test_write_run_redacts_about_me_text_under_baselines(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     "answer",
     [
+        "See ask.py.",
+        "See www.example.org,ask.py and the manifest.",
+        "Described in docs/x.md.",
+        "See https://example.org and then read ask.py.",
+        "This is documented in the design document.",
         "This is described in docs/architecture/deep-dive.md and docs/DESIGN.md.",
         "The limiter lives in `services/glassbox/limits.py`.",
         "See the deep dive for details.",
@@ -364,6 +369,15 @@ def test_source_ref_mentions_are_flagged(answer):
     "answer",
     [
         "Jobs go to the Redis Stream retrieval:jobs; the cap is GLASSBOX_DAILY_LLM_CAP.",
+        "TCP/IP, CI/CD, 24/7 and/or Node.js.",
+        "A pattern described in the literature.",
+        "It works as described in the literature.",
+        "The algorithm is explained in detail.",
+        "A deep dive into caching.",
+        "Visit https://example.org/docs/x.md or example.com/services/api.",
+        "The site is hosted at www.example.md.",
+        "Connect to api.md.example.org.",
+        "The deep dive into performance took hours.",
         "Files ending in .tfvars or .env are refused.",
         "basel.engineering runs on k3s with Node.js tooling and 10 questions per 10 minutes.",
         "The retrieval worker reads the queue and the daily budget blocks new answers.",

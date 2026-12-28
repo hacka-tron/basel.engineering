@@ -171,13 +171,17 @@ def rewrite_ok(rewrite: str | None, patterns: Iterable[str]) -> bool | None:
 
 # Owner rule (2026-10-03): answers describe mechanisms, never the files or documents
 # they come from, and never point at sources by number; the UI lists the sources.
+# A web address can contain both a repository directory and a filename.
+_WEB_ADDRESS = re.compile(r"\b(?:https?://|www\.|[\w.-]+\.[a-z]{2,}/)[^\s,)\]]+", re.IGNORECASE)
 _SOURCE_PATH_PATTERNS = [
-    re.compile(r"\b[\w./-]+\.(?:md|py|tf|ya?ml|tsx?|json)\b"),
+    re.compile(r"\b[\w./-]+\.(?:md|py|tf|ya?ml|tsx?|json)\b(?!\.\w)"),
     re.compile(r"\b(?:docs|services|infra|k8s|eval|frontend)/[\w.-]"),
     re.compile(r"\bDESIGN(?:-\d{3})?\b"),
-    re.compile(r"\bdeep[- ]dive\b", re.IGNORECASE),
+    re.compile(r"\b(?:deep-dive|the deep dive)\b(?! into\b)", re.IGNORECASE),
     re.compile(
-        r"\b(?:is|are|was|were|as) (?:described|documented|explained|detailed) in\b", re.IGNORECASE
+        r"\b(?:is|are|was|were|as) (?:described|documented|explained|detailed) in "
+        r"(?:the )?(?:[\w-]+ ){0,2}(?:docs?|documentation|documents?|files?|manifests?|readme)\b",
+        re.IGNORECASE,
     ),
 ]
 _SOURCE_REF_PATTERNS = [
@@ -197,7 +201,7 @@ def _hits(answer: str, patterns: list[re.Pattern]) -> list[str]:
 
 def source_path_mentions(answer: str) -> list[str]:
     """File paths, file names, design-doc names or "described in" pointers in the answer."""
-    return _hits(answer, _SOURCE_PATH_PATTERNS)
+    return _hits(_WEB_ADDRESS.sub(" ", answer), _SOURCE_PATH_PATTERNS)
 
 
 def source_ref_mentions(answer: str) -> list[str]:
