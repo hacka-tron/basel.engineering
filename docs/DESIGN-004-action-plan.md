@@ -1,4 +1,4 @@
-# This site, Design Doc 004: Action Plan & Deployment Deviations
+# Design Doc 004: Action Plan & Deployment Deviations
 
 | | |
 |---|---|

@@ -42,6 +42,7 @@ test('component questions do not ask the model to cite sources (the UI lists the
   for (const node of architectureNodes) {
     const question = questionForComponent(node.id)
     assert.ok(question.endsWith('Explain its role in a request.'))
+    assert.ok(!question.includes('Glassbox'))
     assert.ok(!/cite/i.test(question))
   }
 })

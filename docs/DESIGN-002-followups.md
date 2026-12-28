@@ -1,4 +1,4 @@
-# This site, Design Doc 002: Follow-up Features
+# Design Doc 002: Follow-up Features
 
 | | |
 |---|---|

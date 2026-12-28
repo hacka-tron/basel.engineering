@@ -107,7 +107,7 @@ This site's architecture diagram is a React Flow graph defined as data in `front
 
 Trace events drive the diagram. When a `stage` event with `status: start` arrives, the frontend marks that node active, filling the whole tile with orange. When the matching `end` event arrives, the node goes back to idle. Any `cache` field on a stage event is shown on that node as `hit` or `miss`, so a visitor can see, for example, an embedding-cache hit followed by an answer-cache miss. A list of retrieved chunks shows each source's title, path and similarity score. The footer shows real numbers only: the last request's latency (time to first token, or total time when no answer text came) with the answer-cache status in its tooltip, and how many questions this visit has asked. It does not show invented rolling averages.
 
-The nodes are also interactive. Hovering or keyboard-focusing a node shows its description and implementation without making a model request. Selecting a node switches to the About This System corpus and asks a component-specific question, such as how the Queue component (Redis Streams) works in the current system and what its role in a request is. That question is sent without chat history so it stays eligible for the semantic answer cache. If an answer is still streaming, the component question waits until it finishes.
+The nodes are also interactive. Hovering or keyboard-focusing a node shows its description and implementation without making a model request. Selecting a node switches to the About This System corpus and asks a component-specific question, such as how the Queue component (Redis Streams) works on this site and what its role in a request is. That question is sent without chat history so it stays eligible for the semantic answer cache. If an answer is still streaming, the component question waits until it finishes.
 
 On desktop the right-hand pane follows the topic: About This System shows the diagram, About Basel the project cards ("Projects"). Only one React Flow instance is mounted at a time. The diagram declares fixed node dimensions and connection-handle positions so nodes and arrows stay visible during rapid trace updates, and it refits itself whenever its container is resized (a `ResizeObserver`), never on trace updates.
 
@@ -236,7 +236,7 @@ The `queries` table in MySQL is this site's query log and answer log (`services/
 
 ## Data stores: Redis keys, streams, channels and vector indexes
 
-Redis on this site is `redis/redis-stack-server` 7.2, which includes RediSearch vector search. It runs as the `redis` StatefulSet in the `data` namespace with a 1 GiB volume and a 150 MiB memory limit. One small in-memory store does many jobs on purpose, instead of running five separate services.
+This site's Redis is `redis/redis-stack-server` 7.2, which includes RediSearch vector search. It runs as the `redis` StatefulSet in the `data` namespace with a 1 GiB volume and a 150 MiB memory limit. One small in-memory store does many jobs on purpose, instead of running five separate services.
 
 Redis structures and keys:
 
