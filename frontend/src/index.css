@@ -245,6 +245,16 @@ input {
 }
 
 /*
+ * The hand over everything clickable: Tailwind v4 leaves buttons on the arrow
+ * (links already get the hand). In the base layer so `cursor-*` utilities win.
+ */
+@layer base {
+  button:not(:disabled, [aria-disabled='true']) {
+    cursor: pointer;
+  }
+}
+
+/*
  * "Earthquake" screen-shake on Stress test (owner-requested wow moment,
  * see docs/DESIGN.md §4.5's stress-test button plus the extra ask beyond the
  * doc). Toggled via a short-lived `.earthquake-shake` class on the app root
