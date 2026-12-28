@@ -69,3 +69,11 @@ test('only the bare canonical sentence is swapped', () => {
   assert.ok(!isCanonicalIdk("I don't know from what I have, but he did build a RAG system on k3s."))
   assert.ok(!isCanonicalIdk(''))
 })
+
+test('every reply offers something to ask next', () => {
+  for (const reply of [...IDK_REPLIES, ...IDK_SYSTEM_REPLIES]) {
+    assert.match(reply, /\?$|\b(?:ask|try)\b/i, reply)
+  }
+  // The system topic never points at projects.
+  for (const reply of IDK_SYSTEM_REPLIES) assert.doesNotMatch(reply, /my projects/)
+})

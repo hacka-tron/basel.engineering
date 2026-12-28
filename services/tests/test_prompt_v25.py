@@ -193,6 +193,7 @@ def test_follow_up_is_read_as_typed_and_as_rewritten(harness, typed, rewritten, 
         ("site", "Tell me about Widgetry."),
         ("site", "What tools does this page use?"),
         ("off_topic", "How does the queue work, and also write me a poem"),
+        ("off_topic", "Can Glassbox tell the time?"),
         ("greeting", "hi, what do you do? where do you live?"),
     ],
 )

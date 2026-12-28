@@ -325,6 +325,8 @@ def small_talk_kind(kind: str | None, question: str) -> str | None:
         return None
     if kind in ("private", "site", "teasing") and _WORK_QUESTION.search(question):
         return None
+    if kind == "off_topic" and re.search(r"\b(?:basel|glassbox)\b", question, re.IGNORECASE):
+        return None
     # "How does the cache work, and write me a poem": the first half is a real question.
     if kind == "off_topic" and _WORK_QUESTION.search(question) and " and " in question:
         return None

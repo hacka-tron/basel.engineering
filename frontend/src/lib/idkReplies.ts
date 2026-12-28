@@ -10,7 +10,7 @@ export const CANONICAL_IDK = "I don't know from what I have."
 
 // First person (owner, 2026-10-05): the chat is Basel's mind uploaded into the
 // site, so the replies say "my memory", "the real me", never "Basel" or "he".
-export const IDK_REPLIES: readonly string[] = [
+const LINES: readonly string[] = [
   "That one never made it into my memory upload. I'll have words with the real me.",
   "That's above my pay grade, and as an uploaded mind I don't get paid at all.",
   'I forgot to upload that part of my brain. Classic me.',
@@ -33,17 +33,24 @@ export const IDK_REPLIES: readonly string[] = [
   'My memory ends right about there. The real me would know more.',
 ]
 
+// Every reply leaves the visitor with something to ask (#239): a line that doesn't
+// already invite a question gets one for its topic.
+const INVITES = /\?$|\b(?:ask|try)\b/i
+const withOffer = (offer: string) => (line: string) => (INVITES.test(line) ? line : `${line} ${offer}`)
+
+export const IDK_REPLIES: readonly string[] = LINES.map(withOffer('Ask me about my work or my projects.'))
+
 // Lines that mention my projects only make sense in About Basel.
-const ABOUT_ME_ONLY: ReadonlySet<string> = new Set([IDK_REPLIES[3]])
+const ABOUT_ME_ONLY: ReadonlySet<string> = new Set([LINES[3]])
 
 // About This System: the shared lines that fit, plus a few about the docs.
 export const IDK_SYSTEM_REPLIES: readonly string[] = [
-  ...IDK_REPLIES.filter((reply) => !ABOUT_ME_ONLY.has(reply)),
+  ...LINES.filter((reply) => !ABOUT_ME_ONLY.has(reply)),
   "The architecture docs are quiet on that one. Want to ask about a different component?",
   "Nothing in the design docs about that, and I won't bluff about my own plumbing.",
   "That detail isn't written down anywhere I can see. Try another part of the system?",
   "I only know what's in the docs and the code, and this one isn't in either.",
-]
+].map(withOffer('Ask me how an answer gets made.'))
 
 export type IdkCorpus = 'basel' | 'system'
 

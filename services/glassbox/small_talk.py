@@ -141,6 +141,10 @@ How do you design a queue? -> real
 what do you like to eat -> real
 how old is your dog -> private
 do you like rainy days -> private
+do you like swimming -> real
+do you like olives -> private
+whats ur fav band -> real
+Orbitly -> real
 Tell me about Orbitly. -> real
 Why are you the right person for this? -> real
 what's your email -> real
@@ -154,15 +158,18 @@ when are you free to begin? -> real
 do you have a green card -> real
 How do your bosses describe you? -> interview
 How do you like to work with others? -> real
+How do you cope with pressure? -> interview
 What happens when the cache is full? -> real
 Does it back up the database every night? -> real
 What is queue:retry? -> real
+What does the scheduler do? -> real
 How are the PDF files indexed? -> real
 Which version of it is live? -> real
 Are you certified in anything? -> interview
 is hosting this pricey -> real
 what page is this -> site
 so what does this page do, in simple words -> site
+so what can I do on here -> site
 how does all this work behind the scenes -> real
 What is this page running on? -> real
 may I reuse your code -> real
