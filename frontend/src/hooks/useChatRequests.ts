@@ -22,31 +22,37 @@ export function useChatRequests({
   onFinish, stopRevealLoop, askQuestion = streamQuestion,
 }: Options) {
   const chatRef = useRef<ReturnType<typeof createChatRequests> | null>(null)
-  // Set up before the first interaction. The callbacks use stable setters and
-  // read refs when called. Each request receives its topic from its caller.
+  // The request object lives as long as the page: building a new one would cut
+  // off the running answer. So it reads the page's callbacks when they are
+  // called, and a callback that changes between renders is harmless.
+  const latest = useRef({ beginReply, takeUnrevealedReply, onFinish, stopRevealLoop })
+  useLayoutEffect(() => {
+    latest.current = { beginReply, takeUnrevealedReply, onFinish, stopRevealLoop }
+  })
+  // Set up before the first interaction. Each request receives its topic from
+  // its caller.
   useLayoutEffect(() => {
     const chat = createChatRequests({
       getMessages: (topic) => conversationsRef.current[topic],
       setConversations,
       askQuestion,
       selectionQuestions,
-      beginReply,
-      takeUnrevealedReply,
+      beginReply: (reply) => latest.current.beginReply(reply),
+      takeUnrevealedReply: () => latest.current.takeUnrevealedReply(),
       takePendingSelection: () => {
         const pending = pendingSelectionRef.current
         pendingSelectionRef.current = null
         return pending
       },
-      onFinish,
+      onFinish: () => latest.current.onFinish(),
     })
     chatRef.current = chat
     return () => {
       chatRef.current = null
       chat.abort()
-      stopRevealLoop()
+      latest.current.stopRevealLoop()
     }
-  }, [conversationsRef, setConversations, askQuestion, selectionQuestions, beginReply,
-    takeUnrevealedReply, pendingSelectionRef, onFinish, stopRevealLoop])
+  }, [conversationsRef, setConversations, askQuestion, selectionQuestions, pendingSelectionRef])
 
   const [chatPersistence] = useState(() => createChatPersistence(writeConversation))
   useEffect(() => {

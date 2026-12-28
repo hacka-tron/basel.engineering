@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { Window } from 'happy-dom'
-import { act, createElement, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { act, createElement, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { ChatReply } from '../lib/chatRequests.ts'
 import { retryableReplyId } from '../lib/chatRetry.ts'
@@ -53,14 +53,15 @@ function mount(t: TestContext, saved: ChatMessage[] = []) {
     const conversationsRef = useRef(conversations)
     const pendingSelectionRef = useRef(null)
     const [isStreaming, setIsStreaming] = useState(false)
-    const onFinish = useCallback(() => setIsStreaming(false), [])
-    const beginReply = useCallback(({ update }: ChatReply): Required<AskCallbacks> => {
+    // New functions on every render, on purpose: that must not cut off an answer.
+    const onFinish = () => setIsStreaming(false)
+    const beginReply = ({ update }: ChatReply): Required<AskCallbacks> => {
       setIsStreaming(true)
       return {
         onStage: () => {}, onRetrieval: () => {}, onDone: () => {}, onError: () => {},
         onToken: ({ text }) => update((message) => ({ ...message, content: message.content + text })),
       }
-    }, [])
+    }
     const chat = useChatRequests({
       corpus: 'basel', conversations, conversationsRef, setConversations, isStreaming,
       selectionQuestions, pendingSelectionRef, beginReply, takeUnrevealedReply,
@@ -125,4 +126,16 @@ test('the hook loads another tab’s conversation without writing it back', (t) 
 
   assert.equal(page.chat.messages[0]?.id, question.id)
   assert.equal(stored, received)
+})
+
+test('the hook asks a selection without history, queuing it behind a running answer', (t) => {
+  const page = mount(t, [question, { id: 'a0', role: 'assistant', content: 'A system.', state: 'done', createdAt: 2 }])
+  act(() => page.chat.askAboutSelection('Tell me about Glassbox', 'basel'))
+  assert.deepEqual(page.requests[0].history, [])
+
+  act(() => page.chat.askAboutSelection('Tell me about Buildpair', 'basel'))
+  assert.equal(page.requests.length, 1)
+  act(() => page.chat.stop())
+  assert.deepEqual(page.requests.map((request) => request.question), ['Tell me about Glassbox', 'Tell me about Buildpair'])
+  assert.deepEqual(page.requests[1].history, [])
 })
