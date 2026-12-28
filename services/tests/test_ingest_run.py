@@ -380,6 +380,86 @@ async def test_chunker_exception_quarantines_document_and_continues(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["written", "embedding fails", "stolen"])
+async def test_ingest_renews_its_lock_and_stops_when_it_lost_it(
+    tmp_path, integration_stack, monkeypatch, case
+):
+    engine, client = integration_stack
+    try:
+        await client.ping()
+    except Exception as exc:
+        pytest.skip(f"real MySQL/Redis integration stack unavailable: {exc}")
+    paths = [f"private/{tmp_path.name}-{name}.md" for name in ("a", "b")]
+    for path in paths:
+        _disk(tmp_path, path).parent.mkdir(parents=True, exist_ok=True)
+        _disk(tmp_path, path).write_text("# Renewal\n\nBody.\n")
+    provider = ingest_run.get_embedding_provider()
+    embed = provider.embed
+    left = []
+
+    async def slow_embed(texts):
+        """Nearly outlives the lock; if ``stolen``, another run has taken it since."""
+        left.append(await client.pttl(ingest_run.INGEST_LOCK_KEY))
+        if case == "stolen":
+            await client.set(ingest_run.INGEST_LOCK_KEY, "other-run", px=60_000)
+        else:
+            await client.pexpire(ingest_run.INGEST_LOCK_KEY, 60_000)
+        if case == "embedding fails":
+            raise ValueError("throttled")
+        return await embed(texts)
+
+    write_document, run_sweep = ingest_run.write_document, ingest_run.run_sweep
+
+    async def slow_write(*args, **kwargs):
+        await write_document(*args, **kwargs)
+        if len(left) == 2:  # the last file, so only the renewal before the sweep is left
+            await client.pexpire(ingest_run.INGEST_LOCK_KEY, 60_000)
+
+    async def watched_sweep(*args, **kwargs):
+        left.append(await client.pttl(ingest_run.INGEST_LOCK_KEY))
+        return await run_sweep(*args, **kwargs)
+
+    monkeypatch.setattr(ingest_run, "write_document", slow_write)
+    monkeypatch.setattr(ingest_run, "run_sweep", watched_sweep)
+    monkeypatch.setattr(provider, "embed", slow_embed)
+    monkeypatch.setattr(ingest_run, "get_embedding_provider", lambda: provider)
+    with engine.connect() as connection:
+        existing_run_ids = set(connection.scalars(select(IngestionRun.id)))
+    redis_keys = []
+    try:
+        if case == "stolen":
+            with pytest.raises(RuntimeError, match="lost ingest:lock"):
+                await ingest(tmp_path, engine=engine, redis_client=client)
+            assert await client.get(ingest_run.INGEST_LOCK_KEY) == b"other-run"
+        else:
+            await ingest(tmp_path, engine=engine, redis_client=client)
+            assert await client.get(ingest_run.INGEST_LOCK_KEY) is None
+            # Before each file's embedding and before the sweep.
+            assert len(left) == 3 and min(left) > ingest_run.INGEST_LOCK_TTL_MS - 60_000
+        with Session(engine) as session:
+            ids = list(session.scalars(select(Document.id).where(Document.source_path.in_(paths))))
+            assert len(ids) == (2 if case == "written" else 0)
+            redis_keys = [
+                f"chunk:{chunk_id}"
+                for chunk_id in session.scalars(
+                    select(DbChunk.id).where(DbChunk.document_id.in_(ids))
+                )
+            ]
+            run = session.scalar(
+                select(IngestionRun).where(IngestionRun.id.not_in(existing_run_ids))
+            )
+            assert run.status == ("failed" if case == "stolen" else "succeeded")
+    finally:
+        with engine.begin() as connection:
+            connection.execute(Document.__table__.delete().where(Document.source_path.in_(paths)))
+            connection.execute(
+                IngestionRun.__table__.delete().where(IngestionRun.id.not_in(existing_run_ids))
+            )
+        await client.delete(ingest_run.INGEST_LOCK_KEY, *redis_keys)
+        await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_unchanged_document_is_reembedded_when_model_changes(
     tmp_path, integration_stack, monkeypatch
 ):
@@ -1066,7 +1146,7 @@ async def test_failed_run_status_update_never_masks_the_original_error(
     monkeypatch.setattr(ingest_run, "sessionmaker", lambda bind: sessions)
     monkeypatch.setattr(ingest_run, "prepare_index", redis_failure)
     with pytest.raises(ConnectionError, match="the error that ended the run"):
-        await ingest_run._ingest(tmp_path, object(), object(), "off", 0.3, False)
+        await ingest_run._ingest(tmp_path, object(), object(), "token", "off", 0.3, False)
     assert sessions.begins == 2
     assert "Could not mark ingestion run 41 failed" in caplog.text
 
