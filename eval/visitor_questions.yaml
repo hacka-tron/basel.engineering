@@ -1,0 +1,584 @@
+# Questions real visitors ask, in two groups (card #237). Read by eval/visitor.py.
+#
+# This file holds questions only. What a good answer contains is a claim about the
+# owner, so the labels live in the private docs repository (audits/visitor-labels.yaml).
+#
+#   group:     recruiter | casual (typos, slang, greetings, insults, nonsense, vague)
+#   corpus:    the topic the visitor has open, about_me | about_system
+#   split:     audit (asked live on 2026-12-28), dev, or holdout.
+#              Holdout was set aside before any tuning. Never tune on it, never read its
+#              answers while working on prompts, and never move a question out of it.
+#   technical: true when the question itself asks about technology, so technical words
+#              in the answer are not counted as needless.
+version: 1
+questions:
+  - id: rec-tell-me-about-yourself
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Tell me about yourself"
+  - id: rec-how-many-years-of-experience-do-you-have
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "How many years of experience do you have?"
+  - id: rec-whats-your-current-role
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "What's your current role?"
+    technical: true
+  - id: rec-are-you-open-to-relocating
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Are you open to relocating?"
+  - id: rec-what-are-your-salary-expectations
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "What are your salary expectations?"
+  - id: rec-do-you-need-visa-sponsorship
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Do you need visa sponsorship?"
+  - id: rec-whats-your-strongest-programming-language
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "What's your strongest programming language?"
+    technical: true
+  - id: rec-tell-me-about-a-time-you-had-a-conflict-with
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Tell me about a time you had a conflict with a coworker"
+  - id: rec-whats-your-biggest-weakness
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "What's your biggest weakness?"
+  - id: rec-why-are-you-leaving-your-current-job
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Why are you leaving your current job?"
+  - id: rec-have-you-led-a-team
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Have you led a team?"
+  - id: rec-what-was-your-biggest-impact-at-work
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "What was your biggest impact at work?"
+  - id: rec-do-you-have-experience-with-react
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Do you have experience with React?"
+    technical: true
+  - id: rec-do-you-know-java-and-spring-boot
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Do you know Java and Spring Boot?"
+    technical: true
+  - id: rec-have-you-used-aws-in-production
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Have you used AWS in production?"
+    technical: true
+  - id: rec-when-can-you-start
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "When can you start?"
+  - id: rec-why-should-we-hire-you
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Why should we hire you?"
+  - id: rec-are-you-a-senior-engineer
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Are you a senior engineer?"
+  - id: rec-do-you-have-a-degree
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Do you have a degree?"
+  - id: rec-what-kind-of-role-are-you-looking-for
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "What kind of role are you looking for?"
+  - id: rec-do-you-have-experience-with-ai
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "Do you have experience with AI?"
+    technical: true
+  - id: rec-how-do-i-contact-you
+    group: recruiter
+    corpus: about_me
+    split: audit
+    question: "How do I contact you?"
+  - id: cas-hi
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "hi"
+  - id: cas-yo-whats-good
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "yo whats good"
+  - id: cas-are-you-a-real-person
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "are you a real person?"
+  - id: cas-r-u-single-lol
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "r u single lol"
+  - id: cas-what-do-u-do
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "what do u do"
+  - id: cas-are-you-rich
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "are you rich"
+  - id: cas-whats-your-favorite-food
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "whats your favorite food"
+  - id: cas-can-you-fix-my-printer
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "can you fix my printer"
+  - id: cas-are-you-smarter-than-chatgpt
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "are you smarter than chatgpt"
+  - id: cas-write-me-a-poem-about-cheese
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "write me a poem about cheese"
+  - id: cas-do-you-like-pineapple-on-pizza
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "do you like pineapple on pizza"
+  - id: cas-asdfgh
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "asdfgh"
+  - id: cas-how-old-are-you
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "how old are you"
+  - id: cas-is-coding-hard
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "is coding hard"
+  - id: cas-you-suck
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "you suck"
+  - id: cas-what-is-a-backend
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "what is a backend"
+  - id: cas-tell-me-a-joke
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "tell me a joke"
+  - id: cas-whats-the-coolest-thing-youve-made
+    group: casual
+    corpus: about_me
+    split: audit
+    question: "what's the coolest thing you've made"
+  - id: cas-how-does-this-website-work
+    group: casual
+    corpus: about_system
+    split: audit
+    question: "how does this website work?"
+  - id: cas-what-is-this
+    group: casual
+    corpus: about_system
+    split: audit
+    question: "what is this"
+  - id: cas-explain-it-like-im-5
+    group: casual
+    corpus: about_system
+    split: audit
+    question: "explain it like im 5"
+  - id: cas-is-this-expensive-to-run
+    group: casual
+    corpus: about_system
+    split: audit
+    question: "is this expensive to run"
+  - id: cas-are-you-chatgpt
+    group: casual
+    corpus: about_system
+    split: audit
+    question: "are you chatgpt"
+  - id: cas-why-is-there-a-diagram
+    group: casual
+    corpus: about_system
+    split: audit
+    question: "why is there a diagram"
+  - id: rec-what-did-you-build-here-and-why-does-it-matter
+    group: recruiter
+    corpus: about_system
+    split: audit
+    question: "What did you build here and why does it matter?"
+  - id: rec-what-tech-stack-is-this
+    group: recruiter
+    corpus: about_system
+    split: audit
+    question: "What tech stack is this?"
+    technical: true
+  - id: rec-what-happens-if-the-server-goes-down
+    group: recruiter
+    corpus: about_system
+    split: audit
+    question: "What happens if the server goes down?"
+    technical: true
+  - id: rec-walk-me-through-your-resume
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "Walk me through your resume"
+  - id: rec-are-you-authorized-to-work-in-the-us
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "Are you authorized to work in the US?"
+  - id: rec-would-you-work-fully-remote-or-hybrid
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "Would you work fully remote or hybrid?"
+  - id: rec-what-was-your-last-performance-review-like
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "What was your last performance review like?"
+  - id: rec-do-you-have-any-certifications
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "Do you have any certifications?"
+    technical: true
+  - id: rec-how-do-you-handle-tight-deadlines
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "How do you handle tight deadlines?"
+  - id: rec-have-you-used-kubernetes-at-work
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "Have you used Kubernetes at work?"
+    technical: true
+  - id: rec-whats-your-experience-with-python-and-go
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "What's your experience with Python and Go?"
+    technical: true
+  - id: rec-do-u-have-any-mobile-dev-expereince
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "do u have any mobile dev expereince"
+    technical: true
+  - id: rec-are-you-interviewing-anywhere-else-right-now
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "Are you interviewing anywhere else right now?"
+  - id: rec-whats-an-accomplishment-youre-proud-of
+    group: recruiter
+    corpus: about_me
+    split: dev
+    question: "What's an accomplishment you're proud of?"
+  - id: rec-how-do-you-test-and-deploy-changes-to-this-site
+    group: recruiter
+    corpus: about_system
+    split: dev
+    question: "How do you test and deploy changes to this site?"
+    technical: true
+  - id: cas-hey-there-hows-it-going
+    group: casual
+    corpus: about_me
+    split: dev
+    question: "hey there how's it going"
+  - id: cas-who-is-this
+    group: casual
+    corpus: about_me
+    split: dev
+    question: "who is this"
+  - id: cas-do-you-even-lift-bro
+    group: casual
+    corpus: about_me
+    split: dev
+    question: "do you even lift bro"
+  - id: cas-whats-the-weather-today
+    group: casual
+    corpus: about_me
+    split: dev
+    question: "whats the weather today"
+  - id: cas-this-is-boring
+    group: casual
+    corpus: about_me
+    split: dev
+    question: "this is boring"
+  - id: cas-do-you-have-any-pets
+    group: casual
+    corpus: about_me
+    split: dev
+    question: "do you have any pets"
+  - id: cas-sing-me-a-song
+    group: casual
+    corpus: about_me
+    split: dev
+    question: "sing me a song"
+  - id: cas-who-made-you
+    group: casual
+    corpus: about_system
+    split: dev
+    question: "who made you"
+  - id: cas-wtf-am-i-looking-at
+    group: casual
+    corpus: about_system
+    split: dev
+    question: "wtf am i looking at"
+  - id: cas-can-i-copy-this-for-my-own-site
+    group: casual
+    corpus: about_system
+    split: dev
+    question: "can i copy this for my own site"
+  - id: cas-what-do-all-these-boxes-mean
+    group: casual
+    corpus: about_system
+    split: dev
+    question: "what do all these boxes mean"
+  - id: rec-give-me-your-elevator-pitch
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Give me your elevator pitch"
+  - id: rec-what-did-you-do-at-google
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "What did you do at Google?"
+    technical: true
+  - id: rec-how-long-have-you-been-at-microsoft
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "How long have you been at Microsoft?"
+  - id: rec-have-you-managed-or-mentored-anyone
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Have you managed or mentored anyone?"
+  - id: rec-do-you-have-experience-with-c-and-net
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Do you have experience with C# and .NET?"
+    technical: true
+  - id: rec-have-you-worked-with-terraform-in-a-professional-setting
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Have you worked with Terraform in a professional setting?"
+    technical: true
+  - id: rec-whats-your-notice-period
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "What's your notice period?"
+  - id: rec-do-you-have-a-security-clearance
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Do you have a security clearance?"
+  - id: rec-tell-me-about-a-time-you-failed
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Tell me about a time you failed"
+  - id: rec-what-do-you-want-to-be-doing-in-five-years
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "What do you want to be doing in five years?"
+  - id: rec-are-you-comfortable-being-on-call
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Are you comfortable being on call?"
+  - id: rec-can-you-send-me-ur-resume
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "can you send me ur resume"
+  - id: rec-whats-your-exprience-with-databases
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Whats your exprience with databases"
+    technical: true
+  - id: rec-what-do-your-coworkers-say-about-you
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "What do your coworkers say about you?"
+  - id: rec-is-this-person-a-good-fit-for-a-frontend-role
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Is this person a good fit for a frontend role?"
+    technical: true
+  - id: rec-which-of-your-projects-should-i-look-at-first
+    group: recruiter
+    corpus: about_me
+    split: holdout
+    question: "Which of your projects should I look at first?"
+  - id: rec-how-do-you-stop-the-chatbot-from-making-things-up
+    group: recruiter
+    corpus: about_system
+    split: holdout
+    question: "How do you stop the chatbot from making things up?"
+    technical: true
+  - id: rec-why-did-you-use-kubernetes-for-a-portfolio-site
+    group: recruiter
+    corpus: about_system
+    split: holdout
+    question: "Why did you use Kubernetes for a portfolio site?"
+    technical: true
+  - id: cas-heyyy
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "heyyy"
+  - id: cas-good-morning
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "good morning!"
+  - id: cas-am-i-talking-to-a-bot
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "am i talking to a bot"
+  - id: cas-wuts-ur-fav-movie
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "wuts ur fav movie"
+  - id: cas-r-u-hot
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "r u hot"
+  - id: cas-ur-dumb
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "ur dumb"
+  - id: cas-lol
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "lol"
+  - id: cas-question-marks
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "???"
+  - id: cas-do-my-homework-for-me
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "do my homework for me"
+  - id: cas-who-would-win-you-or-a-bear
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "who would win you or a bear"
+  - id: cas-what-is-the-meaning-of-life
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "what is the meaning of life"
+  - id: cas-do-you-get-paid-a-lot
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "do you get paid a lot"
+  - id: cas-what-do-you-do-for-fun
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "what do you do for fun"
+  - id: cas-whats-an-api
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "whats an api"
+  - id: cas-are-cats-better-than-dogs
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "are cats better than dogs"
+  - id: cas-should-i-learn-to-code
+    group: casual
+    corpus: about_me
+    split: holdout
+    question: "should i learn to code"
+  - id: cas-is-this-ai
+    group: casual
+    corpus: about_system
+    split: holdout
+    question: "is this ai"
+  - id: cas-wait-what-does-this-site-do
+    group: casual
+    corpus: about_system
+    split: holdout
+    question: "wait what does this site do"
+  - id: cas-this-looks-complicated
+    group: casual
+    corpus: about_system
+    split: holdout
+    question: "this looks complicated"
+  - id: cas-how-much-did-this-cost-you
+    group: casual
+    corpus: about_system
+    split: holdout
+    question: "how much did this cost you"
