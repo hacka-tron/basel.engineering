@@ -26,12 +26,7 @@ function CopyEmailButton() {
   return (
     <button
       type="button"
-      onClick={(event) => {
-        // Safari can click without focusing the button. Give the copy fallback
-        // an in-popover focus target to restore when it removes its textarea.
-        event.currentTarget.focus({ preventScroll: true })
-        void copy()
-      }}
+      onClick={() => { void copy() }}
       className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full bg-tiger px-4 text-left text-sm font-semibold text-tiger-ink outline-none focus-visible:ring-1 focus-visible:ring-accent md:min-h-0 md:py-1.5"
     >
       <span aria-hidden="true">{result === COPIED_TEXT ? '✓' : '@'}</span>

@@ -57,6 +57,8 @@ function Lightbox({ project, index, onIndex, onClose }: { project: Project; inde
     swipeStart.current = null
     const end = event.changedTouches[0]
     if (!start || !end || event.touches.length !== 0) return
+    // Zoomed in, a drag pans the picture.
+    if ((window.visualViewport?.scale ?? 1) > 1.01) return
     const next = lightboxSwipe(end.clientX - start.clientX, end.clientY - start.clientY, index, count)
     if (next === null) return
     event.preventDefault()
