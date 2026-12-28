@@ -26,6 +26,7 @@ function setup(initial: Partial<Record<Corpus, ChatMessage[]>> = {}) {
   let conversations: Record<Corpus, ChatMessage[]> = { basel: [], system: [], ...initial }
   let rendered = conversations
   let bufferedText = ''
+  let finalizeReply: (() => void) | null = null
   let pendingSelection: { question: string; corpus: Corpus } | null = null
   const calls: { question: string; corpus: ApiCorpus; callbacks: AskCallbacks; signal?: AbortSignal; history: HistoryTurn[] }[] = []
   const writes: { corpus: ApiCorpus; value: string | null }[] = []
@@ -57,12 +58,21 @@ function setup(initial: Partial<Record<Corpus, ChatMessage[]>> = {}) {
       },
       onDone: () => {
         events.push('done')
-        update((message) => ({ ...message, state: 'done' }))
-        finish()
+        const finalize = () => {
+          update((message) => ({ ...message, state: 'done' }))
+          finish()
+        }
+        if (bufferedText) finalizeReply = finalize
+        else finalize()
       },
       onError: () => { events.push('error') },
     }),
-    takeUnrevealedReply: () => ({ text: bufferedText, finalize: null }),
+    takeUnrevealedReply: () => {
+      const reply = { text: bufferedText, finalize: finalizeReply }
+      bufferedText = ''
+      finalizeReply = null
+      return reply
+    },
     takePendingSelection: () => {
       const pending = pendingSelection
       pendingSelection = null
@@ -137,6 +147,36 @@ test('late callbacks from an aborted answer cannot write into a new conversation
   calls[1].callbacks.onDone?.(done)
   assert.equal(messages('system').at(-1)?.content, 'It uses Redis Streams.')
   assert.equal(messages('basel').at(-1)?.state, 'stopped')
+})
+
+test('a component question queued during an answer starts after it finishes, without history', () => {
+  const { chat, calls, render, queueSelection } = setup({ system: settled })
+  chat.send('How does the system work?', 'system')
+  render()
+  const question = questionForComponent('queue')
+  queueSelection(question, 'system')
+  assert.equal(calls.length, 1)
+
+  calls[0].callbacks.onDone?.(done)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].question, question)
+  assert.equal(calls[1].corpus, 'about_system')
+  assert.deepEqual(calls[1].history, [])
+})
+
+test('stopping during reveal shows the full answer and settles it as done', () => {
+  const { chat, calls, messages, setBufferedText } = setup()
+  chat.send('What did Basel build?', 'basel')
+  calls[0].callbacks.onToken?.({ text: 'He built ' })
+  setBufferedText('Glassbox.')
+  calls[0].callbacks.onDone?.(done)
+  assert.equal(messages('basel').at(-1)?.state, 'pending')
+
+  chat.stop()
+  assert.equal(messages('basel').at(-1)?.state, 'done')
+  assert.equal(messages('basel').at(-1)?.content, 'He built Glassbox.')
+  assert.equal(calls[0].signal?.aborted, false)
+  assert.equal(chat.inFlight, false)
 })
 
 test('retry sends the failed question once with its prior history and keeps the original user turn', () => {

@@ -14,14 +14,14 @@ import { DESKTOP_QUERY } from './lib/layout'
 import { useRotateScreen } from './hooks/useRotateScreen'
 import RotateScreen from './components/RotateScreen'
 import { useStressTest } from './hooks/useStressTest'
+import { useChatRequests } from './hooks/useChatRequests'
 import { realTestOver, stressStatus, type StressKind } from './lib/stressMascot'
 import { architectureNodes, questionForComponent, type NodeId } from './architecture'
-import { askQuestion, type AskCallbacks, type RetrievalChunk } from './lib/sse'
+import type { AskCallbacks, RetrievalChunk } from './lib/sse'
 import type { LastStats } from './lib/lastStats'
 import { pickBudgetReply, retrievalOnlyReply } from './lib/budgetReplies'
 import { errorReplyFor } from './lib/errorReplies'
-import { createChatRequests, type ChatReply } from './lib/chatRequests'
-import { createChatPersistence } from './lib/chatPersistence'
+import type { ChatReply } from './lib/chatRequests'
 import { isCanonicalIdk, pickIdkReply } from './lib/idkReplies'
 import { connectClusterStream, podMapFromSnapshot } from './lib/clusterStream'
 import {
@@ -30,11 +30,9 @@ import {
   loadConversation,
   MAX_DISPLAY_MESSAGES,
   newMessageId,
-  storageKey,
-  writeConversation,
   type ChatMessage,
 } from './lib/conversation'
-import { apiCorpus, CORPORA, idkCorpus, initialTopic, panelView, topicForView, topicLabel, TOPICS, type Corpus } from './lib/topics'
+import { idkCorpus, initialTopic, panelView, topicForView, topicLabel, TOPICS, type Corpus } from './lib/topics'
 import projects from 'virtual:portfolio'
 import PortfolioPanel from './components/PortfolioPanel'
 import { questionForProject } from './lib/portfolioView'
@@ -457,65 +455,20 @@ function App() {
     return { text, finalize }
   }, [stopRevealLoop])
 
-  const chatRef = useRef<ReturnType<typeof createChatRequests> | null>(null)
-  // Set up before the first interaction. The callbacks use stable setters and
-  // read refs when called. Each request receives its topic from its caller.
-  useLayoutEffect(() => {
-    const chat = createChatRequests({
-      getMessages: (topic) => conversationsRef.current[topic],
-      setConversations,
-      askQuestion,
-      selectionQuestions: SELECTION_QUESTIONS,
-      beginReply,
-      takeUnrevealedReply,
-      takePendingSelection: () => {
-        const pending = pendingSelectionRef.current
-        pendingSelectionRef.current = null
-        return pending
-      },
-      onFinish: () => {
-        setIsStreaming(false)
-        setActiveNode(null)
-      },
-    })
-    chatRef.current = chat
-    return () => {
-      chatRef.current = null
-      chat.abort()
-      stopRevealLoop()
-    }
-  }, [beginReply, takeUnrevealedReply, stopRevealLoop])
-
-  const [chatPersistence] = useState(() => createChatPersistence(writeConversation))
-  useEffect(() => {
-    conversationsRef.current = conversations
-    chatPersistence.save(conversations, chatRef.current?.retryTarget ?? null)
-  }, [chatPersistence, conversations])
-
-  // Runs after the effect above has refreshed conversationsRef, so a question
-  // sent mid-answer sees the stopped answer in its history.
-  useEffect(() => {
-    chatRef.current?.flushQueuedAsk(isStreaming)
+  const onFinish = useCallback(() => {
+    setIsStreaming(false)
+    setActiveNode(null)
+  }, [])
+  const { send, stop, onRetry, isInFlight, askAboutSelection } = useChatRequests({
+    corpus, conversations, conversationsRef, setConversations, isStreaming,
+    selectionQuestions: SELECTION_QUESTIONS, pendingSelectionRef, beginReply,
+    takeUnrevealedReply, onFinish, stopRevealLoop,
   })
-
-  // Multiple browser tabs: last write wins, and a change saved in another
-  // tab refreshes that conversation here unless this tab is streaming into it.
-  useEffect(() => {
-    function handleStorage(event: StorageEvent) {
-      const changed = CORPORA.find((key) => event.key === storageKey(apiCorpus(key)))
-      if (!changed || chatRef.current?.target?.corpus === changed) return
-      const loaded = loadConversation(apiCorpus(changed))
-      chatPersistence.remember(changed, loaded)
-      setConversations((current) => ({ ...current, [changed]: loaded }))
-    }
-    window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
-  }, [chatPersistence])
 
   function handleSend(question: string) {
     setSelectedNode(null)
     setSelectedProject(null)
-    chatRef.current?.send(question, corpus)
+    send(question)
   }
 
   // Empty diagram space, Escape, or (phones) the details panel's close
@@ -529,27 +482,12 @@ function App() {
   }, [])
 
   function handleNewChat() {
-    if (chatRef.current?.inFlight) return
+    if (isInFlight()) return
     setConversations((current) => ({ ...current, [corpus]: [] }))
     setRetrievedChunks([])
     setNodeCacheStatus({})
     if (corpus === 'system') setSelectedNode(null)
     if (corpus === 'basel') setSelectedProject(null)
-  }
-
-  // Asks about a selected component or project, unless its answer is already
-  // streaming (no second request) or is the topic's latest finished answer
-  // (re-selecting shows it again, with no duplicate turn and no rate-limited
-  // request). A failed answer is asked again (Retry also exists). Mid-answer,
-  // it is queued.
-  function askAboutSelection(question: string, target: Corpus) {
-    const chat = chatRef.current
-    if (!chat) return
-    if (chat.inFlight) {
-      pendingSelectionRef.current = chat.activeQuestion === question ? null : { question, corpus: target }
-    } else if (!latestQuestionAnswered(conversationsRef.current[target], question)) {
-      chat.ask(question, target, { sendHistory: false })
-    }
   }
 
   function handleInspectComponent(id: NodeId) {
@@ -856,8 +794,8 @@ function App() {
           messages={messages}
           isStreaming={isStreaming}
           onAsk={handleSend}
-          onStop={() => chatRef.current?.stop()}
-          onRetry={() => chatRef.current?.retry(corpus)}
+          onStop={stop}
+          onRetry={onRetry}
           onNewChat={handleNewChat}
           onInputFocusChange={handleAskFocusChange}
           stage={architectureNodes.find((node) => node.id === activeNode)?.data.label}
