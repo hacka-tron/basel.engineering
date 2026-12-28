@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Chat from './components/Chat'
 import ArchitecturePanel, { type WorkerPod } from './components/ArchitecturePanel'
 import Collapsible from './components/Collapsible'
@@ -42,6 +42,7 @@ import { selectionAnswer, selectionQuestions } from './lib/selection'
 import { linkSearch, parseDeepLink } from './lib/deepLink'
 
 const NAME_TEXT = 'font-display text-[clamp(1.375rem,1.2rem+0.6vw,1.75rem)] leading-none'
+const REVEAL_TICK_MS = 30
 
 // Component and project questions are sent without history (they stay
 // answer-cache eligible); Retry recognises them by their exact wording.
@@ -68,7 +69,9 @@ function App() {
   const [corpus, setCorpus] = useState<Corpus>(() => initialTopic(DEEP_LINK.corpus, INITIAL_VIEW, HAS_PROJECTS))
   // For callbacks created once (the view nav): the topic shown now.
   const corpusRef = useRef(corpus)
-  corpusRef.current = corpus
+  useLayoutEffect(() => {
+    corpusRef.current = corpus
+  }, [corpus])
   // Below md the topic's panel replaces the conversation in place (no overlay).
   // A reload while in a panel keeps it (its history entry survives).
   const [mobileView, setMobileView] = useState<MobileView>(INITIAL_VIEW)
@@ -160,7 +163,9 @@ function App() {
     }, 850)
   }, [])
   const stressKindRef = useRef(stressKind)
-  stressKindRef.current = stressKind
+  useLayoutEffect(() => {
+    stressKindRef.current = stressKind
+  }, [stressKind])
   const startVisualStressTest = useCallback(() => {
     // The button is back after 9s, often before a real burst has drained. A
     // press then only shakes the screen: the real run stays on show, so the page
@@ -173,7 +178,9 @@ function App() {
   // A real run ends when the cluster stream shows its backlog drained
   // (lib/stressMascot.ts). A ref, so each snapshot doesn't restart the clock.
   const backlogRef = useRef(backlog)
-  backlogRef.current = backlog
+  useLayoutEffect(() => {
+    backlogRef.current = backlog
+  }, [backlog])
   useEffect(() => {
     if (stressKind !== 'real') return
     const startedAt = performance.now()
@@ -235,7 +242,10 @@ function App() {
   // animation as the simulated run so a real click never looks like nothing
   // happened.
   const clusterViewRef = useRef(false)
-  clusterViewRef.current = podsById !== undefined
+  const hasClusterView = podsById !== undefined
+  useLayoutEffect(() => {
+    clusterViewRef.current = hasClusterView
+  }, [hasClusterView])
   const startRealStressTest = useCallback(() => {
     setStressKind('real')
     if (!clusterViewRef.current) playWorkers()
@@ -247,7 +257,7 @@ function App() {
   // later Chat tap while the request is pending wins. A long press only shows
   // details and never taps. Refs: the nav is created further down.
   const isDesktopRef = useRef(false)
-  const revealDiagramRef = useRef<(isDesktop: boolean) => void>(() => {})
+  const viewNavRef = useRef<ReturnType<typeof createViewNav> | null>(null)
   // Opening a view picks its topic and drops the other topic's selection,
   // including a selection question queued behind a streaming answer (#210
   // review: else it was asked on the topic just left). Refs and setters only,
@@ -263,7 +273,7 @@ function App() {
   // 2026-10-09), on desktop too, where the diagram is that topic's pane.
   const onStressTap = useCallback(() => {
     if (isDesktopRef.current) followView('diagram')
-    else revealDiagramRef.current(false)
+    else viewNavRef.current?.revealDiagram(false)
   }, [followView])
   const stressTest = useStressTest(startVisualStressTest, startRealStressTest)
   const shownWorkerPods = simulatedPodCount === null
@@ -283,7 +293,7 @@ function App() {
 
   // A random budget reply (lib/budgetReplies.ts), never the last one shown in
   // this session nor the latest one saved in this conversation.
-  function nextBudgetReply(targetCorpus: Corpus, retrievalOnly = false): string {
+  const nextBudgetReply = useCallback((targetCorpus: Corpus, retrievalOnly = false): string => {
     const saved = conversationsRef.current[targetCorpus]
       .findLast((message) => message.role === 'assistant' && message.budget)?.content
     const avoid = [lastBudgetReplyRef.current, saved]
@@ -291,23 +301,24 @@ function App() {
     const reply = retrievalOnly ? retrievalOnlyReply(targetCorpus, avoid) : pickBudgetReply(avoid)
     lastBudgetReplyRef.current = reply
     return reply
-  }
+  }, [])
 
-  // Buffer the arriving tokens so a burst reads out visibly. Each tick
-  // reveals a larger fraction of a bigger backlog to keep up with the stream.
+  // Cached or fast answers can arrive in a single network read and paint all
+  // at once. Buffer the actual SSE text and reveal it on a fixed timer so a
+  // burst still reads out visibly. A bigger backlog reveals more per tick,
+  // while a slow stream can be shown at roughly the pace it arrives.
   const revealBufferRef = useRef('')
   const revealTimerRef = useRef<number | null>(null)
   const revealFinalizeRef = useRef<(() => void) | null>(null)
-  const REVEAL_TICK_MS = 30
 
-  function stopRevealLoop() {
+  const stopRevealLoop = useCallback(() => {
     if (revealTimerRef.current !== null) {
       window.clearInterval(revealTimerRef.current)
       revealTimerRef.current = null
     }
-  }
+  }, [])
 
-  function ensureRevealLoop(update: ChatReply['update']) {
+  const ensureRevealLoop = useCallback((update: ChatReply['update']) => {
     if (revealTimerRef.current !== null) return
     revealTimerRef.current = window.setInterval(() => {
       const pending = revealBufferRef.current
@@ -324,9 +335,9 @@ function App() {
         finalize()
       }
     }, REVEAL_TICK_MS)
-  }
+  }, [stopRevealLoop])
 
-  function beginReply({ target, update, finish }: ChatReply): Required<AskCallbacks> {
+  const beginReply = useCallback(({ target, update, finish }: ChatReply): Required<AskCallbacks> => {
     const targetCorpus = target.corpus
     setNodeCacheStatus({})
     setRetrievedChunks([])
@@ -435,44 +446,56 @@ function App() {
         ensureRevealLoop(update)
       },
     }
-  }
+  }, [ensureRevealLoop, nextBudgetReply])
 
-  function takeUnrevealedReply() {
+  const takeUnrevealedReply = useCallback(() => {
     const text = revealBufferRef.current
     revealBufferRef.current = ''
     const finalize = revealFinalizeRef.current
     revealFinalizeRef.current = null
     stopRevealLoop()
     return { text, finalize }
-  }
+  }, [stopRevealLoop])
 
-  const [chat] = useState(() => createChatRequests({
-    getMessages: (topic) => conversationsRef.current[topic],
-    setConversations,
-    askQuestion,
-    selectionQuestions: SELECTION_QUESTIONS,
-    beginReply,
-    takeUnrevealedReply,
-    takePendingSelection: () => {
-      const pending = pendingSelectionRef.current
-      pendingSelectionRef.current = null
-      return pending
-    },
-    onFinish: () => {
-      setIsStreaming(false)
-      setActiveNode(null)
-    },
-  }))
+  const chatRef = useRef<ReturnType<typeof createChatRequests> | null>(null)
+  // Set up before the first interaction. The callbacks use stable setters and
+  // read refs when called. Each request receives its topic from its caller.
+  useLayoutEffect(() => {
+    const chat = createChatRequests({
+      getMessages: (topic) => conversationsRef.current[topic],
+      setConversations,
+      askQuestion,
+      selectionQuestions: SELECTION_QUESTIONS,
+      beginReply,
+      takeUnrevealedReply,
+      takePendingSelection: () => {
+        const pending = pendingSelectionRef.current
+        pendingSelectionRef.current = null
+        return pending
+      },
+      onFinish: () => {
+        setIsStreaming(false)
+        setActiveNode(null)
+      },
+    })
+    chatRef.current = chat
+    return () => {
+      chatRef.current = null
+      chat.abort()
+      stopRevealLoop()
+    }
+  }, [beginReply, takeUnrevealedReply, stopRevealLoop])
+
   const [chatPersistence] = useState(() => createChatPersistence(writeConversation))
   useEffect(() => {
     conversationsRef.current = conversations
-    chatPersistence.save(conversations, chat.retryTarget)
-  }, [chat, chatPersistence, conversations])
+    chatPersistence.save(conversations, chatRef.current?.retryTarget ?? null)
+  }, [chatPersistence, conversations])
 
   // Runs after the effect above has refreshed conversationsRef, so a question
   // sent mid-answer sees the stopped answer in its history.
   useEffect(() => {
-    chat.flushQueuedAsk(isStreaming)
+    chatRef.current?.flushQueuedAsk(isStreaming)
   })
 
   // Multiple browser tabs: last write wins, and a change saved in another
@@ -480,24 +503,19 @@ function App() {
   useEffect(() => {
     function handleStorage(event: StorageEvent) {
       const changed = CORPORA.find((key) => event.key === storageKey(apiCorpus(key)))
-      if (!changed || chat.target?.corpus === changed) return
+      if (!changed || chatRef.current?.target?.corpus === changed) return
       const loaded = loadConversation(apiCorpus(changed))
       chatPersistence.remember(changed, loaded)
       setConversations((current) => ({ ...current, [changed]: loaded }))
     }
     window.addEventListener('storage', handleStorage)
     return () => window.removeEventListener('storage', handleStorage)
-  }, [chat, chatPersistence])
-
-  useEffect(() => () => {
-    chat.abort()
-    if (revealTimerRef.current !== null) window.clearInterval(revealTimerRef.current)
-  }, [chat])
+  }, [chatPersistence])
 
   function handleSend(question: string) {
     setSelectedNode(null)
     setSelectedProject(null)
-    chat.send(question, corpus)
+    chatRef.current?.send(question, corpus)
   }
 
   // Empty diagram space, Escape, or (phones) the details panel's close
@@ -511,7 +529,7 @@ function App() {
   }, [])
 
   function handleNewChat() {
-    if (chat.inFlight) return
+    if (chatRef.current?.inFlight) return
     setConversations((current) => ({ ...current, [corpus]: [] }))
     setRetrievedChunks([])
     setNodeCacheStatus({})
@@ -525,6 +543,8 @@ function App() {
   // request). A failed answer is asked again (Retry also exists). Mid-answer,
   // it is queued.
   function askAboutSelection(question: string, target: Corpus) {
+    const chat = chatRef.current
+    if (!chat) return
     if (chat.inFlight) {
       pendingSelectionRef.current = chat.activeQuestion === question ? null : { question, corpus: target }
     } else if (!latestQuestionAnswered(conversationsRef.current[target], question)) {
@@ -578,36 +598,43 @@ function App() {
   const diagramButtonRef = useRef<HTMLButtonElement | null>(null)
   const projectsButtonRef = useRef<HTMLButtonElement | null>(null)
   const mobileViewRef = useRef(mobileView)
-  mobileViewRef.current = mobileView
-  const [viewNav] = useState(() => createViewNav({
-    history: window.history,
-    views: SHOWN_VIEWS,
-    setView: (view) => {
-      setMobileView(view)
-      if (view !== 'chat') followView(view)
-    },
-    afterRender: (callback) => { requestAnimationFrame(callback) },
-    focusViewToggle: (view) => (view === 'projects' ? projectsButtonRef : diagramButtonRef).current?.focus(),
-    // Leaving a view closes its details sheet (spec §5.5: Back closes the sheet).
-    onReturnToChat: () => { setSelectedNode(null); setSelectedProject(null); pendingSelectionRef.current = null },
-  }))
-  const showMobileView = viewNav.showView
-  isDesktopRef.current = isDesktop
-  revealDiagramRef.current = viewNav.revealDiagram
+  useLayoutEffect(() => {
+    mobileViewRef.current = mobileView
+    isDesktopRef.current = isDesktop
+  }, [mobileView, isDesktop])
+  useLayoutEffect(() => {
+    viewNavRef.current = createViewNav({
+      history: window.history,
+      views: SHOWN_VIEWS,
+      setView: (view) => {
+        setMobileView(view)
+        if (view !== 'chat') followView(view)
+      },
+      afterRender: (callback) => { requestAnimationFrame(callback) },
+      focusViewToggle: (view) => (view === 'projects' ? projectsButtonRef : diagramButtonRef).current?.focus(),
+      // Leaving a view closes its details sheet (spec §5.5: Back closes the sheet).
+      onReturnToChat: () => { setSelectedNode(null); setSelectedProject(null); pendingSelectionRef.current = null },
+    })
+  }, [followView])
+  const showMobileView = useCallback((view: MobileView) => {
+    viewNavRef.current?.showView(view)
+  }, [])
   useEffect(() => {
     function handlePopState(event: PopStateEvent) {
-      viewNav.handlePopState(event.state)
+      viewNavRef.current?.handlePopState(event.state)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [viewNav])
+  }, [])
   // The address bar follows the view (owner, 2026-10-08): the open project, else
   // the topic. Replaced in place, so Back doesn't step through every click; a
   // reload or a copied link opens the same view.
   // Back/Forward also re-syncs: a view entry may hold an older URL than what
   // is shown (a topic picked inside the Diagram view, then Back to Chat).
   const shownLinkRef = useRef({ corpus, project: selectedProject })
-  shownLinkRef.current = { corpus, project: selectedProject }
+  useLayoutEffect(() => {
+    shownLinkRef.current = { corpus, project: selectedProject }
+  }, [corpus, selectedProject])
   useEffect(() => {
     function syncAddressBar() {
       const search = linkSearch(window.location.search, shownLinkRef.current)
@@ -626,20 +653,23 @@ function App() {
   // Chat from a panel, and a reload keeps whichever view was shown through its
   // history entry.
   useEffect(() => {
-    if (DEEP_LINK.projects && !isDesktopRef.current) viewNav.showView('projects')
-  }, [viewNav])
+    if (DEEP_LINK.projects && !isDesktopRef.current) showMobileView('projects')
+  }, [showMobileView])
   // Safety net for option A: a phone panel always belongs to the current
   // topic. Every route keeps them together; this catches the rest (say, a topic
   // picked on desktop with a panel's history entry, then the window narrowed)
   // by switching to the topic's panel in place (no extra history entry).
   useEffect(() => {
-    if (!isDesktop && mobileView !== 'chat' && mobileView !== topicPanel) viewNav.showView(topicPanel)
-  }, [isDesktop, mobileView, topicPanel, viewNav])
+    if (!isDesktop && mobileView !== 'chat' && mobileView !== topicPanel) showMobileView(topicPanel)
+  }, [isDesktop, mobileView, topicPanel, showMobileView])
   useEffect(() => {
     if (!showOtherView) return
-    document.addEventListener('keydown', viewNav.handleKeyDown)
-    return () => document.removeEventListener('keydown', viewNav.handleKeyDown)
-  }, [showOtherView, viewNav])
+    function handleKeyDown(event: KeyboardEvent) {
+      viewNavRef.current?.handleKeyDown(event)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [showOtherView])
 
   // Leaving the ask box restores the header and footer. If a tap caused the
   // blur, wait until it is released: restoring mid-tap would slide the button
@@ -826,8 +856,8 @@ function App() {
           messages={messages}
           isStreaming={isStreaming}
           onAsk={handleSend}
-          onStop={() => chat.stop()}
-          onRetry={() => chat.retry(corpus)}
+          onStop={() => chatRef.current?.stop()}
+          onRetry={() => chatRef.current?.retry(corpus)}
           onNewChat={handleNewChat}
           onInputFocusChange={handleAskFocusChange}
           stage={architectureNodes.find((node) => node.id === activeNode)?.data.label}

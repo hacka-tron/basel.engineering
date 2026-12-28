@@ -21,7 +21,8 @@ export function createChatPersistence(write: typeof writeConversation) {
         continue
       }
       if (saved[corpus] === signature) continue
-      // Keep the failure reply on disk until its replacement settles.
+      // Keep the failed attempt on disk until its replacement settles so a
+      // reload mid-retry still shows the failure reply and offers Retry.
       if (retry?.corpus === corpus && holdSaveDuringRetry(messages, retry.messageId)) continue
       saved[corpus] = signature
       write(apiCorpus(corpus), signature === null ? null : serializeConversation(messages))

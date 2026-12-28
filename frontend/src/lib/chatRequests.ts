@@ -43,13 +43,16 @@ export function createChatRequests(deps: ChatRequestDeps) {
     const assistant: ChatMessage = {
       id: newMessageId(), role: 'assistant', content: '', state: 'pending', createdAt: now,
     }
+    // Keep writing to this conversation and reply even if the visitor switches topics.
     const target = { corpus, messageId: assistant.id }
     active = { controller, question, target, retry: !!retry }
-    // Read the rendered conversation before appending the new turn. Retry
-    // uses the turns before the failed question, and selections skip history.
+    // Read settled turns before appending the new one. A retry sends the turns
+    // before the failed question. Selection questions are self-contained and
+    // skip history to stay cache-eligible, but are recorded for later follow-ups.
     const history = sendHistory ? historyForRequest(retry ? retry.before : deps.getMessages(corpus)) : []
     deps.setConversations((current) => ({
       ...current,
+      // Retry keeps the original user turn and replaces its failed answer.
       [corpus]: (retry ? [
         ...withoutFailedAttempt(current[corpus], retry.userMessageId),
         assistant,
@@ -60,7 +63,8 @@ export function createChatRequests(deps: ChatRequestDeps) {
       ]).slice(-MAX_DISPLAY_MESSAGES),
     }))
     const callbacks = deps.beginReply({ target, update: updateReply, finish })
-    // A stopped request can still deliver callbacks after another one starts.
+    // A stopped request can still deliver callbacks when the next request
+    // already owns the shared reply state.
     const isCurrent = () => active?.controller === controller
     void deps.askQuestion(question, apiCorpus(corpus), {
       onStage: (event) => { if (isCurrent()) callbacks.onStage(event) },
@@ -78,7 +82,8 @@ export function createChatRequests(deps: ChatRequestDeps) {
     if (pending) ask(pending.question, pending.corpus, { sendHistory: false })
   }
 
-  // Stop closes the fetch and keeps the partial answer as settled history.
+  // Stop (DESIGN-002 §6.2) aborts the fetch so the server cancels generation.
+  // Keep the partial answer for saving and for the next question's history.
   function stop() {
     if (!active) return
     const { controller } = active
@@ -94,6 +99,8 @@ export function createChatRequests(deps: ChatRequestDeps) {
     finish()
   }
 
+  // Sending mid-answer (DESIGN-002 §6.4) uses the same Stop path. The new
+  // question takes precedence over a selection waiting behind that answer.
   function send(question: string, corpus: Corpus) {
     if (!active) {
       ask(question, corpus)
@@ -104,7 +111,8 @@ export function createChatRequests(deps: ChatRequestDeps) {
     stop()
   }
 
-  // Called after the stopped answer has rendered, so it is in the history.
+  // Wait for the stop to render so the next request reads the stopped answer
+  // exactly as it was saved.
   function flushQueuedAsk(isStreaming: boolean) {
     if (!queuedAsk || isStreaming || active) return
     const { question, corpus } = queuedAsk
