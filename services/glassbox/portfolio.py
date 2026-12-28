@@ -55,6 +55,7 @@ LINK_LABELS = {"live": "Live site", "code": "Code"}
 VISUAL_FIELDS = ("src", "alt", "caption", "aspect")
 MIN_YEAR, MAX_YEAR = 1990, 2100
 _SLUG = re.compile(r"_?[a-z0-9][a-z0-9-]*")
+_IMAGE = re.compile(r"\.(png|jpe?g|webp|avif|gif|svg)\Z", re.IGNORECASE | re.ASCII)
 _HTTPS_URL = re.compile(r"https://[^\s/]+\S*")
 
 
@@ -172,6 +173,11 @@ def _check_src(src: str, slug: str, label: str, errors: list[str]) -> None:
         errors.append(
             f"{label} must be a path like {slug}/picture.png under "
             f"frontend/public/portfolio/ (got {src!r})"
+        )
+    elif any(part.startswith(".") for part in parts) or not _IMAGE.search(src):
+        errors.append(
+            f"{label} must be an image file (.png, .jpg, .jpeg, .webp, .avif, .gif or .svg) "
+            f"with no hidden folder or file (got {src!r})"
         )
 
 
@@ -323,14 +329,15 @@ def _symlinked(public_root: Path, src: str) -> bool:
 def missing_visual_files(project: Project, public_root: Path) -> list[str]:
     """Screenshots that aren't committed as real files (symlinks are never read)."""
     problems = []
-    srcs = ([project.cover] if project.cover else []) + [visual.src for visual in project.visuals]
-    for src in srcs:
+    images = [("cover", project.cover)] if project.cover else []
+    images.extend(("visual", visual.src) for visual in project.visuals)
+    for label, src in images:
         if _symlinked(public_root, src):
             problems.append(
-                f"visual {src} is a symlink; commit the image itself (symlinks are never read)"
+                f"{label} {src} is a symlink; commit the image itself (symlinks are never read)"
             )
         elif not (public_root / src).is_file():
-            problems.append(f"visual {src} is not in frontend/public/portfolio/")
+            problems.append(f"{label} {src} is not in frontend/public/portfolio/")
     return problems
 
 
