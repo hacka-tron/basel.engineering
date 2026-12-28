@@ -4,7 +4,7 @@ import { questionForComponent } from '../architecture.ts'
 import { BUDGET_REPLIES, LEGACY_BUDGET_ERROR_REPLY } from './budgetReplies.ts'
 import { planRetry } from './chatRetry.ts'
 import { dropRetiredConversations, historyForRequest, latestQuestionAnswered, loadConversation, serializeConversation, type ChatMessage } from './conversation.ts'
-import { selectionAnswer } from './selection.ts'
+import { selectionAnswer, WAITING_FOR_ANSWER } from './selection.ts'
 
 const now = 1_700_000_000_000
 const messages: ChatMessage[] = [
@@ -36,8 +36,9 @@ test('a restored component answer with older wording prompts a fresh answer', ()
   assert.ok(saved)
   withStorage({ 'glassbox:conv:v1:about_system': saved }, () => {
     const restored = loadConversation('about_system', now)
-    assert.equal(selectionAnswer(restored, old), 'Saved answer')
-    // askAboutSelection skips the request only when this returns true.
+    // The sheet looks for today's wording, so it would wait, but selecting the
+    // component asks right away: askAboutSelection skips only an answered question.
+    assert.equal(selectionAnswer(restored, question), WAITING_FOR_ANSWER)
     assert.equal(latestQuestionAnswered(restored, question), false)
     restored.push(
       { id: 'u2', role: 'user', content: question, createdAt: now },
