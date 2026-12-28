@@ -72,6 +72,7 @@ from services.glassbox.small_talk import (
     INTENT_MAX_TOKENS,
     INTENT_SYSTEM,
     QUIPS,
+    REAL,
     UNKNOWN,
     intent_prompt,
     parse_kind,
@@ -150,9 +151,10 @@ _SPLIT_WAIT_S = 2.0
 # How long an answer waits for the v25 intent call before it is sent without it.
 _INTENT_WAIT_S = 1.5
 # Below this cosine similarity (Titan V2) no retrieved source is close to the message, and
-# an answer may be far-fetched. Every greeting and interview question of the tuning sets
-# scored under 0.29; the median question the sources answer scores 0.43.
-_FAR_FETCHED_SCORE = 0.3
+# an answer may be made up. Measured on the tuning questions: every made-up answer to a
+# greeting or interview question scored under 0.24, and 18% of the questions the sources
+# answered score under 0.26.
+_FAR_FETCHED_SCORE = 0.26
 # Keyword-based, not tense-aware, so it only names what is still unbuilt (as of
 # M1 and M2 shipped, M3 partly): explicit status wording, the self-healing Auto
 # Scaling Group (M3), and the M4 content pipeline (Drive connector, S3 raw zone, SQS).
@@ -311,6 +313,11 @@ def far_fetched(chunks: list, question: str) -> bool:
 def replaces_answer(kind: str | None, answer: str) -> bool:
     """Whether a fixed line goes out instead of what the sources gave."""
     return kind in EARLY_KINDS or (kind in QUIPS and is_exact_abstention(answer))
+
+
+def intent_questions(parts: list[str] | None, question: str) -> list[str]:
+    """What the intent call reads: each part of a multi-part message, else the message."""
+    return parts if parts and len(parts) > 1 else [question]
 
 
 def route_temperature(route: str) -> dict:
@@ -1183,22 +1190,35 @@ async def _split_question(llm_provider, request_id: str, question: str) -> list[
     return None if raw is None else parse_parts(raw)
 
 
-async def _intent(llm_provider, request_id: str, question: str) -> tuple[str, tuple[int, int]]:
-    """Prompt v25: the kind of message (small_talk.py) and the tokens the call used."""
-    prompt, usage = intent_prompt(question), {}
-    usage_kwargs = {"usage": usage} if getattr(llm_provider, "reports_usage", False) else {}
-    raw = await _short_call(
-        llm_provider,
-        request_id,
-        "Intent",
-        prompt,
-        max_tokens=INTENT_MAX_TOKENS,
-        system=INTENT_SYSTEM,
-        **usage_kwargs,
-    )
-    if raw is None:
-        return UNKNOWN, (0, 0)
-    return parse_kind(raw), _token_counts(prompt, raw, usage)
+async def _intent(
+    llm_provider, request_id: str, questions: list[str]
+) -> tuple[str, tuple[int, int]]:
+    """Prompt v25: the kind of message (small_talk.py) and the tokens the calls used.
+
+    A multi-part message is read part by part and is small talk only when every part is of
+    one kind, so a question the sources can answer isn't turned away with its neighbour.
+    """
+
+    async def one(question: str) -> tuple[str, tuple[int, int]]:
+        prompt, usage = intent_prompt(question), {}
+        usage_kwargs = {"usage": usage} if getattr(llm_provider, "reports_usage", False) else {}
+        raw = await _short_call(
+            llm_provider,
+            request_id,
+            "Intent",
+            prompt,
+            max_tokens=INTENT_MAX_TOKENS,
+            system=INTENT_SYSTEM,
+            **usage_kwargs,
+        )
+        if raw is None:
+            return UNKNOWN, (0, 0)
+        return parse_kind(raw), _token_counts(prompt, raw, usage)
+
+    results = await asyncio.gather(*(one(question) for question in questions))
+    kinds = {kind for kind, _ in results}
+    kind = UNKNOWN if UNKNOWN in kinds else kinds.pop() if len(kinds) == 1 else REAL
+    return kind, (sum(used[0] for _, used in results), sum(used[1] for _, used in results))
 
 
 async def _stream(
@@ -1289,9 +1309,11 @@ async def _stream(
         return intent_kind
 
     async def budgeted_intent() -> tuple[str, tuple[int, int]]:
-        if not await get_daily_budget(client).reserve(units=REWRITE_BUDGET_UNITS):
-            return UNKNOWN, (0, 0)
-        return await _intent(llm_provider, request_id, retrieval_query)
+        questions = intent_questions(question_parts, retrieval_query)
+        for _ in questions:
+            if not await get_daily_budget(client).reserve(units=REWRITE_BUDGET_UNITS):
+                return UNKNOWN, (0, 0)
+        return await _intent(llm_provider, request_id, questions)
 
     async def stage(
         node: str,

@@ -38,7 +38,7 @@ const LINES: readonly string[] = [
 const INVITES = /\?$|\b(?:ask|try)\b/i
 const withOffer = (offer: string) => (line: string) => (INVITES.test(line) ? line : `${line} ${offer}`)
 
-export const IDK_REPLIES: readonly string[] = LINES.map(withOffer('Ask me about my work or my projects.'))
+export const IDK_REPLIES: readonly string[] = LINES.map(withOffer("Ask me what projects I've built."))
 
 // Lines that mention my projects only make sense in About Basel.
 const ABOUT_ME_ONLY: ReadonlySet<string> = new Set([LINES[3]])

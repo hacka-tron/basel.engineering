@@ -65,7 +65,10 @@ class IntentLLM(RecordingLLM):
             if isinstance(self.kind, Exception):
                 raise self.kind
             usage.update(inputTokens=700, outputTokens=2)
-            yield self.kind
+            if isinstance(self.kind, dict):
+                yield next(kind for part, kind in self.kind.items() if part in prompt)
+            else:
+                yield self.kind
         elif max_tokens == 60:
             yield self.rewrite
         else:
@@ -225,6 +228,27 @@ def test_every_model_call_is_budgeted_and_its_tokens_are_logged(harness):  # noq
     (row,) = harness["saved"]
     assert (row["tokens_in"], row["tokens_out"]) == (3700, 22)
     assert (stream[-1][1]["tokens_in"], stream[-1][1]["tokens_out"]) == (3700, 22)
+
+
+@pytest.mark.parametrize(
+    ("kinds", "nudged"),
+    [(("interview", "real"), False), (("real", "interview"), False), (("interview",) * 2, True)],
+)
+def test_a_two_part_question_is_nudged_only_when_both_parts_are(
+    harness,  # noqa: F811
+    monkeypatch,
+    kinds,
+    nudged,
+):
+    async def split(*args):
+        return ["Part one?", "Part two?"]
+
+    monkeypatch.setattr(ask, "_split_question", split)
+    llm = IntentLLM(dict(zip(["Part one?", "Part two?"], kinds, strict=True)))
+    text, _ = _ask(harness, "Are you certified, and do you use widgets?", llm, score=FAR)
+    assert is_fixed_line(text) is nudged
+    assert llm.intents == 2
+    assert harness["budget"].reservations.count(1) == 3  # the split and both parts
 
 
 def test_a_follow_up_is_read_as_its_standalone_rewrite(harness):  # noqa: F811

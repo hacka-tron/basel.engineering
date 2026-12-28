@@ -41,6 +41,7 @@ from services.glassbox.api.ask import (
     answer_system,
     bounded_history,
     far_fetched,
+    intent_questions,
     names_project,
     replaces_answer,
     route_temperature,
@@ -245,7 +246,9 @@ async def run_case(
                 early or (is_exact_abstention(answer) and not names_project(query))
             ):
                 intent_started = time.monotonic()
-                intent, intent_tokens = await _intent(llm, case["id"], query)
+                intent, intent_tokens = await _intent(
+                    llm, case["id"], intent_questions(parts, query)
+                )
                 row["intent_ms"] = round((time.monotonic() - intent_started) * 1000)
                 if replaces_answer(intent, answer):
                     small_talk = intent

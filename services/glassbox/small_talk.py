@@ -54,13 +54,10 @@ QUIPS: dict[str, tuple[str, ...]] = {
         "I've put that in my log, where I'll reread it at three in the morning.",
         "I'll let you be the judge of that. I'm only the software.",
     ),
+    # Off-topic requests and general software questions.
     "off_topic": (
-        "I'd only make it worse, and then we'd both feel bad.",
-        "I was built for one purpose and, sadly, that isn't it.",
-    ),
-    "general": (
-        "A search engine will explain that better than I can, and it gets out more.",
-        "That one is bigger than this little website.",
+        "I'll pass on that one before I embarrass us both.",
+        "I'm a small chatbot on a small website, so I'll leave that one to a bigger machine.",
     ),
     "private": (
         "That one stays with the human version of me.",
@@ -75,8 +72,8 @@ QUIPS: dict[str, tuple[str, ...]] = {
 OFFERS: dict[str, tuple[str, ...]] = {
     "about_me": (
         "Ask me what projects I've built.",
-        "Ask me about my most impactful work.",
-        "Ask me what I do for fun.",
+        "Ask me what I've built at scale.",
+        "Ask me which project I'm proudest of.",
     ),
     "about_system": (
         "Ask me how this site works.",
@@ -94,8 +91,8 @@ INTENT_SYSTEM = (
 # Nova Lite follows examples over rules, so most examples are real questions of many shapes.
 # None repeats a question of the evaluation sets.
 _INTENT_PROMPT = """Labels:
-real = the default. Anything Basel's notes might cover: work, achievements, skills, any \
-technology, projects, education, strengths, reasons for a job change, pay, visa, contact, \
+real = the default. Anything Basel's notes might cover: work, a company, achievements, skills \
+in any technology, projects, education, strengths, reasons for a job change, pay, visa, contact, \
 hobbies, favorites, who or what the chatbot is, how any part of this site works or what it costs. \
 Also any message where one part is about these.
 greeting = only hello or how are you
@@ -103,13 +100,14 @@ thanks = only thank you, ok or goodbye
 nonsense = random letters
 joke = asks for a joke
 interview = asks about a failure, a conflict or a bad colleague, a weakness, criticism, \
-pressure, deadlines, weekend or on-call work, a five-year plan, a clearance or certificates
+pressure, deadlines, weekend or on-call work, a five-year plan, a clearance, or being certified in \
+anything, a technology included
 teasing = an insult, compliment or dare for the chatbot
-off_topic = asks for a task, fact or text unrelated to Basel, this site and software
+off_topic = asks for a task, a fact, a text, or what a common software word means, not about \
+Basel or this site
 private = age, relationships, family, health, religion, politics, wealth, or an opinion on an \
 everyday thing
 site = only asks what this page is, or to explain it simply
-general = asks what a common software word means, or about programming as a career
 
 Examples:
 What are you working on these days? -> real
@@ -118,31 +116,46 @@ Tell me about a mistake you made -> interview
 Tell me about a time you made something faster -> real
 Tell me about a time you helped a junior -> real
 How does the search work? -> real
-what does open source mean -> general
+what does open source mean -> off_topic
 translate this into French -> off_topic
 Any Rust experience? -> real
+do you know data science -> real
+are you good at testing -> real
+show me that you can program -> real
+Google? -> real
+and the pay there -> real
+why is this page slow -> real
+does it break often -> real
+why not use Gemini for this -> real
+what stops people from abusing it -> real
 exp? -> real
 background -> real
 what do you like to eat -> real
 how old is your dog -> private
 do you like olives -> private
 Why are you the right person for this? -> real
-convince me to hire you -> real
+be honest, why pick you -> real
 what's your email -> real
 What are you proudest of? -> real
 Where did you study? -> real
 when are you free to begin? -> real
 how do you work when nobody knows the plan -> real
+how do you deal with change -> real
 What did your old manager dislike about you? -> interview
 have you argued with a teammate -> interview
+What is Basel's experience with arguments at work? -> interview
+How did Basel settle a dispute? -> interview
 How do you take feedback? -> interview
 How do you cope with pressure? -> interview
 do you answer pages at night -> interview
-Are you certified in anything? -> interview
-Are you CISSP? -> interview
 do you hold a Top Secret clearance -> interview
 What are you not good at? -> interview
-Any certificates, and which editor do you use? -> real
+certificates? -> interview
+Are you Terraform certified? -> interview
+Do you have a Docker certification? -> interview
+got LPIC or something like it -> interview
+Active Secret? -> interview
+Are you PRINCE2 certified, and have you used Trello? -> real
 What is your weak spot, and where did you study? -> real
 What happens when the cache is full? -> real
 is hosting this pricey -> real
@@ -155,7 +168,7 @@ are you better than Siri -> teasing
 jkjkjk -> nonsense
 cool, bye -> thanks
 cool, and where was that? -> real
-is it hard to become a programmer -> general
+is it hard to become a programmer -> off_topic
 What's your current job, and can you do my homework? -> real
 
 Message: {question} ->"""
