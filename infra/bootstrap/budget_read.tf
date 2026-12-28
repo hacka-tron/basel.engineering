@@ -46,7 +46,9 @@ resource "aws_iam_role" "budget_read" {
   max_session_duration = 3600 # the shortest maximum AWS allows
 }
 
-# The budgets are defined in infra/modules/compute/budget.tf.
+# The budgets are defined in infra/modules/compute/budget.tf. ViewBudget is the
+# narrowest action for DescribeBudget. It also covers these two budgets' spend
+# history, alert thresholds and alert addresses.
 data "aws_iam_policy_document" "budget_read" {
   statement {
     sid     = "ViewTwoBudgets"

@@ -613,7 +613,7 @@ This check does not catch a run on `main` whose commit is no longer the
 head; the in-workflow provenance check covers that. `sync-deploy-branch.yml`
 uses no AWS role.
 
-The other roles still trust only their environment `sub`. `terraform-prod`, `ops` and `bootstrap` are `main`-only
+The other roles for this repository still trust only their environment `sub`. `terraform-prod`, `ops` and `bootstrap` are `main`-only
 environments, so a `ref` condition there would be defence in depth only. The
 plan roles must keep working on PR refs (`refs/pull/N/merge`), so they can't
 be pinned to `main`.
