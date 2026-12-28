@@ -28,7 +28,7 @@ Recruiters get a polished, memorable demo. Engineers get a working, inspectable 
 - **G1. First impression.** A recruiter understands what the site is and gets a good answer within 10 seconds of landing, on desktop or phone.
 - **G2. Verifiable depth.** A technical reviewer can confirm genuine use of RAG, MySQL, Redis, Kubernetes, Terraform and AWS, both in the UI and in the repo.
 - **G3. No decorative tech.** Every component has a job it would plausibly have in a real system. Where something is oversized for current traffic, the doc says so and says why it exists.
-- **G4. Bounded cost.** Baseline run cost around $30 to $40/month, fully covered by AWS credits for roughly six months, with hard guardrails on LLM spend.
+- **G4. Bounded cost.** Baseline run cost of about $5 to $6 a month while the EC2 trial lasts and about $17 to $18 after it (§14), covered by AWS credits for now, with hard guardrails on LLM spend.
 - **G5. Reproducible.** From an empty AWS account, `terraform apply` plus a GitOps sync brings up the whole system. `terraform destroy` removes it.
 
 ### Non-goals

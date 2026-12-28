@@ -243,7 +243,7 @@ The 30 cases in `questions.yaml` migrate into it unchanged, so old and new numbe
 
 ### 5.5 Cost estimate (planned runs)
 
-Per full paid run of about 70 cases: question embeddings about 1k tokens (negligible); about 70 answers at about 3.5k input and 250 output tokens is about 245k input and 18k output tokens on Nova Lite, about **$0.02**; 8 rewrites, negligible; Nova Pro judge on 2 metrics, about 70 × 2 × 4k = 560k input tokens, about **$0.50**. A full re-embed of the cleaned corpus is about 80k tokens on Titan V2 at about $0.02/M, **under $0.01**. Paid runs should happen once per retrieval or prompt PR, so a few dollars a month at most. They run outside the live daily budget, because they call Bedrock directly and do not go through `/api/ask`.
+Per full paid run of 146 cases (updated 2026-12-28): question embeddings, negligible; answers on Nova Lite, measured at about $0.00032 each with their rewrites, about **$0.05**; the optional Nova Pro judge on 2 metrics, about 146 × 2 × 4k = 1.2M input tokens, about **$0.95**, which is close to the $1 limit per run, so judge a subset. A full re-embed of the cleaned corpus is about 80k tokens on Titan V2 at about $0.02/M, **under $0.01**. Paid runs should happen once per retrieval or prompt PR, so a few dollars a month at most. They run outside the live daily budget, because they call Bedrock directly and do not go through `/api/ask`.
 
 ### 5.6 Answer log for online review (built, RAG plan phase 10)
 

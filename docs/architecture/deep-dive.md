@@ -70,7 +70,7 @@ After a semantic answer-cache miss, this site's API hands retrieval to a separat
 6. **API forwards the trace.** The API relays the worker's stage events to the browser and sends a `retrieval` event with each chunk's title, path, score (private About Basel files: a section label only) and a 180-character snippet (not the full text). If no worker answers within 30 seconds, the API sends an `error` event.
 7. **Guards before the LLM.** If retrieval found no chunks, the answer is "I don't know from what I have." with no LLM call. If the Redis kill switch is on, or the daily budget is used up, the request ends in `retrieval_only` mode: retrieved chunks, but no generated answer (chat shows a short reply).
 8. **LLM streaming.** The API builds a prompt from the numbered chunks and streams Amazon Nova Lite's answer through the Bedrock ConverseStream API (at most 600 output tokens, temperature 0). Each text delta becomes a `token` event, wrapped in the `llm` stage.
-9. **Finish.** For first questions the answer is written to the semantic answer cache, unless one of its source chunks was re-ingested or deleted mid-request or the answer is an abstention or empty. The query is logged to MySQL's `queries` table, and a `done` event reports `total_ms`, `mode`, `answer_cache` and token counts.
+9. **Finish.** For first questions the answer is written to the semantic answer cache, unless one of its source chunks was re-ingested or deleted mid-request, the provider's content filter stopped the answer, or the answer is an abstention or empty. The query is logged to MySQL's `queries` table, and a `done` event reports `total_ms`, `mode`, `answer_cache` and token counts.
 
 ## Hybrid search: BM25 plus vectors, rank fusion and dual-experience slots
 
