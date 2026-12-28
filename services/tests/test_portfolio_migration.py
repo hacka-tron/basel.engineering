@@ -5,8 +5,11 @@ locally (no MySQL, or an old schema) these tests skip.
 """
 
 import os
+from importlib import import_module
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import delete, select
 
 from services.glassbox.db.models import Document, Query
@@ -91,3 +94,60 @@ def test_portfolio_documents_and_queries_are_storable(engine):
             )
             session.execute(delete(Query).where(Query.request_id == request_id))
             session.commit()
+
+
+@pytest.mark.skipif(
+    not (os.environ.get("GLASSBOX_TEST_MYSQL_PORT") or os.environ.get("CI")),
+    reason="deletes every portfolio row, so never on the default shared database",
+)
+def test_downgrade_removes_only_portfolio_rows(engine):
+    _require_migrated(engine)
+    migration = import_module("services.glassbox.db.migrations.versions.0007_portfolio_corpus")
+    paths = ["downgrade-keep.md", "downgrade-remove.md"]
+    requests = ["01PORTFOLIODOWNGRADEKEEP00", "01PORTFOLIODOWNGRADEDROP00"]
+    documents = Document.source_path.in_(paths)
+    queries = Query.request_id.in_(requests)
+    with engine.begin() as connection:
+        for corpus, path, request_id in zip(
+            ("about_me", "portfolio"), paths, requests, strict=True
+        ):
+            connection.execute(
+                Document.__table__.insert(),
+                dict(corpus=corpus, source_path=path, content_hash="a" * 64, title="Test"),
+            )
+            connection.execute(
+                Query.__table__.insert(),
+                dict(
+                    request_id=request_id,
+                    corpus=corpus,
+                    question="Test?",
+                    cache_status="miss",
+                    mode="full",
+                ),
+            )
+
+    try:
+        with (
+            engine.begin() as connection,
+            Operations.context(MigrationContext.configure(connection)),
+        ):
+            try:
+                migration.downgrade()
+                for table in ("documents", "queries"):
+                    assert _corpus_type(engine, table) == "enum('about_me','about_system')"
+                assert (
+                    connection.scalars(select(Document.source_path).where(documents)).all()
+                    == paths[:1]
+                )
+                assert (
+                    connection.scalars(select(Query.request_id).where(queries)).all()
+                    == requests[:1]
+                )
+            finally:
+                migration.upgrade()
+        for table in ("documents", "queries"):
+            assert _corpus_type(engine, table) == EXPECTED
+    finally:
+        with engine.begin() as connection:
+            connection.execute(delete(Document).where(documents))
+            connection.execute(delete(Query).where(queries))
