@@ -127,6 +127,25 @@ def load_questions(path: Path = QUESTIONS_PATH) -> list[dict]:
     return questions
 
 
+def visitor_cases(holdout: bool) -> list[dict]:
+    """The questions as `eval.run_answers` cases, tuning questions or the held-out ones.
+
+    `playful` is the category without expected facts; `report` here does the scoring.
+    """
+    return [
+        {
+            "id": item["id"],
+            "origin": "visitor",
+            "corpus": item["corpus"],
+            "category": "playful",
+            "question": item["question"],
+            "holdout": holdout,
+        }
+        for item in load_questions()
+        if (item["split"] == "holdout") == holdout
+    ]
+
+
 def answer_hash(answer: str) -> str:
     return hashlib.sha256(answer.encode()).hexdigest()[:12]
 

@@ -20,6 +20,7 @@ from eval.visitor import (
     score_answer,
     score_rows,
     summarize,
+    visitor_cases,
 )
 from services.glassbox.providers.base import ABSTENTION_ANSWER
 
@@ -241,6 +242,15 @@ def test_a_broken_stream_is_retried(tmp_path):
         return reply
 
     assert live(tmp_path, many(1), asker)[0]["asked"] == 1
+
+
+def test_visitor_cases_keep_the_holdout_apart():
+    tuning, held = visitor_cases(holdout=False), visitor_cases(holdout=True)
+    assert {case["id"] for case in tuning} | {case["id"] for case in held} == {
+        item["id"] for item in QUESTIONS
+    }
+    assert not {case["id"] for case in tuning} & {case["id"] for case in held}
+    assert all(case["holdout"] for case in held)
 
 
 @pytest.mark.parametrize(

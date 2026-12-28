@@ -22,6 +22,7 @@ from eval.approved import load_approved_cases
 from eval.graders import ANSWERABLE_CATEGORIES, CATEGORIES, grade_case
 from eval.judge import Judge, get_judge_llm, source_dicts
 from eval.schema import load_golden
+from eval.visitor import visitor_cases
 from services.glassbox.answer_gate import check_answer
 from services.glassbox.api.ask import (
     _ANSWER_MAX_TOKENS,
@@ -632,9 +633,17 @@ def main(argv: list[str] | None = None) -> int:
         help="reuse the rewrites and retrieved chunks of an earlier run (JSONL with sources): "
         "compares prompts or models on identical sources, without MySQL or Redis",
     )
+    parser.add_argument(
+        "--visitor",
+        choices=("tuning", "holdout"),
+        help="ask the visitor questions instead (eval/visitor.py scores the output)",
+    )
     args = parser.parse_args(argv)
     check_paid_allowed(args.paid)
-    cases = load_golden() + ([] if args.no_approved else load_approved_cases())
+    if args.visitor:
+        cases = visitor_cases(holdout=args.visitor == "holdout")
+    else:
+        cases = load_golden() + ([] if args.no_approved else load_approved_cases())
     cases = select_cases(
         cases,
         ids=args.cases.split(",") if args.cases else None,
