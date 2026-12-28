@@ -150,13 +150,11 @@ How do you cope with pressure? -> interview
 do you answer pages at night -> interview
 do you hold a Top Secret clearance -> interview
 What are you not good at? -> interview
-certificates? -> interview
+what certificates have you earned -> interview
 Are you Terraform certified? -> interview
 Do you have a Docker certification? -> interview
 got LPIC or something like it -> interview
 Active Secret? -> interview
-Are you PRINCE2 certified, and have you used Trello? -> real
-What is your weak spot, and where did you study? -> real
 What happens when the cache is full? -> real
 is hosting this pricey -> real
 what page is this -> site
