@@ -63,7 +63,7 @@ reset() {
   JOBS='ingest \nwarm-answers-29000 1\n'
   ROLLOUT='3|3|1|1|1'
   API_IMAGE=$IMAGE
-  INGEST="$IMAGE|True"
+  INGEST="$IMAGE|True|"
   JOB_STATE=ok
 }
 
@@ -121,11 +121,24 @@ reset
 INGEST=missing
 refuses "no ingest Job yet" "job/ingest not found"
 reset
-INGEST="${IMAGE%:*}:build-41|True"
+INGEST="${IMAGE%:*}:build-41|True|"
 refuses "ingest Job still the previous release's" "this release's ingest has not run yet"
 reset
-INGEST="$IMAGE|"
-refuses "this release's ingest not completed" "job/ingest has not completed"
+INGEST="$IMAGE||"
+refuses "this release's ingest not finished" "job/ingest has not finished"
+reset
+INGEST="${IMAGE%:*}:build-41||True"
+refuses "previous release's ingest failed" "this release's ingest has not run yet"
+
+# A failed ingest (Bedrock down, say) has finished too: --reindex needs no Bedrock.
+reset
+INGEST="$IMAGE||True"
+out=$(run_main)
+rc=$?
+[ "$rc" -eq 0 ] && grep -qF -- '"--reindex"' "$created"
+check "runs when this release's ingest Job failed" $?
+grep -qF '?(@.type=="Failed")' <<<"$(grep -F 'get job ingest -o' "$calls")"
+check "asks the ingest Job for its Failed condition" $?
 
 # 4. A failed or unfinished Job fails the run, after printing its log.
 reset

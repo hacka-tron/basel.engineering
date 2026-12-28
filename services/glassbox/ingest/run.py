@@ -106,7 +106,12 @@ _LOCKED_OUT_OUTCOME = {
 async def ingest_lock(redis_client, mode: str = "ingest"):
     """Hold ``ingest:lock`` for one ingest or reindex; yields False if another holds it."""
     token = uuid.uuid4().hex
-    acquired = await redis_client.set(INGEST_LOCK_KEY, token, nx=True, px=INGEST_LOCK_TTL_MS)
+    try:
+        acquired = await redis_client.set(INGEST_LOCK_KEY, token, nx=True, px=INGEST_LOCK_TTL_MS)
+    except asyncio.CancelledError:
+        # SIGTERM during the round trip: Redis may have set the key already.
+        await redis_client.eval(_RELEASE_LOCK, 1, INGEST_LOCK_KEY, token)
+        raise
     if not acquired:
         message = (
             f"!!! ANOTHER INGEST OR REINDEX HOLDS {INGEST_LOCK_KEY}; this {mode} did nothing "
