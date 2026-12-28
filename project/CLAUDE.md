@@ -56,11 +56,17 @@ Variant: **PR + CI**. Required checks: `backend-tests` and `frontend-checks` on 
 
 Only for deployed features or when the owner asks: one report in `project/status/`, named `YYYY-MM-DD-HHMM-<slug>.md` (Pacific time when first written; H1 ends `(YYYY-MM-DD HH:MM PT)`), indexed in `project/status/README.md`, updated at merge and deployment. Never include account IDs, IPs, tokens or private About Basel content.
 
-## Session memory
+## Who decides
 
-- `project/SNAPSHOT.md` — verified architecture and repository state.
-- `project/BACKLOG.md` — `> RESUME HERE`, open decisions and next actions.
-- `project/archive/` — older handoff checkpoints; there is no active `AGENT_HANDOFF.md`.
+Autonomy: autonomous (owner overlay). The coordinator on Solid (`~/.claude/template/personal/coordinators/basel-engineering.md`) is the only session that claims cards, starts builders and merges. Any other session puts work on the board or sends it to the coordinator. Reversible choices are made without asking and logged as a comment on the card.
+
+## Board and session memory
+
+- Board https://github.com/users/hacka-tron/projects/8 holds all open work (`kanban-board` skill, `python3 ~/.claude/template/core/skills/kanban-board/board.py next`). The In progress and Needs owner columns and each card's State section are the resume point. Claim a card before any code and put `Closes #N` in the PR.
+- The repository and its issues are public. About Basel text, live answer transcripts and details of an unfixed security hole go on a private draft card or in the private `basel.engineering-docs` repository (`audits/`), never in an issue or PR.
+- `project/SNAPSHOT.md`: verified architecture and repository state.
+- `project/BACKLOG.md`: decisions, limitations and lessons. Add no open work there. Older open items stay until card #243 moves them.
+- `project/archive/`: older handoff checkpoints.
 
 ## Before you touch X, read Y
 
@@ -75,4 +81,4 @@ Only for deployed features or when the owner asks: one report in `project/status
 
 ## Central instructions
 
-Global layers load from `~/.claude/template`. Overrides here: PR + CI merge, the process-doc-only exception, site hard rules and approvals, the status report format, and BACKLOG + SNAPSHOT for multi-session state (no handoff file). Claude implements by default; Codex reviews only when it has usage, unless the owner hands it implementation.
+Global layers load from `~/.claude/template`. Overrides here: PR + CI merge, the process-doc-only exception, site hard rules and approvals, the status report format, and SNAPSHOT for verified state. Who builds and reviews, Codex included, follows the owner overlay and `core/skills/build-line/codex.md`. Codex never does visual design, and never gets the private About Basel text.
