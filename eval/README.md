@@ -80,6 +80,23 @@ GLASSBOX_PROVIDER=bedrock GLASSBOX_EVAL_ALLOW_PAID=1 python -m eval.run_answers 
 
 The graders' known limitations (first-sentence planned/live check, verbatim-only leak detection) are listed in their docstrings in `graders.py`.
 
+## Visitor questions (card #237)
+
+`visitor_questions.yaml` holds 110 questions as recruiters and casual visitors type them, 55 each, with typos, insults and nonsense included. 38 are a holdout, set aside before any tuning: never tune on them or read their answers while working on prompts. `visitor.py` scores a file of answers for what the owner complained about: wrong claims, "I don't know" replies, length, needless jargon, first person and voice.
+
+Answers, labels and verdicts quote the private About Basel files, so they live in the private docs repository under `audits/`. Only counts are committed here.
+
+```sh
+A=~/.basel-engineering/private-docs/audits
+python -m eval.ask_live $A/live-vNN.jsonl          # ask the live site, no AWS needed
+python -m eval.visitor report $A/live-vNN.jsonl --labels $A/visitor-labels.yaml \
+  --verdicts $A/live-vNN-verdicts.jsonl --name live-vNN --out eval/baselines/visitor-live-vNN.json
+```
+
+`ask_live` waits 7 seconds between questions and asks at most 59 a UTC day on one machine (`~/.cache/basel-engineering/live-asks.json` keeps count), so the full set takes two days. Run the same command again to finish it. Never run it during a release.
+
+The labels say what a good reply does (`answer`, `gap`, `chat` or `explain`) and were written from the source files before the labeller saw any answer. Wrong claims, whether the reply responds to the question, and voice need a reader: one independent reviewer, not the author of the change, reads each answer against the source files and the owner's approved answers, and writes one JSON line per answer: `{"id", "answer_hash", "wrong_claims": [], "responsive": true, "voice": true}`. A verdict for a different answer text is refused.
+
 ## LLM judges and calibration (RAG quality plan phase 4)
 
 `judge.py` has two binary judges, **faithfulness** (is every claim supported by the numbered sources, judged by the sources alone) and **relevance** (does it answer the question asked). Each returns JSON `{"pass": bool, "critique": "..."}`; an unusable reply is recorded as an error, never as a pass. The judge sees only the question, the same numbered sources the generator saw (planned markers included) and the answer, never the golden `must_include` list. The model is `GLASSBOX_JUDGE_MODEL_ID`, default `us.amazon.nova-pro-v1:0` (Nova Pro through the `us.` inference profile, the same style the app uses for Nova Lite; the account needs Bedrock access to it). Changing the model or a rubric changes `JUDGE_PROMPT_VERSION` and invalidates a calibration.
