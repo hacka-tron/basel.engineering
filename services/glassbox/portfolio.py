@@ -56,6 +56,7 @@ VISUAL_FIELDS = ("src", "alt", "caption", "aspect")
 MIN_YEAR, MAX_YEAR = 1990, 2100
 _SLUG = re.compile(r"_?[a-z0-9][a-z0-9-]*")
 _HTTPS_URL = re.compile(r"https://[^\s/]+\S*")
+_BODY_LINK = re.compile(r"\[([^\]\n]+)\]\((https://[^)\s]+)\)")
 
 
 class PortfolioError(ValueError):
@@ -274,6 +275,12 @@ def parse_project(text: str, slug: str) -> Project:
     )
 
 
+def _plain_link(match: re.Match) -> str:
+    """The chat shows answers as plain text, so a copied Markdown link would show brackets."""
+    label, url = match.groups()
+    return label if label in url else f"{label} ({url})"
+
+
 def index_text(project: Project) -> str:
     """What the chatbot indexes: a short preface of the card fields, then the body.
 
@@ -289,7 +296,7 @@ def index_text(project: Project) -> str:
         f"- Stack: {', '.join(project.stack)}",
     ]
     lines += [f"- {LINK_LABELS[key]}: {url}" for key, url in project.links.items()]
-    body = project.body.strip()
+    body = _BODY_LINK.sub(_plain_link, project.body.strip())
     return "\n".join(lines) + "\n" + (f"\n{body}\n" if body else "")
 
 

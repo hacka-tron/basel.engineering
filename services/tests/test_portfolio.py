@@ -263,6 +263,15 @@ def test_index_text_is_a_preface_then_the_body():
     )
 
 
+def test_index_text_shows_body_links_as_plain_text():
+    body = (
+        "## Play\n\nAt [play.example.com/x](https://play.example.com/x), or read "
+        "[the notes](https://notes.example.com)."
+    )
+    text = index_text(parse_project(doc(BASE, body=body), "jobpilot"))
+    assert text.endswith("At play.example.com/x, or read the notes (https://notes.example.com).\n")
+
+
 def test_index_text_without_links_or_body():
     text = index_text(parse_project(doc({**BASE, "kind": "freelance"}, body=""), "jobpilot"))
     assert text.endswith("- Kind: Freelance project\n- Year: 2026\n- Stack: React\n")
