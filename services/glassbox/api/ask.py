@@ -61,13 +61,14 @@ from services.glassbox.question_parts import (
     parse_parts,
     parts_hint,
     split_prompt,
+    without_employer,
 )
 from services.glassbox.retrieval.search import (
     RETRIEVAL_MODE,
     named_technologies,
     tech_question_terms,
 )
-from services.glassbox.role_fit import role_fit_hint, without_bracketed_lists
+from services.glassbox.role_fit import role_fit_hint
 from services.glassbox.small_talk import (
     EARLY_KINDS,
     INTENT_MAX_TOKENS,
@@ -83,6 +84,7 @@ from services.glassbox.sources_line import SourcesLineFilter
 from services.glassbox.tech_facts import (
     PRODUCTION_QUESTION,
     tech_hint,
+    unused_technology,
 )
 from services.glassbox.trace import elapsed_ms, next_seq
 from services.glassbox.worker.main import enqueue_retrieval_job
@@ -145,9 +147,9 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v25 (owner, 2026-12-28): small talk and personal interview questions get a short friendly
 # line (services/glassbox/small_talk.py) instead of the abstention or a made-up story. The
 # answer prompts are v24's; a follow-up that is only thanks or a greeting is not rewritten.
-# v26 (owner, 2026-12-28): a question about fitting a job is answered with the work, or a
-# plain no (services/glassbox/role_fit.py), and a listed part about leaving a job names no
-# employer (question_parts.py).
+# v26 (owner, 2026-12-28): a question about fitting a job is answered with the work, and
+# refused only for a job outside software (services/glassbox/role_fit.py), and a question
+# about leaving the current job is put without the employer's name (question_parts.py).
 _PROMPT_VERSION = "v26"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
@@ -861,16 +863,14 @@ def _prompt(
     technologies named in ``standalone`` (a follow-up's rewrite), else in ``question``,
     or else how to answer a question about fitting a job (v26).
     """
-    asked = standalone or question
+    if corpus == "about_me":
+        question = without_employer(question)
+        parts = [without_employer(part) for part in parts or ()]
+    asked = without_employer(standalone) if standalone else question
     facts = fit = ""
     if corpus == "about_me":
         facts = tech_hint(asked, chunks)
-        fit = "" if facts else role_fit_hint(asked)
-    if fit:
-        chunks = [
-            chunk.model_copy(update={"text": without_bracketed_lists(chunk.text)})
-            for chunk in chunks
-        ]
+        fit = "" if facts else role_fit_hint(asked, unused_technology(asked, chunks))
     return _route_prompt(question, chunks, history, route, corpus) + facts + fit + parts_hint(parts)
 
 

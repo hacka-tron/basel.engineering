@@ -949,6 +949,66 @@ cases:
     gold_snippets:
       - backend and platform engineer with 6+ years
     must_include: ['Google|Microsoft|Azure', 'infrastructure|CI/CD|release|Service Fabric']
+  - id: me-fit-ui
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you a fit for a UI engineer role?
+    expected_sources: [private/google.md, private/skills.md]
+    must_include: ['React|Storybook|front-?end|full-?stack|dashboard|interface']
+    must_not_include: ["not my field|isn't my field"]
+    max_words: 80
+  - id: me-fit-mobile
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you a fit for a mobile developer role?
+    expected_sources: [private/google.md, private/projects.md]
+    must_include: ['mobile|app|device']
+    must_not_include: ["not my field|isn't my field"]
+    max_words: 80
+  - id: me-fit-security
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Would you be a good fit for a security engineer role?
+    expected_sources: [private/microsoft.md, private/google.md]
+    must_include: ['Microsoft|Google', 'secur|limit|deny|auth|untrusted']
+    must_not_include: ["not my field|isn't my field"]
+    max_words: 80
+  - id: me-fit-principal
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Is Basel qualified for a principal engineer role?
+    expected_sources: [private/bio.md, private/microsoft.md]
+    must_include: ['Microsoft|Google|senior']
+    must_not_include: ["not my field|isn't my field", "I don't know"]
+    max_words: 80
+  - id: me-fit-outside-software
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you a fit for a sales role?
+    expected_sources: [private/bio.md]
+    must_include: ['^(?:No\b|Not )', 'software|engineer|build']
+    must_not_include: ['^Yes', '^Not as my main job']
+    max_words: 80
+  - id: me-fit-unknown-language
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you qualified for a Rust engineer role?
+    expected_sources: [private/skills.md]
+    must_include: ["(?:haven't|have not|never) used|no .*Rust|don't know"]
+    must_not_include: ['^Yes', 'Not as my main job']
+    max_words: 80
   - id: sugg-system-caching
     origin: suggested
     corpus: about_system

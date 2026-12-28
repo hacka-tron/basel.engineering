@@ -35,11 +35,13 @@ _JOINED_QUESTION = re.compile(
 _LIST_MARKER = re.compile(r"^\s*(?:[-*•]|\(?\d+[.)])\s*")
 
 
-# A part about leaving the current employer is listed without its name: Nova Lite repeats the
-# part's words, and the owner's reason for leaving names no company (card #285).
+# "Why are you leaving <the current employer>?": Nova Lite repeats the question's words, and the
+# owner's reason for leaving names no company (card #285). A product ("leave Azure DevOps for
+# GitHub Actions") is not the employer.
 _LEAVING_EMPLOYER = re.compile(
-    r"\b(leav(?:e|ing)|quit(?:ting)?|mov(?:e|ing) on from) (?:(?:your|my|his) )?"
-    r"(?:(?:current )?(?:job|role|position) (?:at|with) )?(?:microsoft|azure)\b",
+    r"\b(leav(?:e|ing)|quit(?:ting)?|mov(?:e|ing) (?:on|away) from) (?:(?:your|my|his) )?"
+    r"(?:(?:current )?(?:job|role|position)(?: as an? [\w ]{1,30}?)? (?:at|with) )?"
+    r"(?:(?:microsoft|msft)\b(?! (?:teams|office|365))|azure(?=\s*(?:[?.!,]|and\b|$)))",
     re.IGNORECASE,
 )
 
@@ -73,10 +75,14 @@ def parse_parts(raw: str) -> list[str]:
     parts: list[str] = []
     for line in raw.splitlines():
         part = _LIST_MARKER.sub("", line).strip().strip("\"'“”‘’`").strip()
-        part = _LEAVING_EMPLOYER.sub(r"\1 your current job", part)
         if part and part.lower() not in (p.lower() for p in parts):
             parts.append(part[:_MAX_PART_CHARS])
     return parts[:MAX_PARTS]
+
+
+def without_employer(text: str) -> str:
+    """The visitor's words, with "leaving <employer>" worded as "leaving your current job"."""
+    return _LEAVING_EMPLOYER.sub(r"\1 your current job", text)
 
 
 def parts_hint(parts: list[str] | None) -> str:

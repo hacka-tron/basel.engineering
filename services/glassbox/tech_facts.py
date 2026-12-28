@@ -166,6 +166,15 @@ def tech_hint(question: str, chunks: list) -> str:
     return f"\n{' '.join(lines)}\n" if lines else ""
 
 
+def unused_technology(question: str, chunks: list) -> str:
+    """The technology a "do you fit a <X> job" question names when no source names any it
+    asks for, else "". The search looks for a named technology on its own, so none was found."""
+    names = _names(question)
+    if not names or any(find_technology(name, chunk.text) for name in names for chunk in chunks):
+        return ""
+    return _shown(names[0], question)
+
+
 def _ties_to_work(name: str, sentence: str) -> bool:
     """True when a sentence says a technology was used at work ("AWS at <Company>").
 
