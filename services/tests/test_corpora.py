@@ -1,4 +1,4 @@
-"""One corpus list for the API, retrieval, ingest and the warm-up (portfolio spec §6.2)."""
+"""Chat topics and the corpus tags used by ingest and retrieval."""
 
 import pytest
 
@@ -13,8 +13,8 @@ def test_portfolio_is_the_third_corpus():
     assert sweep.CORPORA is corpora.CORPORA
 
 
-def test_ask_request_accepts_every_corpus_and_nothing_else():
-    for corpus in corpora.CORPORA:
+def test_ask_request_accepts_both_chat_corpora():
+    for corpus in ("about_me", "about_system"):
         assert AskRequest(question="What did Basel build?", corpus=corpus).corpus == corpus
     with pytest.raises(ValueError):
         AskRequest(question="Hi?", corpus="about_you")

@@ -10,8 +10,7 @@ type ViewSwitchProps = {
   panel: OtherView
 }
 
-// The `portfolio` view is the project grid, labelled Projects (owner, 2026-10-09).
-const LABELS: Record<MobileView, string> = { chat: 'Chat', diagram: 'Diagram', portfolio: 'Projects' }
+const LABELS: Record<MobileView, string> = { chat: 'Chat', diagram: 'Diagram', projects: 'Projects' }
 
 /**
  * Below md, the topic's view switch (owner, 2026-10-09, option A), in the

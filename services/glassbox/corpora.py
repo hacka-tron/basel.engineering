@@ -1,17 +1,14 @@
-"""The chat corpora, in one place (portfolio spec §6.2).
+"""Chat topics and indexed corpora.
 
-``Corpus`` is what ``POST /api/ask`` accepts; ``CORPORA`` holds the same names as a
-tuple for loops (ingest, the stale sweep, the Redis reconcile, the warm-up). The
-MySQL ``corpus`` ENUM columns hold the same list (``db/models.py``; migration
-``0007`` appended ``portfolio``). The eval tooling under ``eval/`` keeps its own
-list (``eval/schema.py``, ``eval/run_eval.py``); portfolio golden cases ask on About
-Basel, which searches the portfolio files too (``SEARCH_CORPORA``).
+``Corpus`` is what ``POST /api/ask`` accepts. ``CORPORA`` includes the portfolio
+tag for ingest, the stale sweep, Redis reconcile and the MySQL ``corpus`` ENUMs
+(``db/models.py``). About Basel searches the portfolio files too (``SEARCH_CORPORA``).
 """
 
 from typing import Literal, get_args
 
-Corpus = Literal["about_me", "about_system", "portfolio"]
-CORPORA: tuple[str, ...] = get_args(Corpus)
+Corpus = Literal["about_me", "about_system"]
+CORPORA: tuple[str, ...] = (*get_args(Corpus), "portfolio")
 
 # The indexed corpora a topic's retrieval searches (owner, 2026-10-09: About Basel
 # answers about the owner, the portfolio and freelance work, so it also searches
