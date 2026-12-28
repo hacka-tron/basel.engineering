@@ -5,7 +5,7 @@ name: Bootstrap
 # owner approval: Actions -> "Bootstrap" -> Run workflow (main).
 #
 #   plan   bootstrap-plan environment, glassbox-bootstrap-plan role
-#          (read-only; plans with -lock=false). No approval.
+#          (read-only; plans with -lock=false). Waits for the owner.
 #   apply  workflow_dispatch on main only, and only when the plan has
 #          changes. Waits for the owner in the bootstrap environment, then
 #          re-plans with the glassbox-bootstrap role and applies that plan
