@@ -1,11 +1,49 @@
-import type { NodeId } from '../architecture'
-import type { ApiCorpus, HistoryTurn } from './conversation'
-import { createIdleWatchdog } from './idleWatchdog'
+import type { NodeId } from '../architecture.ts'
+import type { ApiCorpus, HistoryTurn } from './conversation.ts'
+import { createIdleWatchdog } from './idleWatchdog.ts'
 
 // The server pings at least every 15 s (DESIGN-002 §7.4), so 45 s without a
 // single byte means the connection is dead even if the socket never closed.
 export const STREAM_IDLE_TIMEOUT_MS = 45_000
 export const CONNECTION_LOST_MESSAGE = 'Connection lost — try again.'
+
+// A release stops the only api pod before the new one is ready. Until then the
+// proxy answers a plain 503 ("no available server") or the connection fails,
+// so the request is sent again with doubling waits for this long (card #242).
+export const RELEASE_GAP_RETRY_WINDOW_MS = 120_000
+const FIRST_RETRY_WAIT_MS = 1_000
+// Caps the doubling, so the answer starts soon after the api is back.
+const MAX_RETRY_WAIT_MS = 10_000
+
+export type RetryClock = {
+  now: () => number
+  /** Resolves after `ms`, or at once when `signal` aborts. */
+  sleep: (ms: number, signal: AbortSignal) => Promise<void>
+}
+
+const realClock: RetryClock = {
+  now: () => Date.now(),
+  sleep: (ms, signal) => new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const wake = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', wake)
+      resolve()
+    }
+    const timer = setTimeout(wake, ms)
+    signal.addEventListener('abort', wake, { once: true })
+  }),
+}
+
+// The API's own errors are JSON objects; the proxy's 503 is plain text.
+function isApiError(body: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return typeof parsed === 'object' && parsed !== null
+  } catch {
+    return false
+  }
+}
 
 export type StageEvent = {
   request_id: string
@@ -65,29 +103,57 @@ export async function askQuestion(
   signal?: AbortSignal,
   history: HistoryTurn[] = [],
   idleTimeoutMs: number = STREAM_IDLE_TIMEOUT_MS,
+  clock: RetryClock = realClock,
 ): Promise<void> {
   if (signal?.aborted) return
   // One controller for the fetch: aborted by the caller (Stop, unmount) or by
   // the idle watchdog when the stream stalls. The watchdog also covers the wait
-  // for response headers.
+  // for response headers, but not the waits between retries.
   const controller = new AbortController()
   const forwardAbort = () => controller.abort()
   signal?.addEventListener('abort', forwardAbort, { once: true })
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null
-  const watchdog = createIdleWatchdog(idleTimeoutMs, () => {
+  const startWatchdog = () => createIdleWatchdog(idleTimeoutMs, () => {
     controller.abort()
     // Also cancel the reader directly, so a pending read settles even if the
     // body stream does not error on abort.
     activeReader?.cancel().catch(() => { /* Already closed. */ })
   })
+  let watchdog = startWatchdog()
   try {
-    const response = await fetch('/api/ask', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      // `history` is omitted for a first question so the server skips the rewrite.
-      body: JSON.stringify(history.length > 0 ? { question, corpus, history } : { question, corpus }),
-      signal: controller.signal,
-    })
+    let response: Response
+    let retryUntil: number | null = null
+    let retryWait = FIRST_RETRY_WAIT_MS
+    // Only a request that got no response stream is ever sent again, so no
+    // part of an answer can be repeated.
+    for (;;) {
+      let gap: Error
+      try {
+        response = await fetch('/api/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          // `history` is omitted for a first question so the server skips the rewrite.
+          body: JSON.stringify(history.length > 0 ? { question, corpus, history } : { question, corpus }),
+          signal: controller.signal,
+        })
+        if (response.status !== 503) break
+        gap = new Error('Request failed (503)')
+        if (isApiError(await response.text())) throw gap
+      } catch (error) {
+        // fetch() rejects with a TypeError when the connection fails.
+        if (controller.signal.aborted || !(error instanceof TypeError)) throw error
+        gap = error
+      }
+      retryUntil ??= clock.now() + RELEASE_GAP_RETRY_WINDOW_MS
+      const left = retryUntil - clock.now()
+      if (left <= 0) throw gap
+      watchdog.stop()
+      await clock.sleep(Math.min(retryWait, left), controller.signal)
+      // Stop (or unmount) while waiting.
+      if (controller.signal.aborted) return
+      retryWait = Math.min(retryWait * 2, MAX_RETRY_WAIT_MS)
+      watchdog = startWatchdog()
+    }
 
     if (!response.ok) {
       throw new Error(`Request failed (${response.status})`)
