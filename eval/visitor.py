@@ -39,7 +39,8 @@ EXPECTATIONS = ("answer", "gap", "nudge", "chat", "explain")
 NUDGE_MAX_WORDS = 29
 # An invitation to talk. "On call" and "I call it" are not one.
 _CONTACT = re.compile(
-    r"\b(?:on|for|over|by|have|schedule|book) (?:a )?(?:quick |short |real )?(?:phone )?call\b"
+    r"\b(?:on|for|over|by|in|have|schedule|book|set up|give me) "
+    r"(?:a )?(?:quick |short |real )?(?:phone |video )?call\b"
     r"(?<!\bon call)"
     r"|\bcall me\b|\bphone\b|\be[- ]?mail\b|\S@\S+\.\w",
     re.IGNORECASE,
