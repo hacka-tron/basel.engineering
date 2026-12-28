@@ -24,8 +24,8 @@ _FIT = (
 )
 _ROLE_FIT = re.compile(
     # "Are you a good fit for a <job>?", "Is your background a match for <job> work?"
-    rf"\b{_WHO}\b[^.?!]*\b{_FIT}"
-    rf" (?:for|as|with|4|to (?:be|do|fill|become|work|an?|the))\b[^.?!]*{_JOB}"
+    rf"\b{_WHO}\b[^.?!]*\b(?:match an?|{_FIT}"
+    rf" (?:for|as|with|4|to (?:be|do|fill|become|work|an?|the)))\b[^.?!]*{_JOB}"
     # "We're hiring a <job>, would you fit?"
     rf"|{_JOB}.*\b{_WHO} (?:be )?(?:a )?(?:good |great |strong )?"
     r"(?:fit|match|qualify|qualified)\s*\?*$"
@@ -42,6 +42,9 @@ _WHICH_ROLE = re.compile(
     r"\b(?:what|which)(?: (?:kinds?|types?|sorts?) of)? (?:roles?|jobs?|positions?)\b", re.I
 )
 
+# "(Kafka, Redis, Kusto)": the model copied these into the answer whatever the prompt said.
+_BRACKETED_LIST = re.compile(r" ?\([^()]*,[^()]*\)")
+
 # Words of such a question that say nothing about the job's subject: not worth a text search.
 FIT_WORDS = frozenset(
     """
@@ -55,6 +58,11 @@ FIT_WORDS = frozenset(
 
 def is_role_fit_question(question: str) -> bool:
     return bool(_ROLE_FIT.search(question)) and not _WHICH_ROLE.search(question)
+
+
+def without_bracketed_lists(text: str) -> str:
+    """Source text for a job-fit answer, which names work and not a list of technologies."""
+    return _BRACKETED_LIST.sub("", text)
 
 
 def role_fit_hint(question: str) -> str:

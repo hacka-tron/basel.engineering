@@ -22,6 +22,7 @@ FIT = [
     "Can you be our game developer?",
     "Why should we hire you as a backend engineer?",
     "Are you a fit for a sales role?",
+    "do your skills match an LLM engineer role",
     "Are you a fit for a backend role, and when could you start?",
 ]
 NOT_FIT = [
@@ -78,6 +79,15 @@ def test_the_parts_of_a_message_still_come_last():
 def test_a_follow_up_is_judged_by_its_rewrite():
     prompt = _prompt("and as an SRE?", CHUNKS, None, "strict", "about_me", None, FIT[1])
     assert prompt.endswith(role_fit_hint(FIT[1]))
+
+
+def test_a_fit_question_gets_no_bracketed_technology_lists():
+    text = "## Role\n\nI own ingestion (Kafka, Redis, Kusto) and a 3-node cluster (since 2024)."
+    chunks = [CHUNKS[0].model_copy(update={"text": text})]
+    fit = _prompt(FIT[0], chunks, None, "strict", "about_me")
+    assert "I own ingestion and a 3-node cluster (since 2024)." in fit
+    assert "(Kafka, Redis, Kusto)" in _prompt("What's your job?", chunks, corpus="about_me")
+    assert chunks[0].text == text  # the browser and the answer checks see the source as it is
 
 
 def test_only_about_basel_gets_the_line():

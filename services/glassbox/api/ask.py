@@ -67,7 +67,7 @@ from services.glassbox.retrieval.search import (
     named_technologies,
     tech_question_terms,
 )
-from services.glassbox.role_fit import role_fit_hint
+from services.glassbox.role_fit import role_fit_hint, without_bracketed_lists
 from services.glassbox.small_talk import (
     EARLY_KINDS,
     INTENT_MAX_TOKENS,
@@ -862,8 +862,16 @@ def _prompt(
     or else how to answer a question about fitting a job (v26).
     """
     asked = standalone or question
-    facts = (tech_hint(asked, chunks) or role_fit_hint(asked)) if corpus == "about_me" else ""
-    return _route_prompt(question, chunks, history, route, corpus) + facts + parts_hint(parts)
+    facts = fit = ""
+    if corpus == "about_me":
+        facts = tech_hint(asked, chunks)
+        fit = "" if facts else role_fit_hint(asked)
+    if fit:
+        chunks = [
+            chunk.model_copy(update={"text": without_bracketed_lists(chunk.text)})
+            for chunk in chunks
+        ]
+    return _route_prompt(question, chunks, history, route, corpus) + facts + fit + parts_hint(parts)
 
 
 def _route_prompt(
