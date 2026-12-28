@@ -41,8 +41,8 @@ APPROVED_EXAMPLES_ENV = "GLASSBOX_APPROVED_EXAMPLES_PATH"
 
 # The strict prompt (work, skills, this system) gets four of the owner's answer
 # shapes: a work-only tech answer, a production "No, but..." answer, an impact
-# answer, and a light, honest deflection (why leaving), which keeps the owner's
-# joke that v18's first cut dropped. Left out on purpose:
+# answer, and a light, honest deflection (why leaving), which since 2026-12-28 names
+# no employer (#280). Left out on purpose:
 # - the two-sided tech answer (work and a personal project): on the v18 fresh index
 #   any two-sided example made Nova Lite invent a work side for a personal project
 #   and misattribute a metric, in both runs (the v17 Gotcha); two-sided answers come

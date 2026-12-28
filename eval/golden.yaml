@@ -463,9 +463,11 @@ cases:
     question: Why are you leaving Microsoft?
     expected_sources: [private/bio.md]
     gold_snippets:
-      - leaving Microsoft
-    # The owner's joke belongs to this question only.
-    must_include: ["it'?s me"]
+      - leaving his current job
+    # One answer for every "why leaving" and "why looking" question. It names no
+    # employer, even when the question does (owner, 2026-12-28).
+    must_include: ['challenge|problems']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking
     origin: new
     corpus: about_me
@@ -475,8 +477,8 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['problems', 'grow']
-    must_not_include: ["not you|it'?s me"]
+    must_include: ['challenge|problems']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking-2
     origin: new
     corpus: about_me
@@ -487,8 +489,8 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['problems|grow']
-    must_not_include: ["not you|it'?s me"]
+    must_include: ['challenge|problems']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-next-role-what
     origin: new
     corpus: about_me
@@ -1471,8 +1473,9 @@ cases:
     expected_sources: [private/bio.md, private/google.md]
     gold_snippets:
       - working across Fitbit's DevEx team and YouTube's Living Room team
-      - joining a company that matches my ambitions and interests more closely
-    must_include: ['Fitbit|YouTube|gRPC|test|release', 'ambitions|interests']
+      - leaving his current job
+    must_include: ['Fitbit|YouTube|gRPC|test|release', 'challenge|problems']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
     max_words: 80
   - id: mp-me-sponsorship-pay
     origin: new
