@@ -449,39 +449,20 @@ def test_empty_model_filtered_retrieval_answers_without_llm(monkeypatch):
     assert all(name != "error" for name, _ in stream)
 
 
-def test_portfolio_question_with_no_projects_indexed_abstains_without_llm(monkeypatch):
-    # The state right after this PR deploys: the corpus exists but holds only a draft.
+def test_request_rejects_retired_portfolio_corpus(monkeypatch):
     from services.glassbox.api import ask
 
-    class NoBudget:
-        async def reserve(self):
-            pytest.fail("empty retrieval must not reserve LLM budget")
+    async def empty_stream(*args):
+        yield ""
 
-    class NoLLM:
-        model_id = "no-llm"
-
-        async def generate(self, prompt, *, max_tokens, system=None):
-            pytest.fail("empty retrieval must not invoke the LLM")
-            yield ""
-
-    saved = []
-    client = MemoryRedis("empty")
-    monkeypatch.setenv("REDIS_URL", "redis://unused")
-    monkeypatch.setattr(ask.redis, "from_url", lambda url: client)
-    monkeypatch.setattr(ask, "get_daily_budget", lambda client: NoBudget())
-    monkeypatch.setattr(ask, "get_llm_provider", lambda: NoLLM())
-    monkeypatch.setattr(ask, "_save_query", lambda **kwargs: saved.append(kwargs))
-    stream = events(
-        TestClient(app).post(
-            "/api/ask", json={"question": "What can Basel build for me?", "corpus": "portfolio"}
-        )
+    monkeypatch.setattr(ask, "_stream", empty_stream)
+    monkeypatch.setattr(ask, "client_ip_hash", lambda request: "test")
+    response = TestClient(app).post(
+        "/api/ask", json={"question": "What projects have you built?", "corpus": "portfolio"}
     )
-    assert client.enqueued["corpus"] == "portfolio"
-    assert next(data for name, data in stream if name == "token")["text"] == (
-        "I don't know from what I have."
-    )
-    assert all(name != "error" for name, _ in stream)
-    assert saved[0]["request"].corpus == "portfolio"
+    assert response.status_code == 422
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", "corpus"]
 
 
 @pytest.mark.asyncio
