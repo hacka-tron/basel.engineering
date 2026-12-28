@@ -68,8 +68,8 @@ After a semantic answer-cache miss, the Glassbox API hands retrieval to a separa
 4. **MySQL chunk fetch.** The worker loads chunk text, line ranges, source path and title for the matched IDs, first from the Redis chunk cache and otherwise from MySQL (`chunks` joined to `documents`). This is the `mysql` stage.
 5. **Publish results.** The worker publishes stage events and a final `retrieval` event with the ranked chunks to `trace:{request_id}`, then acknowledges the job with `XACK`. The worker acknowledges even when processing fails and publishes an `error` event instead, so a bad job is never retried forever.
 6. **API forwards the trace.** The API relays the worker's stage events to the browser and sends a `retrieval` event with each chunk's title, path, score (private About Basel files: a section label only) and a 180-character snippet (not the full text). If no worker answers within 30 seconds, the API sends an `error` event.
-7. **Guards before the LLM.** Small talk and personal interview questions, spotted by a short model call beside retrieval, get a fixed friendly line instead. If retrieval found no chunks, the answer is "I don't know from what I have." with no LLM call. If the Redis kill switch is on, or the daily budget is used up, the request ends in `retrieval_only` mode: retrieved chunks, but no generated answer (chat shows a short reply).
-8. **LLM streaming.** The API builds a prompt from the numbered chunks and streams Amazon Nova Lite's answer through the Bedrock ConverseStream API (at most 600 output tokens, temperature 0). Each text delta becomes a `token` event, wrapped in the `llm` stage.
+7. **Guards before the LLM.** If retrieval found no chunks, the answer is "I don't know from what I have." with no LLM call. If the Redis kill switch is on, or the daily budget is used up, the request ends in `retrieval_only` mode: retrieved chunks, but no generated answer (chat shows a short reply).
+8. **LLM streaming.** The API builds a prompt from the numbered chunks and streams Amazon Nova Lite's answer through the Bedrock ConverseStream API (at most 600 output tokens, temperature 0). Each text delta becomes a `token` event, wrapped in the `llm` stage. When it abstains, or no chunk is close, a short model call can swap in a fixed small-talk line.
 9. **Finish.** For first questions the answer is written to the semantic answer cache, unless one of its source chunks was re-ingested or deleted mid-request or the answer is an abstention or empty. The query is logged to MySQL's `queries` table, and a `done` event reports `total_ms`, `mode`, `answer_cache` and token counts.
 
 ## Hybrid search: BM25 plus vectors, rank fusion and dual-experience slots
@@ -503,7 +503,7 @@ The code is organized by service under `services/glassbox/`:
 - `retrieval/search.py`: hybrid search on `idx:chunks` (KNN plus BM25, rank fusion, per-file cap, dual-experience slots).
 - `cache/`: the embedding, retrieval, chunk and semantic answer caches.
 - `answer_gate.py`: checks each sentence before it is sent, with `identity.py` (who is answering) and `tech_facts.py` (where a technology was used).
-- `small_talk.py`: the kinds of message that are not for the sources, and the lines they get.
+- `small_talk.py`: the kinds of small talk and interview question, and their fixed lines.
 - `limits.py` and `killswitch.py`: the rate limiter, daily budget and kill switch.
 - `trace.py`: the shared sequence and timing helpers for trace events.
 - `corpora.py`, `portfolio.py` and `privacy.py`: the corpus list, the portfolio file format and checker, and the personal-data guard.
