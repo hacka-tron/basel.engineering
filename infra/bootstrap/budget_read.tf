@@ -1,6 +1,6 @@
 # glassbox-budget-read: lets one scheduled workflow in the owner's bagel.stream
-# repository read this project's two budgets for a private page (owner,
-# 2026-12-28). It is the only role here that another repository can assume.
+# repository read this project's two budgets and the AWS credits left for a
+# private page (owner, 2026-12-28). It is the only role here that another repository can assume.
 #
 # The subject is that repository's immutable prefix plus its main branch, so a
 # pull request, another branch or a job in a GitHub environment is refused. The
@@ -58,6 +58,17 @@ data "aws_iam_policy_document" "budget_read" {
       "arn:aws:budgets::${var.aws_account_id}:budget/glassbox-monthly-cost",
       "arn:aws:budgets::${var.aws_account_id}:budget/glassbox-bedrock-answers",
     ]
+  }
+
+  # The credits left on the account (hacka-tron/bagel.stream#27). AWS defines no
+  # resource type for this read-only action, so "*" is its narrowest form.
+  # The reply also carries the account number and the plan's type, status and end
+  # date, so the workflow must keep only the fields it shows.
+  statement {
+    sid       = "ReadCreditsLeft"
+    effect    = "Allow"
+    actions   = ["freetier:GetAccountPlanState"]
+    resources = ["*"]
   }
 }
 

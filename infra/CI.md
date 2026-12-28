@@ -580,8 +580,10 @@ write access.
 
 `glassbox-budget-read` (`infra/bootstrap/budget_read.tf`) is assumed only by
 `cloud-budgets.yml` on `main` of the owner's `bagel.stream` repository, with no
-stored key. It has one permission, `budgets:ViewBudget` on
-`glassbox-monthly-cost` and `glassbox-bedrock-answers`. Remove the file and run
+stored key. It has two read-only permissions, `budgets:ViewBudget` on
+`glassbox-monthly-cost` and `glassbox-bedrock-answers`, and
+`freetier:GetAccountPlanState` (the credits left), which AWS cannot limit to a
+resource. Remove the file and run
 Bootstrap to take the access away.
 
 **Apply order:** merge, then Actions → Bootstrap → Run workflow on `main` and
