@@ -26,7 +26,12 @@ function CopyEmailButton() {
   return (
     <button
       type="button"
-      onClick={() => { void copy() }}
+      onClick={(event) => {
+        // Safari can click without focusing the button. Give the copy fallback
+        // an in-popover focus target to restore when it removes its textarea.
+        event.currentTarget.focus({ preventScroll: true })
+        void copy()
+      }}
       className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-full bg-tiger px-4 text-left text-sm font-semibold text-tiger-ink outline-none focus-visible:ring-1 focus-visible:ring-accent md:min-h-0 md:py-1.5"
     >
       <span aria-hidden="true">{result === COPIED_TEXT ? '✓' : '@'}</span>
@@ -69,18 +74,25 @@ function OpenToWork({ onSeeProjects }: {
     function onPointerDown(event: PointerEvent) {
       if (closesOnPointerDown(event.target, itemRef.current)) setOpen(false)
     }
+    // Observe where focus lands even when it started outside the item.
+    function onFocusIn(event: FocusEvent) {
+      if (!itemRef.current?.closest('[inert]') && closesOnFocusOut(event.target, itemRef.current)) setOpen(false)
+    }
     // Window capture phase, after the footer tooltips' listeners (which
     // register at mount), before the diagram's document listeners.
     function onKeyDown(event: KeyboardEvent) {
-      if (!takesEscape(event)) return
+      // The rotate screen may have registered its window listener after ours.
+      if (itemRef.current?.closest('[inert]') || !takesEscape(event)) return
       event.preventDefault()
       setOpen(false)
       triggerRef.current?.focus()
     }
     document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('focusin', onFocusIn)
     window.addEventListener('keydown', onKeyDown, true)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('focusin', onFocusIn)
       window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [open])
@@ -89,9 +101,6 @@ function OpenToWork({ onSeeProjects }: {
     <div
       ref={itemRef}
       className="contents max-[299px]:hidden"
-      onBlur={(event) => {
-        if (closesOnFocusOut(event.relatedTarget, itemRef.current)) setOpen(false)
-      }}
     >
       <button
         ref={triggerRef}

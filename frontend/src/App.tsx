@@ -550,8 +550,14 @@ function App() {
       },
       afterRender: (callback) => { requestAnimationFrame(callback) },
       focusViewToggle: (view) => (view === 'projects' ? projectsButtonRef : diagramButtonRef).current?.focus(),
-      // Leaving a view closes its details sheet (spec §5.5: Back closes the sheet).
-      onReturnToChat: () => { setSelectedNode(null); setSelectedProject(null); pendingSelectionRef.current = null },
+      // Back can leave a phone history entry after the desktop pane has taken over.
+      onReturnToChat: () => {
+        if (!isDesktopRef.current) {
+          setSelectedNode(null)
+          setSelectedProject(null)
+          pendingSelectionRef.current = null
+        }
+      },
     })
   }, [followView])
   const showMobileView = useCallback((view: MobileView) => {
