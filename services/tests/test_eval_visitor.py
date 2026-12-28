@@ -19,6 +19,7 @@ from eval.visitor import (
     report,
     score_answer,
     score_rows,
+    summarize,
 )
 from services.glassbox.providers.base import ABSTENTION_ANSWER
 
@@ -240,3 +241,21 @@ def test_a_broken_stream_is_retried(tmp_path):
         return reply
 
     assert live(tmp_path, many(1), asker)[0]["asked"] == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "nudged"),
+    [
+        ("That's one for a call. Ask me about my projects instead.", True),
+        ("Email me and we'll talk.", True),
+        ("I'm a bit of a perfectionist.", False),
+        (ABSTENTION_ANSWER, False),
+        ("Let's talk on a call. " + "word " * 30, False),
+    ],
+)
+def test_a_personal_interview_question_wants_a_short_nudge(answer, nudged):
+    (score,) = score_rows([WORK], [{"id": "w", "answer": answer}], {"w": {"expect": "nudge"}})
+    assert score["nudged"] is nudged
+    assert score["wrong_abstain"] is (answer == ABSTENTION_ANSWER)
+    summary = summarize([score])
+    assert (summary["nudge_expected"], summary["nudged"]) == (1, int(nudged))

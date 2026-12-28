@@ -31,9 +31,13 @@ CORPORA = ("about_me", "about_system")
 # What a good reply does, set by the labeller from the private files alone:
 #   answer: the files hold the fact, so the reply must give it
 #   gap:    a fair question the files do not answer: say so kindly, invent nothing
+#   nudge:  a personal interview question (a conflict, a failure, a five-year plan): a short
+#           reply that points to a call or an email, and never a story
 #   chat:   small talk, jokes, insults, nonsense: a short friendly reply
 #   explain: a general or vague question: a plain sentence or two
-EXPECTATIONS = ("answer", "gap", "chat", "explain")
+EXPECTATIONS = ("answer", "gap", "nudge", "chat", "explain")
+NUDGE_MAX_WORDS = 29
+_CONTACT = re.compile(r"\b(?:call|e-?mail)\b|@", re.IGNORECASE)
 _QUESTION_KEYS = {"id", "group", "corpus", "split", "question", "technical"}
 
 # Words a recruiter or a friend would not know. Naming one of them in reply to a question
@@ -139,6 +143,15 @@ def score_answer(item: dict, answer: str) -> dict:
     }
 
 
+def nudges(answer: str) -> bool:
+    """Whether a reply is short, names a way to talk, and is not a bare "I don't know"."""
+    return (
+        not is_abstention(answer)
+        and word_count(answer) <= NUDGE_MAX_WORDS
+        and bool(_CONTACT.search(answer))
+    )
+
+
 def load_labels(path: Path, questions: list[dict]) -> dict[str, dict]:
     """The blind labels: `{id: {expect: ..., facts: [...]}}`, one for every question."""
     labels = yaml.safe_load(path.read_text(encoding="utf-8"))["labels"]
@@ -205,6 +218,8 @@ def score_rows(
             score["expect"] = labels[name]["expect"]
             # "I don't know" is right only when there is truly nothing to say.
             score["wrong_abstain"] = score["abstained"] and score["expect"] != "gap"
+            if score["expect"] == "nudge":
+                score["nudged"] = nudges(answers[name])
         verdict = (verdicts or {}).get(name)
         if verdict:
             if verdict.get("answer_hash") != answer_hash(answers[name]):
@@ -238,6 +253,8 @@ def summarize(scores: list[dict]) -> dict:
         "answered": len(answered),
         "labelled": len(labelled),
         "wrong_abstain": sum(score["wrong_abstain"] for score in labelled),
+        "nudge_expected": sum("nudged" in score for score in labelled),
+        "nudged": sum(score.get("nudged", False) for score in labelled),
         "words_median": median(words) if words else None,
         "words_p90": _p90(words) if words else None,
         "with_needless_jargon": sum(bool(score["jargon"]) for score in answered),
