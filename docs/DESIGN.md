@@ -1,4 +1,4 @@
-# Glassbox: Design Document
+# This site: design document
 
 *A RAG portfolio site that shows its work.*
 
@@ -7,13 +7,13 @@
 | **Status** | Living design, mostly built and live. Each unbuilt part says so in its heading or line. |
 | **Owner** | Basel |
 | **Last updated** | 2026-10-01 |
-| **Working name** | Glassbox (placeholder, rename freely) |
+| **Name** | No product name; the docs say "this site" (§19) |
 
 ---
 
 ## 1. Summary
 
-Glassbox is a single-page website with a chatbot that answers questions about two things: **Basel** (work history, projects, skills) and **the system itself** (its Terraform, Kubernetes manifests, source code and design decisions). Every answer is grounded in retrieved documents and cites its sources.
+This site is a single-page website with a chatbot that answers questions about two things: **Basel** (work history, projects, skills) and **the system itself** (its Terraform, Kubernetes manifests, source code and design decisions). Every answer is grounded in retrieved documents and cites its sources.
 
 The differentiator is that the machinery is the design. Next to the chat, a live architecture diagram lights up as each request moves through the system: edge, API, cache, queue, worker, vector search, database, LLM. Each node shows real timings and cache hit/miss status. A "Stress test" button in the footer floods the retrieval queue so visitors can watch Kubernetes scale worker pods in real time.
 
@@ -850,7 +850,7 @@ Approximate on-demand us-east-1 prices; verify in the AWS Pricing Calculator bef
 glassbox/
   docs/DESIGN.md              # this doc, plus DESIGN-002/003/004/005 and architecture/deep-dive.md
   project/                    # CLAUDE.md, SNAPSHOT.md, BACKLOG.md, status/, MOBILE_DESIGN.md
-  README.md                  # live link, what Glassbox is, request flow, code map
+  README.md                  # live link, what this site is, request flow, code map
   frontend/
     src/
       architecture.ts        # node IDs/positions (not ingested, see 6.1)
@@ -946,7 +946,7 @@ Fill in the numbers after Phase 7; don't claim them before they're measured. Non
 | Custom domain | — | Resolved: `basel.engineering`, already owned, DNS on Cloudflare |
 | Database hosting | RDS vs. in-cluster MySQL | Resolved: in-cluster MySQL (§10.5) — this account doesn't get RDS's classic Free Tier, and `documents`/`chunks` are a rebuildable index of git-tracked content, so the trade-off (no managed backups) is low-risk here |
 | Account plan | Free vs. Paid | Paid if the site must stay up past six months |
-| Name | Glassbox or other | Owner's call |
+| Name | A product name or none | Resolved 2026-12-28: no product name. The docs say "this site"; folder names and other identifiers stay as they are |
 
 ---
 

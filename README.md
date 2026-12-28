@@ -1,10 +1,10 @@
-# Glassbox
+# basel.engineering
 
 > A portfolio you can talk to, with the wiring left in view.
 
 **Live: [basel.engineering](https://basel.engineering)** · [Design notes](docs/DESIGN.md) · [Architecture deep dive](docs/architecture/deep-dive.md)
 
-Glassbox is my portfolio and a working retrieval-augmented generation (RAG) system. Ask it about my experience, or ask how it works: a question is embedded, matched against curated documents in a Redis vector index, answered by an Amazon Bedrock model with inspectable sources, and streamed back while a live diagram highlights each component the request touches. It runs on a single small AWS node (k3s), and merging to `main` deploys it through GitHub Actions and Flux.
+This site is my portfolio and a working retrieval-augmented generation (RAG) system. Ask it about my experience, or ask how it works: a question is embedded, matched against curated documents in a Redis vector index, answered by an Amazon Bedrock model with inspectable sources, and streamed back while a live diagram highlights each component the request touches. It runs on a single small AWS node (k3s), and merging to `main` deploys it through GitHub Actions and Flux.
 
 ![The site: chat on the left, live architecture diagram on the right](.github/readme/desktop-architecture.png)
 
@@ -24,7 +24,7 @@ There's no special prompt to learn. Pick one of the suggested questions on the s
 
 I wanted a landing page for my work that felt more like a conversation than a list of links. I also wanted a real project to help me learn retrieval-augmented generation (RAG), embeddings, language models, and the infrastructure needed to run them. Building the whole path from a question to an answer taught me more than another small tutorial would have.
 
-I chose to show the machinery because I think the interesting part of a project is often *how* it works: the decisions, the trade-offs, and the pieces that have to cooperate when someone actually uses it. Glassbox gives me a place to keep learning those things in public.
+I chose to show the machinery because I think the interesting part of a project is often *how* it works: the decisions, the trade-offs, and the pieces that have to cooperate when someone actually uses it. This site gives me a place to keep learning those things in public.
 
 ## How it works
 

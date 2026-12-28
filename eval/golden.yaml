@@ -1112,7 +1112,7 @@ cases:
     question: Does the chat support follow-up questions with conversation history today?
     expected_sources: [docs/architecture/deep-dive.md]
     gold_snippets:
-      - The Glassbox server is stateless about conversations.
+      - This site's server is stateless about conversations.
     must_include: ['rewrit|history|standalone']
   - id: live-zram
     origin: new

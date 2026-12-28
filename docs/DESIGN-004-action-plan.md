@@ -1,4 +1,4 @@
-# Glassbox Design Doc 004: Action Plan & Deployment Deviations
+# This site, Design Doc 004: Action Plan & Deployment Deviations
 
 | | |
 |---|---|
@@ -131,5 +131,5 @@ Same credit/runway math as DD1 §14 applies — and it's tied directly to the Fr
 | AWS account: Free vs. Paid | New | Still open; M2 went live on the current plan (section 4) |
 | Cloudflare origin-header injection (Worker) vs. IP-range-only origin protection | New (section 3.1) | IP-range-only is sufficient for M2; revisit if abuse becomes a concern |
 | Frontend delivery mechanism on the node (baked into image vs. separate static container) | New (section 6) | Resolved: baked into the API image |
-| Name: Glassbox or other | DD1 §19 | Owner's call, unchanged |
+| Name: a product name or none | DD1 §19 | Resolved 2026-12-28: no product name |
 | Keep RDS after credits run out | DD1 §19 | Resolved: RDS was never used; MySQL runs in-cluster (DD1 §10.5) |
