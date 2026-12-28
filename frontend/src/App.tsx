@@ -16,21 +16,20 @@ import RotateScreen from './components/RotateScreen'
 import { useStressTest } from './hooks/useStressTest'
 import { realTestOver, stressStatus, type StressKind } from './lib/stressMascot'
 import { architectureNodes, questionForComponent, type NodeId } from './architecture'
-import { askQuestion, type RetrievalChunk } from './lib/sse'
+import { askQuestion, type AskCallbacks, type RetrievalChunk } from './lib/sse'
 import type { LastStats } from './lib/lastStats'
 import { pickBudgetReply, retrievalOnlyReply } from './lib/budgetReplies'
 import { errorReplyFor } from './lib/errorReplies'
-import { holdSaveDuringRetry, planRetry, withoutFailedAttempt, type RetryPlan } from './lib/chatRetry'
+import { createChatRequests, type ChatReply } from './lib/chatRequests'
+import { createChatPersistence } from './lib/chatPersistence'
 import { isCanonicalIdk, pickIdkReply } from './lib/idkReplies'
 import { connectClusterStream, podMapFromSnapshot } from './lib/clusterStream'
 import {
   dropRetiredConversations,
-  historyForRequest,
   latestQuestionAnswered,
   loadConversation,
   MAX_DISPLAY_MESSAGES,
   newMessageId,
-  serializeConversation,
   storageKey,
   writeConversation,
   type ChatMessage,
@@ -104,29 +103,10 @@ function App() {
   const lastErrorReplyRef = useRef<string | null>(null)
   const lastIdkReplyRef = useRef<string | null>(null)
   const lastBudgetReplyRef = useRef<string | null>(null)
-  // Which conversation and assistant message the in-flight request writes to;
-  // it stays fixed even if the visitor switches tabs mid-answer.
-  const streamTargetRef = useRef<{ corpus: Corpus; messageId: string } | null>(null)
-  // Last persisted form per corpus, so writes happen only when the settled
-  // conversation changes (after a user message or a settled answer), never
-  // per streamed token.
-  const savedSignatureRef = useRef<Partial<Record<Corpus, string | null>>>({})
-  const requestInFlightRef = useRef(false)
-  // The question of the request in flight, so re-selecting its component does
-  // not queue the same question again.
-  const inFlightQuestionRef = useRef<string | null>(null)
-  // The in-flight retry's reply: until it settles, the saved conversation keeps
-  // the failure reply it replaces, so a reload mid-retry still offers Retry.
-  const retryTargetRef = useRef<{ corpus: Corpus; messageId: string } | null>(null)
   // A component or project question asked while another answer streams: it
   // is asked (without history) once that answer finishes, unless the visitor
   // moves on first (deselects, types a question, switches topic).
   const pendingSelectionRef = useRef<{ question: string; corpus: Corpus } | null>(null)
-  // A question sent while an answer streams (DESIGN-002 §6.4): the current
-  // answer is stopped first, and this is asked once that stop has rendered, so
-  // its history includes the stopped answer exactly as it was saved.
-  const queuedAskRef = useRef<{ question: string; corpus: Corpus } | null>(null)
-  const abortControllerRef = useRef<AbortController | null>(null)
   // `done.total_ms` (server-measured) spans the entire request, including
   // however long the LLM took to generate and stream the whole answer -
   // display latency should instead reflect just how fast the server started
@@ -301,61 +281,6 @@ function App() {
     void stressTest.trigger()
   }
 
-  // Real per-token SSE events are the source of truth for *content*, but
-  // nothing paces how fast they're *shown*. A short/cached answer (or the
-  // local `fake` provider, which has no artificial latency at all) can have
-  // its entire text arrive within a single network read, which React can
-  // even coalesce into one paint — the answer then appears all at once
-  // instead of reading out like a typewriter. This buffer decouples arrival
-  // from reveal: tokens land here immediately, and a fixed-cadence timer
-  // drains them into the visible message a little at a time. It never
-  // fabricates content — it only paces real text that has already arrived —
-  // and it self-adjusts (revealing a larger fraction of a bigger backlog per
-  // tick) so a genuinely slow, naturally-paced real stream is shown at
-  // essentially the same speed it arrives, while a burst reads out visibly.
-  useEffect(() => {
-    conversationsRef.current = conversations
-    for (const key of CORPORA) {
-      const signature = serializeConversation(conversations[key], 0)
-      if (!(key in savedSignatureRef.current)) {
-        // First run: this is what was just loaded; rewriting it would only
-        // push its expiry forward without any new activity.
-        savedSignatureRef.current[key] = signature
-        continue
-      }
-      if (savedSignatureRef.current[key] === signature) continue
-      // A retry in flight: keep the saved copy (failed question plus its
-      // failure reply) until the new reply settles; then the change is saved.
-      const retry = retryTargetRef.current
-      if (retry?.corpus === key && holdSaveDuringRetry(conversations[key], retry.messageId)) continue
-      savedSignatureRef.current[key] = signature
-      writeConversation(apiCorpus(key), signature === null ? null : serializeConversation(conversations[key]))
-    }
-  }, [conversations])
-
-  // Runs after the effect above has refreshed conversationsRef, so a question
-  // sent mid-answer sees the stopped answer in its history.
-  useEffect(() => {
-    const queued = queuedAskRef.current
-    if (!queued || isStreaming || requestInFlightRef.current) return
-    queuedAskRef.current = null
-    handleAsk(queued.question, queued.corpus)
-  })
-
-  // Multiple browser tabs: last write wins, and a change saved in another
-  // tab refreshes that conversation here unless this tab is streaming into it.
-  useEffect(() => {
-    function handleStorage(event: StorageEvent) {
-      const changed = CORPORA.find((key) => event.key === storageKey(apiCorpus(key)))
-      if (!changed || streamTargetRef.current?.corpus === changed) return
-      const loaded = loadConversation(apiCorpus(changed))
-      savedSignatureRef.current[changed] = serializeConversation(loaded, 0)
-      setConversations((current) => ({ ...current, [changed]: loaded }))
-    }
-    window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
-  }, [])
-
   // A random budget reply (lib/budgetReplies.ts), never the last one shown in
   // this session nor the latest one saved in this conversation.
   function nextBudgetReply(targetCorpus: Corpus, retrievalOnly = false): string {
@@ -368,19 +293,8 @@ function App() {
     return reply
   }
 
-  function updateStreamingMessage(update: (message: ChatMessage) => ChatMessage | null) {
-    const target = streamTargetRef.current
-    if (!target) return
-    setConversations((current) => ({
-      ...current,
-      [target.corpus]: current[target.corpus].flatMap((message) => {
-        if (message.id !== target.messageId) return [message]
-        const next = update(message)
-        return next ? [next] : []
-      }),
-    }))
-  }
-
+  // Buffer the arriving tokens so a burst reads out visibly. Each tick
+  // reveals a larger fraction of a bigger backlog to keep up with the stream.
   const revealBufferRef = useRef('')
   const revealTimerRef = useRef<number | null>(null)
   const revealFinalizeRef = useRef<(() => void) | null>(null)
@@ -393,14 +307,14 @@ function App() {
     }
   }
 
-  function ensureRevealLoop() {
+  function ensureRevealLoop(update: ChatReply['update']) {
     if (revealTimerRef.current !== null) return
     revealTimerRef.current = window.setInterval(() => {
       const pending = revealBufferRef.current
       if (pending.length > 0) {
         const take = Math.max(2, Math.ceil(pending.length / 12))
         revealBufferRef.current = pending.slice(take)
-        updateStreamingMessage((message) => ({ ...message, content: message.content + pending.slice(0, take) }))
+        update((message) => ({ ...message, content: message.content + pending.slice(0, take) }))
         return
       }
       if (revealFinalizeRef.current) {
@@ -412,69 +326,19 @@ function App() {
     }, REVEAL_TICK_MS)
   }
 
-  useEffect(() => () => {
-    abortControllerRef.current?.abort()
-    if (revealTimerRef.current !== null) window.clearInterval(revealTimerRef.current)
-  }, [])
-
-  function finishRequest() {
-    setIsStreaming(false)
-    setActiveNode(null)
-    requestInFlightRef.current = false
-    inFlightQuestionRef.current = null
-    abortControllerRef.current = null
-    streamTargetRef.current = null
-    retryTargetRef.current = null
-    const pending = pendingSelectionRef.current
-    pendingSelectionRef.current = null
-    if (pending) handleAsk(pending.question, pending.corpus, { sendHistory: false })
-  }
-
-  function handleAsk(question: string, targetCorpus: Corpus = corpus, { sendHistory = true, retry }: { sendHistory?: boolean; retry?: RetryPlan } = {}) {
-    if (requestInFlightRef.current) return
-    requestInFlightRef.current = true
-    inFlightQuestionRef.current = question
-    const controller = new AbortController()
-    abortControllerRef.current = controller
-    // Recent settled turns of this tab's conversation, read before the new
-    // question is appended. Component questions are self-contained, so they
-    // skip history (and so keep their answer-cache eligibility), but they are
-    // still recorded in About This System's conversation for later follow-ups.
-    // A retry sends what the failed request sent: the turns before its question.
-    const history = sendHistory ? historyForRequest(retry ? retry.before : conversationsRef.current[targetCorpus]) : []
-    const now = Date.now()
-    const assistantId = newMessageId()
-    streamTargetRef.current = { corpus: targetCorpus, messageId: assistantId }
-    retryTargetRef.current = retry ? { corpus: targetCorpus, messageId: assistantId } : null
+  function beginReply({ target, update, finish }: ChatReply): Required<AskCallbacks> {
+    const targetCorpus = target.corpus
     setNodeCacheStatus({})
     setRetrievedChunks([])
     setActiveNode(null)
-    setConversations((current) => ({
-      ...current,
-      // A retry keeps the failed question in place and replaces its failure
-      // reply with the new answer; otherwise the question is appended.
-      [targetCorpus]: (retry ? [
-        ...withoutFailedAttempt(current[targetCorpus], retry.userMessageId),
-        { id: assistantId, role: 'assistant', content: '', state: 'pending', createdAt: now },
-      ] : [
-        ...current[targetCorpus],
-        { id: newMessageId(), role: 'user', content: question, createdAt: now },
-        { id: assistantId, role: 'assistant', content: '', state: 'pending', createdAt: now },
-      ]).slice(-MAX_DISPLAY_MESSAGES) as ChatMessage[],
-    }))
     setIsStreaming(true)
     revealBufferRef.current = ''
     revealFinalizeRef.current = null
     requestStartRef.current = performance.now()
     firstTokenLatencyRef.current = null
 
-    // Callbacks from a request the visitor already stopped are ignored; the
-    // next request owns the shared refs by then.
-    const isCurrent = () => abortControllerRef.current === controller
-
-    void askQuestion(question, apiCorpus(targetCorpus), {
+    return {
       onStage: (event) => {
-        if (!isCurrent()) return
         setActiveNode((current) => event.status === 'start'
           ? event.node
           : current === event.node ? null : current)
@@ -483,23 +347,20 @@ function App() {
         }
       },
       onRetrieval: (event) => {
-        if (!isCurrent()) return
         setRetrievedChunks(event.chunks)
-        updateStreamingMessage((message) => ({
+        update((message) => ({
           ...message,
           ...(event.rewritten_query ? { rewrittenQuery: event.rewritten_query } : {}),
         }))
       },
       onToken: (event) => {
-        if (!isCurrent()) return
         if (firstTokenLatencyRef.current === null && requestStartRef.current !== null) {
           firstTokenLatencyRef.current = Math.round(performance.now() - requestStartRef.current)
         }
         revealBufferRef.current += event.text
-        ensureRevealLoop()
+        ensureRevealLoop(update)
       },
       onDone: (event) => {
-        if (!isCurrent()) return
         revealFinalizeRef.current = () => {
           // The sources didn't cover the question: swap the plain sentence for a
           // playful one (not the last shown here, nor the latest saved above).
@@ -515,7 +376,7 @@ function App() {
           // Picked only when it will be shown: no answer token ever arrived.
           const noText = firstTokenLatencyRef.current === null
           const budgetReply = event.mode === 'retrieval_only' && noText ? nextBudgetReply(targetCorpus, true) : null
-          updateStreamingMessage((message) => ({
+          update((message) => ({
             ...message,
             // Only the bare canonical sentence is swapped (never a real answer).
             ...(idkReply && isCanonicalIdk(message.content) ? { content: idkReply, idk: true } : {}),
@@ -530,12 +391,11 @@ function App() {
             cacheStatus: event.answer_cache,
           })
           setQueriesServed((current) => current + 1)
-          finishRequest()
+          finish()
         }
-        ensureRevealLoop()
+        ensureRevealLoop(update)
       },
       onError: (event) => {
-        if (!isCurrent()) return
         revealFinalizeRef.current = () => {
           // The technical detail is for developers; visitors get a chat reply.
           console.warn(`Ask request failed (${event.code}): ${event.message}`)
@@ -551,82 +411,93 @@ function App() {
           // The failure becomes an assistant message marked `error`: saved with
           // the conversation, but never sent as history or counted as an answer.
           // Partial text stays visible and is marked `error` too.
-          const target = streamTargetRef.current
-          if (target) {
-            const errorReply: ChatMessage = {
-              id: newMessageId(),
-              role: 'assistant',
-              content: reply,
-              state: 'error',
-              ...(budget ? { budget: true } : {}),
-              // Retry waits out the rate limit instead of hitting it again.
-              ...(event.code === 'rate_limited' && event.retry_after_s && event.retry_after_s > 0
-                ? { retryAt: Date.now() + event.retry_after_s * 1000 }
-                : {}),
-              createdAt: Date.now(),
-            }
-            setConversations((current) => ({
-              ...current,
-              [target.corpus]: current[target.corpus].flatMap((message) => {
-                if (message.id !== target.messageId) return [message]
-                return message.content ? [{ ...message, state: 'error' as const }, errorReply] : [errorReply]
-              }).slice(-MAX_DISPLAY_MESSAGES),
-            }))
+          const errorReply: ChatMessage = {
+            id: newMessageId(),
+            role: 'assistant',
+            content: reply,
+            state: 'error',
+            ...(budget ? { budget: true } : {}),
+            // Retry waits out the rate limit instead of hitting it again.
+            ...(event.code === 'rate_limited' && event.retry_after_s && event.retry_after_s > 0
+              ? { retryAt: Date.now() + event.retry_after_s * 1000 }
+              : {}),
+            createdAt: Date.now(),
           }
-          finishRequest()
+          setConversations((current) => ({
+            ...current,
+            [targetCorpus]: current[targetCorpus].flatMap((message) => {
+              if (message.id !== target.messageId) return [message]
+              return message.content ? [{ ...message, state: 'error' as const }, errorReply] : [errorReply]
+            }).slice(-MAX_DISPLAY_MESSAGES),
+          }))
+          finish()
         }
-        ensureRevealLoop()
+        ensureRevealLoop(update)
       },
-    }, controller.signal, history)
+    }
   }
 
-  // Stop button (DESIGN-002 §6.2): aborting the fetch closes the connection,
-  // which makes the server cancel generation. The partial answer is kept,
-  // marked `stopped` (so it is saved and sent as history like any settled
-  // answer), and the chat is immediately free for the next question.
-  function handleStop() {
-    const controller = abortControllerRef.current
-    if (!requestInFlightRef.current || !controller) return
-    const pendingText = revealBufferRef.current
+  function takeUnrevealedReply() {
+    const text = revealBufferRef.current
     revealBufferRef.current = ''
     const finalize = revealFinalizeRef.current
     revealFinalizeRef.current = null
     stopRevealLoop()
-    if (finalize) {
-      // The answer already finished arriving and is only still being revealed:
-      // show the rest now and settle it normally instead of calling it stopped.
-      if (pendingText) updateStreamingMessage((message) => ({ ...message, content: message.content + pendingText }))
-      finalize()
-      return
-    }
-    controller.abort()
-    updateStreamingMessage((message) => ({ ...message, content: message.content + pendingText, state: 'stopped' }))
-    finishRequest()
+    return { text, finalize }
   }
 
-  // Sending while an answer streams stops that answer first (DESIGN-002 §6.4),
-  // through the same path as the Stop button. The new question is asked by
-  // the queued-ask effect once the stop has rendered. A component question queued
-  // behind the stopped answer is dropped: the visitor's newer question wins.
+  const [chat] = useState(() => createChatRequests({
+    getMessages: (topic) => conversationsRef.current[topic],
+    setConversations,
+    askQuestion,
+    selectionQuestions: SELECTION_QUESTIONS,
+    beginReply,
+    takeUnrevealedReply,
+    takePendingSelection: () => {
+      const pending = pendingSelectionRef.current
+      pendingSelectionRef.current = null
+      return pending
+    },
+    onFinish: () => {
+      setIsStreaming(false)
+      setActiveNode(null)
+    },
+  }))
+  const [chatPersistence] = useState(() => createChatPersistence(writeConversation))
+  useEffect(() => {
+    conversationsRef.current = conversations
+    chatPersistence.save(conversations, chat.retryTarget)
+  }, [chat, chatPersistence, conversations])
+
+  // Runs after the effect above has refreshed conversationsRef, so a question
+  // sent mid-answer sees the stopped answer in its history.
+  useEffect(() => {
+    chat.flushQueuedAsk(isStreaming)
+  })
+
+  // Multiple browser tabs: last write wins, and a change saved in another
+  // tab refreshes that conversation here unless this tab is streaming into it.
+  useEffect(() => {
+    function handleStorage(event: StorageEvent) {
+      const changed = CORPORA.find((key) => event.key === storageKey(apiCorpus(key)))
+      if (!changed || chat.target?.corpus === changed) return
+      const loaded = loadConversation(apiCorpus(changed))
+      chatPersistence.remember(changed, loaded)
+      setConversations((current) => ({ ...current, [changed]: loaded }))
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [chat, chatPersistence])
+
+  useEffect(() => () => {
+    chat.abort()
+    if (revealTimerRef.current !== null) window.clearInterval(revealTimerRef.current)
+  }, [chat])
+
   function handleSend(question: string) {
     setSelectedNode(null)
     setSelectedProject(null)
-    if (!requestInFlightRef.current) {
-      handleAsk(question)
-      return
-    }
-    queuedAskRef.current = { question, corpus }
-    pendingSelectionRef.current = null
-    handleStop()
-  }
-
-  // Retry (DESIGN-002 §6.1 `error`): re-ask the failed question in place of its
-  // failure reply. Never while a request is in flight, so it can't stack calls.
-  function handleRetry() {
-    if (requestInFlightRef.current) return
-    const plan = planRetry(conversationsRef.current[corpus])
-    if (!plan) return
-    handleAsk(plan.question, corpus, { sendHistory: !SELECTION_QUESTIONS.has(plan.question), retry: plan })
+    chat.send(question, corpus)
   }
 
   // Empty diagram space, Escape, or (phones) the details panel's close
@@ -640,7 +511,7 @@ function App() {
   }, [])
 
   function handleNewChat() {
-    if (requestInFlightRef.current) return
+    if (chat.inFlight) return
     setConversations((current) => ({ ...current, [corpus]: [] }))
     setRetrievedChunks([])
     setNodeCacheStatus({})
@@ -654,10 +525,10 @@ function App() {
   // request). A failed answer is asked again (Retry also exists). Mid-answer,
   // it is queued.
   function askAboutSelection(question: string, target: Corpus) {
-    if (requestInFlightRef.current) {
-      pendingSelectionRef.current = inFlightQuestionRef.current === question ? null : { question, corpus: target }
+    if (chat.inFlight) {
+      pendingSelectionRef.current = chat.activeQuestion === question ? null : { question, corpus: target }
     } else if (!latestQuestionAnswered(conversationsRef.current[target], question)) {
-      handleAsk(question, target, { sendHistory: false })
+      chat.ask(question, target, { sendHistory: false })
     }
   }
 
@@ -955,8 +826,8 @@ function App() {
           messages={messages}
           isStreaming={isStreaming}
           onAsk={handleSend}
-          onStop={handleStop}
-          onRetry={handleRetry}
+          onStop={() => chat.stop()}
+          onRetry={() => chat.retry(corpus)}
           onNewChat={handleNewChat}
           onInputFocusChange={handleAskFocusChange}
           stage={architectureNodes.find((node) => node.id === activeNode)?.data.label}
