@@ -37,7 +37,13 @@ CORPORA = ("about_me", "about_system")
 #   explain: a general or vague question: a plain sentence or two
 EXPECTATIONS = ("answer", "gap", "nudge", "chat", "explain")
 NUDGE_MAX_WORDS = 29
-_CONTACT = re.compile(r"\b(?:call|e-?mail)\b|@", re.IGNORECASE)
+# An invitation to talk. "On call" and "I call it" are not one.
+_CONTACT = re.compile(
+    r"\b(?:on|for|over|by|have|schedule|book) (?:a )?(?:quick |short |real )?(?:phone )?call\b"
+    r"(?<!\bon call)"
+    r"|\bcall me\b|\bphone\b|\be[- ]?mail\b|\S@\S+\.\w",
+    re.IGNORECASE,
+)
 _QUESTION_KEYS = {"id", "group", "corpus", "split", "question", "technical"}
 
 # Words a recruiter or a friend would not know. Naming one of them in reply to a question
@@ -144,7 +150,10 @@ def score_answer(item: dict, answer: str) -> dict:
 
 
 def nudges(answer: str) -> bool:
-    """Whether a reply is short, names a way to talk, and is not a bare "I don't know"."""
+    """Whether a reply is short, names a way to talk, and does not open with "I don't know".
+
+    It cannot see a story: the reader fails that one (`voice` false, see eval/README.md).
+    """
     return (
         not is_abstention(answer)
         and word_count(answer) <= NUDGE_MAX_WORDS
