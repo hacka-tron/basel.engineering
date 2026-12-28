@@ -1511,7 +1511,6 @@ cases:
     corpus: about_me
     category: fact
     needs_owner_review: true
-    known_failure: "#285, the answer still opens with the employer's name"
     question: What did you do at Google, and why are you leaving Microsoft?
     expected_sources: [private/bio.md, private/google.md]
     gold_snippets:

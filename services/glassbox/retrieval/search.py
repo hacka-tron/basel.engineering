@@ -25,6 +25,7 @@ from redis.exceptions import ResponseError
 from services.glassbox.cache.answer import _model_tag
 from services.glassbox.corpora import CORPORA, search_corpora
 from services.glassbox.ingest.redis_index import INDEX_NAME, KINDS
+from services.glassbox.role_fit import FIT_WORDS, is_role_fit_question
 
 LOGGER = logging.getLogger(__name__)
 VECTOR_DIMENSIONS = 512
@@ -77,7 +78,8 @@ RETRIEVAL_CONFIGS: dict[str, RetrievalConfig] = {
 # (vector-only before phase 8) are never reused. v2: About Basel also searches the
 # portfolio corpus (2026-10-09), so its older entries, which lack project chunks, miss.
 # v3: slots per named technology, and the skills chunk that names it (2026-12-28).
-RETRIEVAL_MODE = "hybrid-v3"
+# v4: a "do you fit this job" question searches for the job's subject only (2026-12-28).
+RETRIEVAL_MODE = "hybrid-v4"
 
 # Where an About Basel chunk's experience comes from: the private file it is in.
 PROFESSIONAL = "professional"
@@ -122,10 +124,15 @@ MAX_LEXICAL_TERMS = 24
 
 
 def lexical_terms(question: str) -> list[str]:
-    """The question's search terms: lowercase, no stopwords or 1-character tokens, deduped."""
+    """The question's search terms: lowercase, no stopwords or 1-character tokens, deduped.
+
+    "Are you a good fit for a security engineer role?" searches for "security": the other
+    words found the sections on jobs I want instead of the work (card #285).
+    """
+    skip = STOPWORDS | FIT_WORDS if is_role_fit_question(question) else STOPWORDS
     terms: list[str] = []
     for term in _TERM.findall(question.casefold()):
-        if len(term) < 2 or term in STOPWORDS or term in terms:
+        if len(term) < 2 or term in skip or term in terms:
             continue
         terms.append(term)
     return terms[:MAX_LEXICAL_TERMS]
@@ -451,14 +458,19 @@ def tech_question_terms(question: str) -> list[str]:
     """The lexical terms of the technologies a "have you used X?" question names, or [].
 
     Fires only when the question names a known technology (``TECH_ALIASES``) and
-    either has an experience cue or is at most three words long; a question like
+    either has an experience cue, asks about a job that uses it ("Are you a fit for a
+    Redis engineer role?") or is at most three words long; a question like
     "Where do you work?" or "What do you do for fun?" names none.
     """
     text = question.casefold()
     named = named_technologies(question)
     if not named:
         return []
-    if not _EXPERIENCE_CUE.search(text) and len(text.split()) > _SHORT_QUESTION_WORDS:
+    if (
+        not _EXPERIENCE_CUE.search(text)
+        and not is_role_fit_question(question)
+        and len(text.split()) > _SHORT_QUESTION_WORDS
+    ):
         return []
     return [alias for name in named for alias in TECH_ALIASES[name]]
 

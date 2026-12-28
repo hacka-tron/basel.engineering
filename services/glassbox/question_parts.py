@@ -35,6 +35,14 @@ _JOINED_QUESTION = re.compile(
 _LIST_MARKER = re.compile(r"^\s*(?:[-*•]|\(?\d+[.)])\s*")
 
 
+# A part about leaving the current employer is listed without its name: Nova Lite repeats the
+# part's words, and the owner's reason for leaving names no company (card #285).
+_LEAVING_EMPLOYER = re.compile(
+    r"\b(leav(?:e|ing)|quit(?:ting)?|mov(?:e|ing) on from) (?:(?:your|my|his) )?"
+    r"(?:(?:current )?(?:job|role|position) (?:at|with) )?(?:microsoft|azure)\b",
+    re.IGNORECASE,
+)
+
 _QUESTION_MARKS = re.compile(r"\?+")
 
 
@@ -65,6 +73,7 @@ def parse_parts(raw: str) -> list[str]:
     parts: list[str] = []
     for line in raw.splitlines():
         part = _LIST_MARKER.sub("", line).strip().strip("\"'“”‘’`").strip()
+        part = _LEAVING_EMPLOYER.sub(r"\1 your current job", part)
         if part and part.lower() not in (p.lower() for p in parts):
             parts.append(part[:_MAX_PART_CHARS])
     return parts[:MAX_PARTS]

@@ -67,6 +67,7 @@ from services.glassbox.retrieval.search import (
     named_technologies,
     tech_question_terms,
 )
+from services.glassbox.role_fit import role_fit_hint
 from services.glassbox.small_talk import (
     EARLY_KINDS,
     INTENT_MAX_TOKENS,
@@ -144,7 +145,10 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v25 (owner, 2026-12-28): small talk and personal interview questions get a short friendly
 # line (services/glassbox/small_talk.py) instead of the abstention or a made-up story. The
 # answer prompts are v24's; a follow-up that is only thanks or a greeting is not rewritten.
-_PROMPT_VERSION = "v25"
+# v26 (owner, 2026-12-28): a question about fitting a job is answered with the work, or a
+# plain no (services/glassbox/role_fit.py), and a listed part about leaving a job names no
+# employer (question_parts.py).
+_PROMPT_VERSION = "v26"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
@@ -854,9 +858,11 @@ def _prompt(
     may use up to three sentences, every other corpus one or two. ``parts`` (prompt
     v23) lists a multi-part question's parts at the very end, where Nova Lite reads
     it last. Just before them, for About Basel, come the settled facts about the
-    technologies named in ``standalone`` (a follow-up's rewrite), else in ``question``.
+    technologies named in ``standalone`` (a follow-up's rewrite), else in ``question``,
+    or else how to answer a question about fitting a job (v26).
     """
-    facts = tech_hint(standalone or question, chunks) if corpus == "about_me" else ""
+    asked = standalone or question
+    facts = (tech_hint(asked, chunks) or role_fit_hint(asked)) if corpus == "about_me" else ""
     return _route_prompt(question, chunks, history, route, corpus) + facts + parts_hint(parts)
 
 
