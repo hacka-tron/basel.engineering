@@ -362,7 +362,7 @@ _HONEST_PERSONA_RULES = (
     "and never name another person, company or product as your maker."
 )
 _IDENTITY_CUE = re.compile(
-    r"\b(?:bot|chat ?bot|robot|human|real|fake|person|chat ?gpt|openai|claude|gemini|llm"
+    r"\b(?:bot|chat ?bot|robot|human|real person|chat ?gpt|openai|claude|gemini|llm"
     r"|which ai|an ai|this ai)\b"
     r"|\b(?:made|built|created|developed|trained|powers|runs) (?:you|u)\b"
     r"|\byou (?:made|built|created|developed|trained|powered|running) (?:by|on)\b",

@@ -488,9 +488,12 @@ def supporting_chunk(tech_hits: Sequence[dict], slots: Sequence[int]) -> int | N
     """One more chunk naming the technology (prompt v24), kept but not placed last.
 
     The best skills chunk: it says when a technology was used only in personal projects.
-    Without one, and without a slot on either side, the best hit of any kind, so the answer
-    step never takes a technology the corpus names for one it doesn't.
+    None when an employer's file names it: then the skills list made the model add a job.
+    Without a skills chunk or a slot, the best hit of any kind, so the answer step never
+    takes a technology the corpus names for one it doesn't.
     """
+    if any(experience_of(hit["source_path"]) == PROFESSIONAL for hit in tech_hits):
+        return None
     skills = next((h["chunk_id"] for h in tech_hits if h["source_path"] == SKILLS_SOURCE), None)
     if skills is None and not slots and tech_hits:
         return tech_hits[0]["chunk_id"]

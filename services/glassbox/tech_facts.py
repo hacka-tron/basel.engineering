@@ -6,9 +6,8 @@ prompt said that AWS belongs to the personal projects only. The skills file does
 one sentence. :func:`tech_hint` puts it at the end of the prompt, where Nova Lite follows
 it best, and :func:`corrected` replaces a sentence that says otherwise.
 
-Only that is settled. The retrieved chunks are never a complete list of the places where
-something was used, so nothing is said about employers (review of #282: such a hint moved
-one employer's work to another).
+Nothing is said about employers: the retrieved chunks are never a complete list of the
+places where something was used, and such a hint moved one employer's work to another.
 """
 
 import re
@@ -38,16 +37,16 @@ _PERSONAL_ONLY = re.compile(
 # A subject with one of these names more than the technologies the sentence is about.
 _MIXED_SUBJECT = re.compile(r"\b(?:from|at|but|while|unlike|except|not)\b", re.IGNORECASE)
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
-# A question that "No, but ..." answers: "Have you used X?", "X in production?".
-_YES_NO = re.compile(r"^\W*(?:(?:so|and|hey|hi|ok)\W+)*(?:have|has|did|do|does|are|is|was)\b", re.I)
-_SHORT_QUESTION_WORDS = 4
-
-
+# A question that "No, but ..." answers: "Have you used X?", or up to five words ("X at work?").
+_YES_NO = re.compile(
+    r"^\W*(?:(?:so|and|hey|hi|ok)\W+)*(?:have|has|did|do|does|are|is|was)\b"
+    r"|^\s*\S+(?:\s+\S+){0,4}\s*$",
+    re.IGNORECASE,
+)
 _WORK = re.compile(
     r"\b(?:microsoft|google|youtube|fitbit|at work|professionally|on the job|"
     r"for an employer|at my (?:current |last |previous )?job)\b"
 )
-_PRODUCTION = re.compile(r"\bin prod(?:uction)?\b")
 _PERSONAL = re.compile(
     r"\b(?:personal|side|own|portfolio)\b|\bthis site\b|basel\.engineering|cryptoking"
 )
@@ -55,19 +54,14 @@ _NEGATED = re.compile(r"\b(?:not(?! only)|never|no|rather than|outside)\b|n['’
 # "At <Company>, I used Python to power the backend of basel.engineering" puts a personal
 # project in a job. It is dropped: the rest of the answer stands without it.
 _PROJECT_AT_WORK = re.compile(
-    r"\bat (?:microsoft|google)\b(?:(?!\b(?:personal|side|own|while|but)\b).)*"
+    r"\bat (?:microsoft|google)\b(?:(?!\b(?:personal|side|own|while|but|and I)\b).)*"
     r"\bto (?:power|build|run) (?:\w+ ){0,4}(?:basel\.engineering|goal buddy|cryptoking)",
     re.IGNORECASE,
 )
-# "I don't know X", "I have not used X" and nothing after it.
-_DENIAL = re.compile(
-    r"(?:but |and )?I(?: do not| don['’]t| have not| haven['’]t) "
-    r"(?:know|used?|worked with|have|have any)\b[^,;]*$",
-    re.IGNORECASE,
-)
 _CLAUSE = re.compile(r";|\b(?:while|but|whereas|although|though)\b")
-_YES = re.compile(r"\s*yes\b[\s,.!:–—-]*", re.IGNORECASE)
-_STANDS_FOR_IT = re.compile(r"\b(?:us(?:e|ed|ing)|work(?:ed)? with|ran|run) (?:it|both|them)\b")
+_YES = re.compile(r"\s*yes\b", re.IGNORECASE)
+# What follows a whole list item: "AWS pipelines" and "AWS Lambda" are longer names.
+_ITEM_END = r"(?=[,.;:!?]|$| (?:and|or|at|for|in|on|to|with|as|while|but|across|professionally)\b)"
 
 
 def _names(question: str) -> list[str]:
@@ -82,8 +76,7 @@ def _names(question: str) -> list[str]:
 def _shown(name: str, text: str) -> str:
     """The technology as ``text`` spells it."""
     spelling = find_technology(name, text).group(0)
-    match = re.search(re.escape(spelling), text, re.IGNORECASE)
-    return match.group(0) if match else spelling
+    return re.search(re.escape(spelling), text, re.IGNORECASE).group(0)
 
 
 def _and(items: list[str]) -> str:
@@ -149,21 +142,18 @@ def tech_hint(question: str, chunks: list) -> str:
     """The lines the answer prompt ends with, or "" when there is nothing settled to say."""
     names = _names(question)
     settled = personal_only(chunks)
-    # "Which clouds have you used at work?" names none, so every settled one is relevant.
-    asked = names or (settled if PRODUCTION_QUESTION.search(question) else ())
-    only = [name for name in asked if name in settled]
+    only = [name for name in names if name in settled]
     lines = []
-    if len(names) > 1:
-        listed = _and([_shown(name, question) for name in names])
+    if settled and not names and PRODUCTION_QUESTION.search(question):
         lines.append(
-            f"The question names {len(names)} technologies: {listed}. Say something about each one."
+            f"I used {_and(list(settled.values()))} only in personal projects, so leave them out. "
+            "Answer with what the sources say I used at work."
         )
     if only:
         shown = [settled[name] for name in only]
         lines.append(f"Facts from the sources: {_only_fact(shown)}")
         lines.append(f"Never connect {_and(shown)} to an employer.")
-        yes_no = _YES_NO.search(question) or len(question.split()) <= _SHORT_QUESTION_WORDS
-        if _work_question(question) and yes_no and only == names and not looks_multi_part(question):
+        if only == names and _work_yes_no(question):
             lines.append('Start the answer with "No, but".')
             # Without the sentence Nova Lite gave one project's tool to another project.
             uses = dict.fromkeys(filter(None, (_project_use(name, chunks) for name in only)))
@@ -171,7 +161,7 @@ def tech_hint(question: str, chunks: list) -> str:
                 lines.append(f"Then say how I used it, only from this: {' '.join(uses)}")
         elif len(names) == 1 and re.search(r"\band\b", question):
             lines.append("Then answer the rest of the question.")  # it was left out otherwise
-        elif only == names and yes_no:
+        elif only == names and _YES_NO.search(question):
             lines.append("Say what I used it for there.")  # the fact alone was the whole answer
     return f"\n{' '.join(lines)}\n" if lines else ""
 
@@ -196,54 +186,54 @@ def _ties_to_work(name: str, sentence: str) -> bool:
             continue
         elif _WORK.search(before) and not _PERSONAL.search(after) and not _NEGATED.search(after):
             return True
-        # "I run AWS in production for my own site" is true.
-        elif _PRODUCTION.search(clause) and not _PERSONAL.search(clause):
-            return True
     return False
 
 
-def _denied(names: list[str], chunks: list, sentence: str) -> str | None:
-    """The skills entry of the one technology a sentence denies knowing at all, or None."""
-    found = named_technologies(sentence)
-    if len(found) != 1 or found[0] not in names or not _DENIAL.match(sentence):
-        return None
-    return None if _WORK.search(sentence.casefold()) else _listed(found[0], chunks)
+def _work_yes_no(question: str) -> bool:
+    """True for one question that "No, but ..." answers: "Have you used X at work?"."""
+    work = PRODUCTION_QUESTION.search(question) or _WORK.search(question.casefold())
+    return bool(work and _YES_NO.search(question)) and not looks_multi_part(question)
 
 
-def _work_question(question: str) -> bool:
-    return bool(PRODUCTION_QUESTION.search(question) or _WORK.search(question.casefold()))
+def _without(name: str, sentence: str) -> str | None:
+    """``sentence`` with a technology taken out of its list, or None when it is in no list."""
+    spelling = re.escape(find_technology(name, sentence.casefold()).group(0))
+    item = rf"\b(?i:{spelling})(?: \([^()]*\))?"
+    # The next item is a name too: "AWS and Azure", not "AWS and built ...".
+    name_next = r"(?!I\b)(?=[A-Z0-9])"
+    for pattern in (
+        rf"{item} and {name_next}",
+        rf"(?:,? and|,) {item}{_ITEM_END}",
+        rf"{item}, {name_next}",
+    ):
+        shorter, found = re.subn(pattern, "", sentence, count=1)
+        if found:
+            return shorter
+    return None
 
 
 def corrected(question: str, chunks: list, sentence: str, *, first: bool) -> str:
-    """``sentence``, or the settled fact when it ties a personal-only technology to work.
+    """``sentence`` without a claim that a personal-only technology was used at work.
 
-    ``first`` is the answer's first sentence, where a bare "Yes" to a work question makes
-    the claim by itself, and where "both" and "it" stand for what the question named.
+    The technology leaves a list that also names other things. Otherwise, and when the
+    question asks about it, the settled fact replaces the sentence. ``first`` is the
+    answer's first sentence, where a "Yes" to a work question makes the claim by itself.
     """
     if not first and _PROJECT_AT_WORK.search(sentence):
         return ""
-    if listed := _denied(_names(question), chunks, sentence):
-        return f"{listed} is on my list of skills."
+    names = _names(question)
     settled = personal_only(chunks)
-    if not settled:
-        return sentence
-    asked = [name for name in _names(question) if name in settled]
-    text = sentence.casefold()
-    named = [name for name in settled if find_technology(name, text)]
-    false = [name for name in named if _ties_to_work(name, sentence)]
-    if not asked or looks_multi_part(question):
-        return _only_fact([settled[name] for name in false]) if false else sentence
-    yes = _YES.match(sentence) if first else None
-    unnamed = not named_technologies(sentence) and (yes or _STANDS_FOR_IT.search(text))
-    if not false and unnamed and _ties_to_work(asked[0], f"{settled[asked[0]]} {sentence}"):
-        false = asked
-    if not false and yes and _work_question(question) and _YES_NO.search(question):
-        meant = [name for name in asked if name in named or unnamed]
-        if meant and not _PERSONAL.search(text):
-            false = meant
-        elif meant and asked == _names(question):
-            rest = re.sub(r"^(In|My)\b", lambda m: m.group(0).lower(), sentence[yes.end() :])
-            return f"Not at work, but {rest}"
+    false = [name for name in settled if _ties_to_work(name, sentence)]
+    shorter = sentence if false and not set(false) & set(names) else None
+    while shorter and (left := [name for name in false if _ties_to_work(name, shorter)]):
+        shorter = _without(left[0], shorter)
+    if shorter:
+        return shorter
+    if not false and first and _YES.match(sentence) and _work_yes_no(question):
+        asked = [name for name in names if name in settled]
+        if asked == names or not _PERSONAL.search(sentence.casefold()):
+            none_named = not named_technologies(sentence)
+            false = [name for name in asked if none_named or find_technology(name, sentence)]
     return _only_fact([settled[name] for name in false]) if false else sentence
 
 
@@ -258,13 +248,9 @@ def skipped(question: str, chunks: list, answer: str) -> str:
         return ""
     settled = personal_only(chunks)
     facts = []
-    for name in names:
-        if find_technology(name, answer):
-            continue
+    for name in (name for name in names if not find_technology(name, answer)):
         if name in settled:
             facts.append(_only_fact([settled[name]]))
-            continue
-        listed = _listed(name, chunks)
-        if listed:
+        elif listed := _listed(name, chunks):
             facts.append(f"{listed} is on my list of skills.")
     return " ".join(facts)

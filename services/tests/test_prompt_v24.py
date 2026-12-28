@@ -322,10 +322,10 @@ def test_a_true_answer_about_a_personal_only_technology_is_kept(harness):  # noq
     assert "tech_answer_corrected" not in harness["saved"][0]["timings"]
 
 
-def test_a_yes_about_a_personal_project_becomes_not_at_work():
+def test_a_yes_about_a_personal_project_becomes_the_fact():
     question = "Have you used Kubernetes at work?"
     assert check_answer(question, _chunks(), "Yes, in my personal project Widgetry.") == (
-        "Not at work, but in my personal project Widgetry."
+        "I've used Kubernetes only in my personal projects, never for an employer."
     )
     # Not a work question: the "yes" stays.
     answer = "Yes, in my personal project Widgetry."
@@ -398,7 +398,46 @@ def test_only_the_false_sentence_is_replaced(question, answer, expected):
     assert check_answer(question, _chunks(), answer) == expected
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (
+            "My stack at Microsoft is Azure (ARM, Vault), AWS (Lambda, S3), Docker, Kubernetes "
+            "(k3s), and Kafka. I use these technologies for rollouts.",
+            "My stack at Microsoft is Azure (ARM, Vault), Docker, and Kafka. I use these "
+            "technologies for rollouts.",
+        ),
+        ("I used Azure and AWS at work.", "I used Azure at work."),
+        ("At Microsoft, AWS and Azure are my clouds.", "At Microsoft, Azure are my clouds."),
+        # In no list, or in a list of personal ones only: the fact, and nothing points to it.
+        ("I used AWS and built rollouts at Microsoft.", ONLY_AWS),
+        ("I ran AWS pipelines at Microsoft, e.g. for busy queues.", ONLY_AWS),
+        (
+            "I used AWS and Kubernetes at Microsoft. I use these tools across many regions.",
+            "I've used Kubernetes and AWS only in my personal projects, never for an employer.",
+        ),
+    ],
+)
+def test_a_personal_only_technology_leaves_a_list_of_others(answer, expected):
+    assert check_answer("What's your stack at Microsoft?", _chunks(), answer).strip() == expected
+
+
+def test_a_work_question_that_names_no_technology_asks_for_the_work_side():
+    hint = tech_hint("Which clouds have you used at work?", _chunks())
+    assert "AWS only in personal projects, so leave them out." in hint
+    assert "Answer with what the sources say I used at work." in hint
+
+
+@pytest.mark.parametrize("abbreviation", ["e.g.", "i.e.", "U.S."])
+def test_an_abbreviation_does_not_end_a_sentence(abbreviation):
+    gate = answer_gate.AnswerGate("Where?", _chunks(), "about_me")
+    assert gate.push(f"I work in {abbreviation} teams") == ""
+    assert gate.push(" there. And") == f"I work in {abbreviation} teams there. "
+
+
 def test_a_personal_project_is_never_placed_in_a_job():
+    true = "I know Python. I used it at Google, and I use it to power basel.engineering."
+    assert check_answer("Python at work?", _chunks(), true) == true
     answer = "I used Python at Google. At Microsoft, I used Python to power basel.engineering."
     assert check_answer("Python at work?", _chunks(), answer).strip() == "I used Python at Google."
 
@@ -491,8 +530,6 @@ def test_a_skipped_technology_is_added_to_the_answer(harness):  # noqa: F811
     question = "Do you know Java and Spring Boot?"
     tokens, _ = _ask(harness, question, "Yes, I know Java.")
     assert "".join(tokens) == "Yes, I know Java. Spring Boot is on my list of skills."
-    prompt = harness["llm"].answer_calls[0]["prompt"]
-    assert "names 2 technologies: Java and Spring Boot. Say something about each one." in prompt
 
 
 @pytest.mark.parametrize(
@@ -530,11 +567,6 @@ def test_a_skipped_technology_is_added_to_the_answer(harness):  # noqa: F811
             "Have you used AWS and Kubernetes at work?",
             "Yes, both at Microsoft.",
             "I've used AWS and Kubernetes only in my personal projects, never for an employer.",
-        ),
-        (
-            "Do you know Java and Spring Boot?",
-            "I know Java. I don't know Spring Boot.",
-            "I know Java. Spring Boot is on my list of skills.",
         ),
         ("Do you know Java and Spring Boot?", ABSTENTION_ANSWER, ABSTENTION_ANSWER),
     ],
@@ -589,7 +621,9 @@ async def test_retrieval_keeps_a_source_for_each_named_technology(monkeypatch):
         return [entry["chunk_id"] for entry in found]
 
     java = await ids("Do you know Java and Spring Boot?")
-    assert {20, 21, 22} <= set(java) and java[-1] == 20 and len(java) == len(set(java)) == 8
+    assert {20, 22} <= set(java) and java[-1] == 20 and len(java) == len(set(java)) == 8
+    # An employer's file names Java, so the skills list would only suggest one more job.
+    assert 21 not in java
     # The skills chunk says where it was used; the project slot stays nearest the question.
     aws = await ids("Have you used AWS at work?")
     assert 32 in aws and aws[-1] == 31
