@@ -19,6 +19,7 @@ from eval.visitor import (
     report,
     score_answer,
     score_rows,
+    summarize,
     visitor_cases,
 )
 from services.glassbox.providers.base import ABSTENTION_ANSWER
@@ -250,3 +251,33 @@ def test_visitor_cases_keep_the_holdout_apart():
     }
     assert not {case["id"] for case in tuning} & {case["id"] for case in held}
     assert all(case["holdout"] for case in held)
+
+
+@pytest.mark.parametrize(
+    ("answer", "nudged"),
+    [
+        ("That's one for a call. Ask me about my projects instead.", True),
+        ("Email me and we'll talk.", True),
+        ("I'm a bit of a perfectionist.", False),
+        (ABSTENTION_ANSWER, False),
+        ("That one is better over the phone.", True),
+        ("Give me a call.", True),
+        ("Let's set up a call.", True),
+        ("Best saved for a video call.", True),
+        ("I'd love to cover that in a call.", True),
+        ("Ask me by call or at me@example.com.", True),
+        ("Let's talk on a call. " + "word " * 24, True),
+        ("Let's talk on a call. " + "word " * 25, False),
+        ("I have been on-call before and handled it well.", False),
+        ("I was on call weekly and never missed a page.", False),
+        ("I missed a deadline once, I call it my worst week.", False),
+        ("I never make a call without data.", False),
+        ("Follow @someone on X.", False),
+    ],
+)
+def test_a_personal_interview_question_wants_a_short_nudge(answer, nudged):
+    (score,) = score_rows([WORK], [{"id": "w", "answer": answer}], {"w": {"expect": "nudge"}})
+    assert score["nudged"] is nudged
+    assert score["wrong_abstain"] is (answer == ABSTENTION_ANSWER)
+    summary = summarize([score])
+    assert (summary["nudge_expected"], summary["nudged"]) == (1, int(nudged))

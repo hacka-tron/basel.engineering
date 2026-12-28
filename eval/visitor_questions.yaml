@@ -9,7 +9,8 @@
 #              Holdout was set aside before any answer to it was seen, and repeats
 #              no question word for word from the golden set, the prompts or the approved answers. Never
 #              tune on it, never read its answers while working on prompts, and never
-#              move a question out of it.
+#              move a question out of it. (One moved on 2026-12-28, before it was asked,
+#              because its wording selects the prompt's salary example: cas-do-you-get-paid-a-lot.)
 #   technical: true when the question itself asks about technology, so technical words
 #              in the answer are not counted as needless.
 version: 1
