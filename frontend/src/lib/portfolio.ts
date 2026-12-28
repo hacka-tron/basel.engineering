@@ -10,12 +10,12 @@
 // personal | freelance, `year` a whole number 1990 to 2100, `order` a whole
 // number, `stack` a non-empty list of text, `links` live/code as https://
 // URLs, `visuals` src/alt/aspect (+ caption) with src under the file's slug,
-// `cover` (the card picture) a path under the file's slug,
+// `cover` (the card picture) a path under the file's slug, both image files with
+// no hidden path segment,
 // `draft` exactly true or false, and file names lowercase slugs after at most
 // one leading underscore. YAML-level rules (only the literal words true/false
 // are booleans, a repeated field is an error, floats are never whole numbers)
-// are applied by the loader's parser. Stricter here, on purpose: a visual's
-// src must be an image file with no hidden path segment, and body links must
+// are applied by the loader's parser. Stricter here, on purpose: body links must
 // be https:// (the sheet renders them as links).
 
 export const KINDS = ['personal', 'freelance'] as const

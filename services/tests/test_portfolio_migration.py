@@ -96,6 +96,10 @@ def test_portfolio_documents_and_queries_are_storable(engine):
             session.commit()
 
 
+@pytest.mark.skipif(
+    not (os.environ.get("GLASSBOX_TEST_MYSQL_PORT") or os.environ.get("CI")),
+    reason="deletes every portfolio row, so never on the default shared database",
+)
 def test_downgrade_removes_only_portfolio_rows(engine):
     _require_migrated(engine)
     migration = import_module("services.glassbox.db.migrations.versions.0007_portfolio_corpus")

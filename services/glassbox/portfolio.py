@@ -24,7 +24,8 @@ in the visuals gallery), ``visuals`` (a list of ``src``,
 error, so a typo can't pass silently, and so is a repeated field. Only the literal
 words ``true`` and ``false`` are booleans (YAML 1.2 rules: ``yes``/``on`` are text).
 The slug is the file name without ``.md``: lowercase letters, digits and hyphens,
-after at most one leading underscore. Screenshots must be real files, not symlinks.
+after at most one leading underscore. Pictures must be image files with no hidden folder
+or file in the path, committed as real files, not symlinks.
 The CI check also fails a file the personal-data guard would redact, because the site shows
 these files as written.
 """
