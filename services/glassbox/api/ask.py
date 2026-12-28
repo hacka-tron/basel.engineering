@@ -66,6 +66,17 @@ from services.glassbox.retrieval.search import (
     named_technologies,
     tech_question_terms,
 )
+from services.glassbox.small_talk import (
+    GENERAL,
+    GENERAL_MAX_TOKENS,
+    GENERAL_SYSTEM,
+    INTENT_MAX_TOKENS,
+    INTENT_SYSTEM,
+    intent_prompt,
+    parse_kind,
+    pick_reply,
+    plain_sentence,
+)
 from services.glassbox.sources_line import SourcesLineFilter
 from services.glassbox.tech_facts import (
     PRODUCTION_QUESTION,
@@ -129,10 +140,16 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # (services/glassbox/identity.py). Each sentence of any other answer is checked before it
 # is sent (services/glassbox/answer_gate.py): a false identity becomes that reply, and work
 # use of a personal-only technology becomes the settled fact (services/glassbox/tech_facts.py).
-_PROMPT_VERSION = "v24"
+# v25 (owner, 2026-12-28): small talk, vague questions and personal interview questions get
+# a short friendly line instead of the abstention or a made-up story. A small model call
+# beside retrieval names the kind of message, code picks the line
+# (services/glassbox/small_talk.py). The answer prompts themselves are v24's.
+_PROMPT_VERSION = "v25"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
+# The same for the v25 intent call. A later answer is dropped: the sources answer instead.
+_SMALL_TALK_WAIT_S = 1.5
 # Keyword-based, not tense-aware, so it only names what is still unbuilt (as of
 # M1 and M2 shipped, M3 partly): explicit status wording, the self-healing Auto
 # Scaling Group (M3), and the M4 content pipeline (Drive connector, S3 raw zone, SQS).
@@ -281,6 +298,41 @@ def answer_route(chunks: list, corpus: str, question: str = "") -> str:
     if _CASUAL_QUESTION.search(question) and any(_casual_chunk(chunk) for chunk in chunks):
         return CASUAL_ROUTE
     return STRICT_ROUTE
+
+
+# A general question ("what is a backend") is not about me, this site or an identifier in
+# its code ("retrieval:jobs").
+_ABOUT_US = re.compile(r"\b(?:you|your|u|ur|basel|glassbox|this|here)\b|\w[_:]\w", re.IGNORECASE)
+# "Tell me about <Name>" is about that project, not about this page.
+_NAMES_SOMETHING = re.compile(r"(?<=[a-z] )[A-Z][a-z]")
+
+
+def may_be_small_talk(question: str) -> bool:
+    """False when no intent call is needed (prompt v25): a named technology is always for
+    the sources, and playful questions have the owner's approved examples."""
+    return not (named_technologies(question) or playful_question(question))
+
+
+def small_talk_kind(kind: str | None, question: str) -> str | None:
+    """The model's kind, or None when the question's own words say it is a real one."""
+    if kind is None or kind == "interview":
+        return kind
+    if looks_multi_part(question):
+        return None
+    if kind != "teasing" and _IDENTITY_CUE.search(question):
+        return None
+    if kind == GENERAL and _ABOUT_US.search(question):
+        return None
+    if kind in ("private", "site", "teasing") and _WORK_QUESTION.search(question):
+        return None
+    # "How does the cache work, and write me a poem": the first half is a real question.
+    if kind == "off_topic" and _WORK_QUESTION.search(question) and " and " in question:
+        return None
+    if kind in ("private", GENERAL) and _CASUAL_QUESTION.search(question):
+        return None
+    if kind == "site" and _NAMES_SOMETHING.search(question):
+        return None
+    return kind
 
 
 def route_temperature(route: str) -> dict:
@@ -1124,23 +1176,83 @@ def _public_worker_error(event: WorkerError) -> dict:
     return payload
 
 
-async def _split_question(llm_provider, request_id: str, question: str) -> list[str] | None:
-    """Prompt v23: the parts of a multi-part question, or None if the call fails."""
+async def _short_call(
+    llm_provider, request_id: str, name: str, prompt: str, *, max_tokens: int, system: str
+) -> str | None:
+    """A small helper call beside the answer; None when it fails."""
     try:
         # aclosing: a timeout or cancel closes the provider stream right away.
         async with contextlib.aclosing(
-            llm_provider.generate(
-                split_prompt(question), max_tokens=SPLIT_MAX_TOKENS, system=SPLIT_SYSTEM
-            )
+            llm_provider.generate(prompt, max_tokens=max_tokens, system=system)
         ) as stream:
-            raw = [part async for part in stream]
+            return "".join([part async for part in stream])
     except LLMAccessDeniedError:
-        LOGGER.warning("Question split for %s: LLM access denied", request_id)
-        return None
+        LOGGER.warning("%s for %s: LLM access denied", name, request_id)
     except Exception:
-        LOGGER.warning("Question split failed for %s", request_id, exc_info=True)
+        LOGGER.warning("%s failed for %s", name, request_id, exc_info=True)
+    return None
+
+
+async def _split_question(llm_provider, request_id: str, question: str) -> list[str] | None:
+    """Prompt v23: the parts of a multi-part question, or None if the call fails."""
+    raw = await _short_call(
+        llm_provider,
+        request_id,
+        "Question split",
+        split_prompt(question),
+        max_tokens=SPLIT_MAX_TOKENS,
+        system=SPLIT_SYSTEM,
+    )
+    return None if raw is None else parse_parts(raw)
+
+
+async def _intent(llm_provider, request_id: str, question: str) -> str | None:
+    if not may_be_small_talk(question):
         return None
-    return parse_parts("".join(raw))
+    raw = await _short_call(
+        llm_provider,
+        request_id,
+        "Intent",
+        intent_prompt(question),
+        max_tokens=INTENT_MAX_TOKENS,
+        system=INTENT_SYSTEM,
+    )
+    return small_talk_kind(parse_kind(raw or ""), question)
+
+
+async def _small_talk(
+    llm_provider, request_id: str, message: str, rewrite: str | None, said: list[str]
+) -> tuple[str, str] | None:
+    """Prompt v25: ``(kind, reply)`` for a message the sources are not meant to answer.
+
+    ``said`` holds the assistant's earlier messages, so a line is not repeated. None (also
+    on any failure) means the message is answered from the sources.
+    """
+    if rewrite:
+        # A follow-up is read twice. "thanks!" is rewritten into a question about the last
+        # answer, so what was typed decides that. "Explain it simply" is about the last
+        # answer too, so a general question must read as one both ways.
+        typed, kind = await asyncio.gather(
+            _intent(llm_provider, request_id, message), _intent(llm_provider, request_id, rewrite)
+        )
+        if typed in ("greeting", "thanks", "joke"):
+            kind = typed
+        elif kind == GENERAL and typed != GENERAL:
+            kind = None
+    else:
+        kind = await _intent(llm_provider, request_id, message)
+    if kind != GENERAL:
+        return (kind, pick_reply(kind, said)) if kind else None
+    raw = await _short_call(
+        llm_provider,
+        request_id,
+        "General answer",
+        rewrite or message,
+        max_tokens=GENERAL_MAX_TOKENS,
+        system=GENERAL_SYSTEM,
+    )
+    sentence = plain_sentence(raw or "")
+    return (kind, sentence) if sentence else None
 
 
 async def _stream(
@@ -1172,6 +1284,7 @@ async def _stream(
     coalesced = False
     log_tasks: list[asyncio.Task] = []
     split_task: asyncio.Task | None = None
+    small_talk_task: asyncio.Task | None = None
 
     def token_frame(text: str) -> str:
         nonlocal ttft_ms
@@ -1211,6 +1324,24 @@ async def _stream(
                 route=route,
                 llm_model_id=llm_model_id,
             )
+        )
+
+    async def fixed_reply(text: str) -> AsyncIterator[str]:
+        """A reply that did not come from the sources: none are shown, nothing is cached."""
+        yield frame("retrieval", {"chunks": []})
+        yield token_frame(text)
+        total_ms = elapsed_ms(request_start_ts)
+        await save(total_ms=total_ms, tokens_in=0, tokens_out=0, answer=text, abstained=False)
+        yield frame(
+            "done",
+            {
+                "total_ms": total_ms,
+                "mode": "full",
+                "answer_cache": "miss",
+                "abstained": False,
+                "tokens_in": 0,
+                "tokens_out": 0,
+            },
         )
 
     async def stage(
@@ -1258,27 +1389,8 @@ async def _stream(
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)
             timings["identity_reply"] = 1
-            yield frame("retrieval", {"chunks": []})
-            yield token_frame(IDENTITY_REPLY)
-            total_ms = elapsed_ms(request_start_ts)
-            await save(
-                total_ms=total_ms,
-                tokens_in=0,
-                tokens_out=0,
-                answer=IDENTITY_REPLY,
-                abstained=False,
-            )
-            yield frame(
-                "done",
-                {
-                    "total_ms": total_ms,
-                    "mode": "full",
-                    "answer_cache": "miss",
-                    "abstained": False,
-                    "tokens_in": 0,
-                    "tokens_out": 0,
-                },
-            )
+            async for event in fixed_reply(IDENTITY_REPLY):
+                yield event
             return
         provider = get_embedding_provider()
         llm_provider = get_llm_provider()
@@ -1409,6 +1521,17 @@ async def _stream(
                 _split_question(llm_provider, request_id, retrieval_query)
             )
 
+        # Prompt v25: is this small talk? Asked while retrieval runs, budgeted the same way.
+        if (
+            may_be_small_talk(request.question)
+            and not await get_kill_switch(client).llm_disabled()
+            and await get_daily_budget(client).reserve(units=REWRITE_BUDGET_UNITS)
+        ):
+            said = [message.content for message in request.history if message.role == "assistant"]
+            small_talk_task = asyncio.create_task(
+                _small_talk(llm_provider, request_id, request.question, rewritten_query, said)
+            )
+
         async with client.pubsub() as pubsub:
             await pubsub.subscribe(f"trace:{request_id}")
             yield await stage("queue", "start")
@@ -1478,6 +1601,23 @@ async def _stream(
                     yield frame("retrieval", retrieval_payload)
                 else:
                     raise ValueError(f"unknown worker trace type: {kind}")
+
+        if small_talk_task is not None:
+            waited = time.monotonic()
+            small_talk = None
+            try:
+                small_talk = await asyncio.wait_for(small_talk_task, timeout=_SMALL_TALK_WAIT_S)
+            except TimeoutError:
+                LOGGER.warning("Intent for %s timed out; answering from the sources", request_id)
+            timings["intent_wait"] = round((time.monotonic() - waited) * 1000)
+            if small_talk:
+                kind, text = small_talk
+                timings[f"small_talk_{kind}"] = 1
+                # The retrieved chunks were not used, so they are neither shown nor logged.
+                chunks = []
+                async for event in fixed_reply(text):
+                    yield event
+                return
 
         if not chunks:
             # A new embedding model can temporarily have no indexed chunks. Avoid
@@ -1767,8 +1907,9 @@ async def _stream(
         LOGGER.exception("Ask request %s failed", request_id)
         yield frame("error", {"code": "internal", "message": "The request could not be completed"})
     finally:
-        if split_task is not None and not split_task.done():
-            split_task.cancel()
+        for task in (split_task, small_talk_task):
+            if task is not None and not task.done():
+                task.cancel()
         await answer_log.settle(log_tasks)
         if lock_key is not None:
             try:

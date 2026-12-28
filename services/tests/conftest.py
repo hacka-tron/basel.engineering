@@ -14,3 +14,13 @@ def placeholder_examples(monkeypatch, tmp_path):
     fewshot.get_examples.cache_clear()
     yield
     fewshot.get_examples.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def no_intent_call(request, monkeypatch):
+    """Prompt v25 asks the model what kind of message it is. The scripted models of the
+    other tests only know the answer call, so they get none; test_prompt_v25 covers it."""
+    if request.node.path.name != "test_prompt_v25.py":
+        from services.glassbox.api import ask
+
+        monkeypatch.setattr(ask, "may_be_small_talk", lambda question: False)

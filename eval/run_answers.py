@@ -34,11 +34,13 @@ from services.glassbox.api.ask import (
     _clean_rewrite,
     _prompt,
     _rewrite_prompt,
+    _small_talk,
     _split_question,
     _token_counts,
     answer_route,
     answer_system,
     bounded_history,
+    may_be_small_talk,
     route_temperature,
 )
 from services.glassbox.cache.embedding import normalize_question
@@ -188,9 +190,21 @@ async def run_case(
             # Like the API: a follow-up splits its standalone rewrite.
             parts = await _split_question(llm, case["id"], rewrite or case["question"])
         row["question_parts"] = parts
-        if is_identity_question(case["question"], follow_up=bool(history)):
+        # Prompt v25, like the API, but after retrieval rather than beside it: `intent_ms` is
+        # the whole call, more than a visitor waits.
+        identity = is_identity_question(case["question"], follow_up=bool(history))
+        small_talk = None
+        intent_started = time.monotonic()
+        if not identity and may_be_small_talk(case["question"]):
+            said = [message.content for message in history if message.role == "assistant"]
+            small_talk = await _small_talk(llm, case["id"], case["question"], rewrite, said)
+        row["intent"] = small_talk[0] if small_talk else None
+        row["intent_ms"] = round((time.monotonic() - intent_started) * 1000)
+        if identity:
             # Same as the API (prompt v24): a fixed reply, no LLM call.
             answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
+        elif small_talk:
+            answer, tokens_in, tokens_out = small_talk[1], 0, 0
         elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0
