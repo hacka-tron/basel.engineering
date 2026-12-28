@@ -9,14 +9,14 @@ cover: fangchain/cover.webp
 visuals:
   - src: fangchain/combo.webp
     alt: A Fangchain fight at night with a three card combo running, one opponent knocked into the air and a hand of cards below
-    caption: Three cards in, and the bar in the middle is running out.
+    caption: Three cards in, and the clock is running for the next one.
     aspect: "16/10"
   - src: fangchain/hit.webp
     alt: Jex landing a punch on the Butcher in front of a cheering crowd on Ember Row
     caption: Every card is a move you see land.
     aspect: "16/10"
   - src: fangchain/map.webp
-    alt: The Fangchain map with branching paths of fights, events and shops leading to the boss Bog
+    alt: The Fangchain map with branching paths of fights, unknown events, rest stops and loot leading to the boss Bog
     caption: Pick a path to the boss.
     aspect: "16/10"
   - src: fangchain/reward.webp
@@ -64,12 +64,13 @@ same game as a person, only much faster.
 
 ## What was hard about Fangchain
 
-Balance was the hard part. A card can look fair and still win every run once it meets the
-right partner. So I had bots of different skill play thousands of runs, from one that plays
+Balance was the hard part. A card can look fair and still be far too strong once it
+meets the right partner. So I had bots of different skill play thousands of runs, from one that plays
 at random to one that plans its combos.
 
 In one round of 3,200 runs per level, the best bot won about two in three on the easiest level
-and about 15 percent on the hardest. The bot that played at random never won.
+and about 16 percent on the hardest. In a separate set of 800 runs on the easiest level, the
+bot that played at random never won.
 
 Bots can't tell you if a game is fun, though, so I play it myself too. The timed combo came
 from playing it, not from the numbers.
