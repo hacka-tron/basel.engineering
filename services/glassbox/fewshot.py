@@ -76,6 +76,12 @@ STRICT_EXAMPLE_IDS = (
 # for every question it changed nothing for pay and cost the production "No".
 STRICT_EXAMPLE_TOPICS = {
     "rec-tech-kubernetes": r"\b(kubernetes|k8s|k3s)\b",
+    # v24: "AWS in production?" copied this answer's purpose, which is true of Kubernetes
+    # only (9 of 10 model runs), so a work question about anything else goes without it.
+    "rec-tech-k8s-prod": (
+        r"\b(kubernetes|k8s|k3s)\b"
+        r"|^(?!.*\b(?:production|in prod|at work|professionally|on the job|for an employer)\b)"
+    ),
     # Review r1: not "rate limit(er)" or "make ... in your free time"; also "What's your
     # pay?" and "How much are you paid?".
     "rec-adv-salary": (

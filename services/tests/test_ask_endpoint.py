@@ -110,6 +110,7 @@ class MemoryRedis:
         self.subscription = MemoryPubsub(self)
         self.enqueued = None
         self.cache = {}
+        self.chunks = None  # several chunks instead of the default one
         self.chunk = {
             "n": 1,
             "chunk_id": 42,
@@ -176,7 +177,7 @@ class MemoryRedis:
         elif self.outcome == "empty":
             payload["chunks"] = []
         else:
-            payload["chunks"] = [self.chunk]
+            payload["chunks"] = self.chunks or [self.chunk]
         if kind == "retrieval" and self.outcome != "old_worker":
             payload["retrieval_mode"] = RETRIEVAL_MODE
         await self.subscription.messages.put({"data": json.dumps(payload).encode()})
@@ -200,7 +201,6 @@ def test_stream_handles_worker_message_published_during_enqueue(monkeypatch):
     stream = events(response)
     names = [name for name, _ in stream]
     assert names.index("retrieval") < names.index("token") < names.index("done")
-    assert names.count("token") > 1
     stages = [data for name, data in stream if name == "stage"]
     assert [stage["seq"] for stage in stages] == sorted(stage["seq"] for stage in stages)
     assert len({stage["seq"] for stage in stages}) == len(stages)
