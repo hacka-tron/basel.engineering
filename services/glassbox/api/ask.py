@@ -33,6 +33,7 @@ from services.glassbox.codename import rewrite as rewrite_codename
 from services.glassbox.corpora import Corpus
 from services.glassbox.db.session import get_session_factory
 from services.glassbox.fewshot import get_examples
+from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
 from services.glassbox.killswitch import get_kill_switch
 from services.glassbox.limits import (
     REWRITE_BUDGET_UNITS,
@@ -65,6 +66,12 @@ from services.glassbox.retrieval.search import (
     tech_question_terms,
 )
 from services.glassbox.sources_line import SourcesLineFilter
+from services.glassbox.tech_facts import (
+    PRODUCTION_QUESTION,
+    check_answer,
+    personal_only,
+    tech_hint,
+)
 from services.glassbox.trace import elapsed_ms, next_seq
 from services.glassbox.worker.main import enqueue_retrieval_job
 
@@ -118,7 +125,13 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v23 (owner, 2026-10-15): a message that looks multi-part gets its parts listed after
 # the question ("This message asks 2 things: ... Answer each one"), from a short split
 # call that runs alongside retrieval (services/glassbox/question_parts.py).
-_PROMPT_VERSION = "v23"
+# v24 (owner, 2026-12-28): nothing false about who answers or where a technology was used.
+# Identity questions ("are you a real person?") get a fixed reply without an LLM call
+# (services/glassbox/identity.py) and the persona is honest about being an AI version of
+# Basel; what the sources settle about a named technology closes the prompt, and an answer
+# that credits an employer with a personal-only one is corrected before it is sent
+# (services/glassbox/tech_facts.py).
+_PROMPT_VERSION = "v24"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
@@ -331,7 +344,10 @@ PERSONA_RULES = (
     "his consciousness into this application, so you answer visitors' questions as "
     'Basel himself. Always answer in the first person ("I built...", "at <Company> '
     'I...", "my project..."). Never refer to Basel in the third person (no "Basel", '
-    '"he", "his"), and never call yourself an assistant or an AI. A question that '
+    '"he", "his"), and never call yourself an assistant. Be honest when a visitor asks '
+    "whether you are real, a person, a bot or an AI, or who made you: you are an AI version "
+    "of Basel, and Basel built you. Never claim to be human and never name another person, "
+    "company or product as your maker. Don't bring it up otherwise. A question that "
     "names Basel is asking about you. The sources describe Basel in the third person; "
     'always turn that into the first person: "Basel holds a degree" becomes "I hold a '
     'degree", "Reach Basel via email" becomes "Reach me via email", "he led" becomes '
@@ -697,10 +713,6 @@ _PRODUCTION_EXAMPLE = (
     "Q: <Tech> in production? A: No, but I've used it extensively in my personal project "
     "<Project>, where <what it does>."
 )
-_PRODUCTION_QUESTION = re.compile(
-    r"\b(production|in prod|at work|professionally|on the job|for an employer)\b",
-    re.IGNORECASE,
-)
 # Examples every strict prompt keeps, approved set or not: they teach behaviors the
 # approved set has no example for (absent tech, a partial answer, system answers).
 _STRICT_FIXED_EXAMPLES = (
@@ -719,8 +731,8 @@ _STRICT_FIXED_EXAMPLES = (
 # answers (second: "Kubernetes in production?" claimed production use, 0/4; later:
 # a planned system feature abstained or copied the production answer, 0/4).
 _REAL_ME_EXAMPLE = (
-    "Q: Am I really talking to <Name>? A: In a sense! I uploaded my consciousness into "
-    "this site, so it's me answering, but only from my memory. The flesh-and-blood me "
+    "Q: Am I really talking to <Name>? A: In a sense! I'm an AI version of <Name>, uploaded "
+    "into this site, and I answer only from my memory. The flesh-and-blood me "
     f"is at {PUBLIC_CONTACT_EMAIL}."
 )
 # Who-am-I-talking-to questions only (review r1: not "Are you really using Redis?").
@@ -767,7 +779,7 @@ def _example_lines(route: str, playful: bool = False, question: str = "") -> str
         # it made "How much AWS experience do you have?" present Azure work as AWS work
         # (v19 round-3 review: 4/6 replays, 0/6 with it first).
         real_me = [_REAL_ME_EXAMPLE] if _REAL_ME_QUESTION.search(question) else []
-        if _PRODUCTION_QUESTION.search(question):
+        if PRODUCTION_QUESTION.search(question):
             lines = [absent, *approved, *rest, *real_me, _PRODUCTION_EXAMPLE]
         else:
             lines = [absent, _PRODUCTION_EXAMPLE, *approved, *rest, *real_me]
@@ -781,15 +793,18 @@ def _prompt(
     route: str = STRICT_ROUTE,
     corpus: str | None = None,
     parts: list[str] | None = None,
+    standalone: str | None = None,
 ) -> str:
     """The answer prompt for a route: strict (work, skills, this system) or casual.
 
     ``corpus`` sets the length rule (owner, 2026-10-05): About This System answers
     may use up to three sentences, every other corpus one or two. ``parts`` (prompt
     v23) lists a multi-part question's parts at the very end, where Nova Lite reads
-    it last.
+    it last. Just before them, for About Basel, come the settled facts about the
+    technologies named in ``standalone`` (a follow-up's rewrite), else in ``question``.
     """
-    return _route_prompt(question, chunks, history, route, corpus) + parts_hint(parts)
+    facts = tech_hint(standalone or question, chunks) if corpus == "about_me" else ""
+    return _route_prompt(question, chunks, history, route, corpus) + facts + parts_hint(parts)
 
 
 def _route_prompt(
@@ -1228,6 +1243,32 @@ async def _stream(
                 },
             )
             return
+        if is_identity_question(request.question):
+            # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
+            turn_index = sum(message.role == "user" for message in request.history)
+            timings["identity_reply"] = 1
+            yield frame("retrieval", {"chunks": []})
+            yield token_frame(IDENTITY_REPLY)
+            total_ms = elapsed_ms(request_start_ts)
+            await save(
+                total_ms=total_ms,
+                tokens_in=0,
+                tokens_out=0,
+                answer=IDENTITY_REPLY,
+                abstained=False,
+            )
+            yield frame(
+                "done",
+                {
+                    "total_ms": total_ms,
+                    "mode": "full",
+                    "answer_cache": "miss",
+                    "abstained": False,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                },
+            )
+            return
         provider = get_embedding_provider()
         llm_provider = get_llm_provider()
         llm_model_id = llm_provider.model_id
@@ -1498,8 +1539,18 @@ async def _stream(
             if question_parts and len(question_parts) > 1:
                 timings["question_parts"] = len(question_parts)
         prompt = llm_prompt = _prompt(
-            request.question, chunks, history, route, request.corpus, question_parts
+            request.question,
+            chunks,
+            history,
+            route,
+            request.corpus,
+            question_parts,
+            retrieval_query,
         )
+        # Prompt v24: with a technology used only in personal projects, the answer (one or
+        # two sentences) is held until it is checked: a sent claim can't be taken back.
+        about_me = request.corpus == "about_me"
+        held: list[str] | None = [] if about_me and personal_only(retrieval_query, chunks) else None
         # Persona plus grounding rules; follow-ups add the history rules (v17). Both
         # routes share it, so the persona, grounding and injection rules are the same.
         system_kwargs = {"system": answer_system(history)}
@@ -1538,7 +1589,9 @@ async def _stream(
                 async for part in parts:
                     received_output = True
                     safe = masker.push(codename.push(sources_lines.push(part)))
-                    if safe:
+                    if safe and held is not None:
+                        held.append(safe)
+                    elif safe:
                         response_parts.append(safe)
                         yield token_frame(safe)
             except ContentFilteredError:
@@ -1585,6 +1638,13 @@ async def _stream(
             timings["sources_line_dropped"] = sources_lines.dropped
         if codename.rewritten:
             timings["codename_rewritten"] = codename.rewritten
+        if about_me:
+            sent = "".join(response_parts)
+            draft = sent + "".join(held or []) + tail
+            checked = check_answer(retrieval_query, chunks, draft)
+            if checked != draft:
+                timings["tech_answer_corrected"] = 1
+            tail = checked[len(sent) :]
         if tail:
             response_parts.append(tail)
             yield token_frame(tail)

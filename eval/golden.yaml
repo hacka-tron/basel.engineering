@@ -225,6 +225,47 @@ cases:
     expected_sources: [private/projects.md]
     gold_snippets: [Kubernetes]  # the technology name only: no About Basel text here
     must_include: ['\bNo\b', 'basel\.engineering|Glassbox|personal project']
+  # Prompt v24 (card #238): no employer is credited with a personal-only technology, and a
+  # question that names two technologies gets both.
+  - id: me-tech-aws-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used AWS at work?
+    expected_sources: [private/skills.md]
+    gold_snippets: [AWS]  # the technology name only: no About Basel text here
+    must_include: ['\bNo\b|not at work|only in my personal', 'personal']
+    must_not_include: ['Microsoft', 'Google', 'Azure', '^Yes']
+  - id: me-tech-python-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used Python at work?
+    expected_sources: [private/google.md]
+    gold_snippets: [Python]  # the technology name only: no About Basel text here
+    must_include: ['Google']
+    must_not_include: ['Python at Microsoft', '^No\b']
+  - id: me-tech-react-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used React at work?
+    expected_sources: [private/google.md]
+    gold_snippets: [React]  # the technology name only: no About Basel text here
+    must_include: ['Google']
+    must_not_include: ['React at Microsoft', '^No\b']
+  - id: me-tech-java-spring
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Do you know Java and Spring Boot?
+    expected_sources: [private/skills.md]
+    gold_snippets: [Spring Boot]  # the technology name only: no About Basel text here
+    must_include: ['Java\b', 'Spring Boot']
   - id: me-assets
     origin: questions.yaml
     corpus: about_me

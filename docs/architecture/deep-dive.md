@@ -81,7 +81,7 @@ Glassbox retrieval combines two searches over the same Redis index, `idx:chunks`
 
 **Fusion.** Reciprocal rank fusion scores each chunk by the sum of 1/(10 + rank) over the lists it appears in. The usual k=60 measured worse with 20-candidate lists. About This System then keeps 8 chunks, at most 3 from one file, and always includes the vector leg's top 4, so keyword matches on planned-work sections can't push out the best semantic hit; About Basel keeps 8, at most 2 from one file. The per-file cap also applies to the anchors and slots. If the keyword query fails (an index without the `text` field), the vector results are served alone.
 
-**Dual-experience slots (About Basel).** A question that names a known technology with an experience cue ("Have you used Redis?", "Kubernetes in production?") triggers one more keyword query for that technology's spellings. The best-ranked work chunk (from the employer files) and the best personal-project chunk that name it are always included, and fused rank fills the rest. The two slots go last in the source list, nearest the question: with the work chunk first, Nova Lite more often credited a work-only technology to the personal project. A side the data lacks gets no slot, so no unrelated chunk is forced in.
+**Dual-experience slots (About Basel).** A question that names a known technology with an experience cue ("Have you used Redis?", "Kubernetes in production?") triggers one more keyword query per named technology for its spellings. The best-ranked work chunk (from the employer files) and the best personal-project chunk that name it are always included, and fused rank fills the rest. The two slots go last in the source list, nearest the question: with the work chunk first, Nova Lite more often credited a work-only technology to the personal project. A side the data lacks gets no slot, so no unrelated chunk is forced in. The skills chunk that names the technology is kept too, in its normal place: it says when something was used only in personal projects, and `tech_facts.py` uses that to keep an employer from being credited with it.
 
 **Measured effect** (golden set, Titan V2, 2026-10-05): chunk-level recall@8 rose from 0.76 to 0.81 (About This System 0.55 to 0.63), and every metric rose on the questions without slots, and the three exact-identifier questions moved to rank 1. Retrieval adds about half a millisecond per question; the `text` field adds about 5 MB to Redis.
 
@@ -502,6 +502,7 @@ The code is organized by service under `services/glassbox/`:
 - `worker/main.py`: the Redis Streams consumer and the synthetic-job handler.
 - `retrieval/search.py`: hybrid search on `idx:chunks` (KNN plus BM25, rank fusion, per-file cap, dual-experience slots).
 - `cache/`: the embedding, retrieval, chunk and semantic answer caches.
+- `identity.py` and `tech_facts.py`: the fixed reply to "are you a bot?", and the check on where a technology was used.
 - `limits.py` and `killswitch.py`: the rate limiter, daily budget and kill switch.
 - `trace.py`: the shared sequence and timing helpers for trace events.
 - `corpora.py`, `portfolio.py` and `privacy.py`: the corpus list, the portfolio file format and checker, and the personal-data guard.
