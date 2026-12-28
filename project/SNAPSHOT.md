@@ -1,6 +1,6 @@
 # SNAPSHOT
 
-Architecture and repo-state blueprint. Read this first when starting a new session: it should make scanning the repo unnecessary for orientation. It is a snapshot, not a changelog: overwrite stale sections. History lives in `project/status/` and `project/archive/` (old handoff checkpoints); `project/BACKLOG.md` "> RESUME HERE".
+Architecture and repo-state blueprint. Read this first when starting a new session: it should make scanning the repo unnecessary for orientation. It is a snapshot, not a changelog: overwrite stale sections. History lives in `project/status/` and `project/archive/` (old handoff checkpoints). Open work is on the board (`project/BACKLOG.md` "> RESUME HERE"). Sections below are older than the live site, and #262 refreshes them.
 
 **Last updated:** 2026-10-04 PT (prompt v18 in review: approved few-shots, casual tone route; v17 merged as #176)
 
