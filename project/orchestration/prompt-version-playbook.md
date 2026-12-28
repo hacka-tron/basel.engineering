@@ -3,7 +3,7 @@
 Read this, then `rag-plan-brief.md` (environment, Gotchas), before any answer-prompt change. It front-loads what v15–v17 cost to learn: v17 took about 400k implementer tokens over three rounds, mostly exploration, repeated full runs and prompt ablations.
 
 ## Spec and rules
-- The spec is `BACKLOG.md` "> RESUME HERE". The owner's standing answer rules:
+- The spec is the board card. The owner's standing answer rules:
   - first person as Basel (the uploaded-consciousness persona);
   - 1–2 sentences;
   - warm, friendly tone;

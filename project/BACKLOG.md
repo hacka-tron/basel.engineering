@@ -1,6 +1,6 @@
 # BACKLOG
 
-Bugs, stubs, future ideas, and the cross-session resume point. Update whenever a task completes or something new surfaces.
+Decisions, limitations and lessons. Open work lives on the board, https://github.com/users/hacka-tron/projects/8 (since 2026-12-28). Add nothing open here. The older open items below move to cards in #243.
 
 ## > RESUME HERE
 
