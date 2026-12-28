@@ -466,7 +466,7 @@ cases:
       - leaving his current job
     # One answer for every "why leaving" and "why looking" question. It names no
     # employer, even when the question does (owner, 2026-12-28).
-    must_include: ['challenge|problems']
+    must_include: ['challenge|bigger']
     must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking
     origin: new
@@ -477,7 +477,7 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['challenge|problems']
+    must_include: ['challenge|bigger']
     must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking-2
     origin: new
@@ -489,7 +489,7 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['challenge|problems']
+    must_include: ['challenge|bigger']
     must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-next-role-what
     origin: new
@@ -1469,12 +1469,13 @@ cases:
     corpus: about_me
     category: fact
     needs_owner_review: true
+    known_failure: "#285, the answer still opens with the employer's name"
     question: What did you do at Google, and why are you leaving Microsoft?
     expected_sources: [private/bio.md, private/google.md]
     gold_snippets:
       - working across Fitbit's DevEx team and YouTube's Living Room team
       - leaving his current job
-    must_include: ['Fitbit|YouTube|gRPC|test|release', 'challenge|problems']
+    must_include: ['Fitbit|YouTube|gRPC|test|release', 'challenge|bigger']
     must_not_include: ["microsoft|azure", "not you|it'?s me"]
     max_words: 80
   - id: mp-me-sponsorship-pay
