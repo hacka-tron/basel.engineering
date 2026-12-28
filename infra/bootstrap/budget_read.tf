@@ -62,6 +62,8 @@ data "aws_iam_policy_document" "budget_read" {
 
   # The credits left on the account (hacka-tron/bagel.stream#27). AWS defines no
   # resource type for this read-only action, so "*" is its narrowest form.
+  # The reply also carries the account number and the plan's type, status and end
+  # date, so the workflow must keep only the fields it shows.
   statement {
     sid       = "ReadCreditsLeft"
     effect    = "Allow"
