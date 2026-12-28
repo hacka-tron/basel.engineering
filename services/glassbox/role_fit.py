@@ -88,20 +88,22 @@ def role_fit_hint(question: str, unused: str = "") -> str:
             f'"{work}" with the one or two pieces of work that show most responsibility.'
         )
     else:
+        frontend = _FRONTEND.search(question)
+        project = "In my personal project <Project> I <built something of that kind>."
         shapes = (
-            f'If a source describes work of that very kind, answer like "Yes. {work}" or "Yes. In '
-            'my personal project <Project> I <built something of that kind>." with one to three '
-            "such pieces of work. If no source does, never stretch other work to fit, however "
-            "impressive: answer like "
+            f'If a source describes work of that very kind, answer like "Yes. {work}" '
+            # With this shape too, the model moved an employer's dashboards to a personal project.
+            + ("" if frontend else f'or "Yes. {project}" ')
+            + "with one to three such pieces of work. If no source does, never stretch other work "
+            "to fit, however impressive: answer like "
         )
         if _SOFTWARE.search(question):
             shapes += f'"Not as my main job, but {_NEAREST}"'
         else:
             shapes += '"Not really, that isn\'t my field. I <what I do, in plain words>."'
-        if _FRONTEND.search(question):
+        if frontend:
             shapes += (
-                " This job has frontend work, so name the user interfaces I built at a company, "
-                "or in a personal project if no source shows any at a company, not backend "
+                " This job has frontend work, so name the user interfaces I built, not backend "
                 "services."
             )
     return (
