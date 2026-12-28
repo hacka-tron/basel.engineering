@@ -3,7 +3,7 @@ title: CryptoKing
 one_liner: My first website, coded by hand before AI. A game for trading crypto with fake money.
 kind: personal
 year: 2018
-order: 3
+order: 4
 stack: [Angular, Node.js, Express, MongoDB, TypeScript, AWS Lambda]
 links:
   live: https://cryptoking.fyi
