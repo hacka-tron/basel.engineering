@@ -1302,8 +1302,8 @@ async def _stream(
             intent_task = intent_task or asyncio.create_task(budgeted_intent())
             try:
                 intent_kind, intent_tokens = await asyncio.wait_for(intent_task, _INTENT_WAIT_S)
-            except TimeoutError:
-                LOGGER.warning("Intent for %s timed out", request_id)
+            except Exception:  # too slow, or no budget check: the sources' reply stands
+                LOGGER.warning("No intent for %s", request_id, exc_info=True)
                 intent_kind = UNKNOWN
             timings["intent_wait"] = round((time.monotonic() - waited) * 1000)
         return intent_kind

@@ -174,7 +174,7 @@ def test_every_published_project_is_known():
 # --- failures ------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("why", ["error", "timeout", "no budget", "unknown label"])
+@pytest.mark.parametrize("why", ["error", "timeout", "no budget", "budget error", "unknown label"])
 def test_a_missing_intent_answers_from_the_sources_and_is_never_cached(
     harness,  # noqa: F811
     monkeypatch,
@@ -185,14 +185,24 @@ def test_a_missing_intent_answers_from_the_sources_and_is_never_cached(
         "error": IntentLLM(RuntimeError("intent model unavailable")),
         "timeout": IntentLLM("interview", delay=5),
         "no budget": IntentLLM("interview"),
+        "budget error": IntentLLM("interview"),
         "unknown label": IntentLLM("Sure! That is a greeting."),
     }[why]
     harness["budget"].allow_rewrite = why != "no budget"
+    if why == "budget error":
+        reserve = harness["budget"].reserve
+
+        async def broken(*, units=4):
+            if units == 1:
+                raise ConnectionError("no redis")
+            return await reserve(units=units)
+
+        monkeypatch.setattr(harness["budget"], "reserve", broken)
     assert _ask(harness, "blorp", llm, score=FAR)[0] == ANSWER
     # Cached, it would reach the next visitor without an intent call for 24 hours.
     assert harness["cache"].puts == 0
     assert harness["saved"][0]["timings"]["intent_missing"] == 1
-    assert llm.intents == (0 if why == "no budget" else 1)
+    assert llm.intents == (0 if "budget" in why else 1)
     assert llm.cancelled is (why == "timeout")
 
 
