@@ -81,6 +81,27 @@ cases:
       - The website is Next.js and the API is FastAPI on PostgreSQL
     must_include: ['FastAPI', 'Next\.js', 'Postgre']
     must_not_include: ['\bRAG\b', 'Redis', 'Bedrock']
+  - id: me-portfolio-fangchain
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: What is Fangchain?
+    expected_sources: [corpus/portfolio/fangchain.md]
+    gold_snippets:
+      - You are Jex, a street boxer crossing the Gloam
+    must_include: ['card', 'combo']
+  - id: me-portfolio-fangchain-balance
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: How did you balance Fangchain?
+    expected_sources: [corpus/portfolio/fangchain.md]
+    gold_snippets:
+      - I had bots of different skill play thousands of runs
+    must_include: ['bots?|simulat']
+    must_not_include: ['\bRAG\b', 'Redis', 'Bedrock']
   - id: me-portfolio-cryptoking
     origin: new
     corpus: about_me
