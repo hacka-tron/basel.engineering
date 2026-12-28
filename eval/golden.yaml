@@ -959,7 +959,7 @@ cases:
     question: Are you a fit for a UI engineer role?
     expected_sources: [private/google.md, private/skills.md]
     gold_snippets: [React]
-    must_include: ['React|Storybook|front-?end|full-?stack|dashboard|interface']
+    must_include: ['React|front-?end|full-?stack|dashboard|interface']
     must_not_include: ["not my field|isn't my field"]
     max_words: 80
   - id: me-fit-mobile
