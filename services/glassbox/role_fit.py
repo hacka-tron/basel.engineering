@@ -61,14 +61,15 @@ def role_fit_hint(question: str) -> str:
     """The line the answer prompt ends with, or "" for any other question."""
     if not is_role_fit_question(question):
         return ""
+    # One slot per answer shape: a second one ("In <that job> I also <another thing>") made the
+    # model credit one employer's results to another, or to a personal project.
     return (
         "\nThis asks whether I fit a kind of job. The work I have done answers it, never the "
         "roles I am looking for. If a source describes work of that very kind, answer like "
-        '"Yes. At <Company> I <built or ran one thing of that kind>, with <its result>. In <that '
-        'job or project> I also <another such thing>." or "Yes. In my personal project <Project> '
-        'I <built something of that kind>." If no source does, never stretch other work to fit, '
-        "however impressive: answer like \"Not really, that isn't my field. I <what I do, in "
-        'plain words>." Keep '
-        "it to two or three short, plain sentences, with no list of technologies, and claim "
-        "nothing the sources don't say.\n"
+        '"Yes. At <Company> I <built or ran something of that kind, with its result>." or '
+        '"Yes. In my personal project <Project> I <built something of that kind>." with one to '
+        "three such pieces of work. If no source does, never stretch other work to fit, however "
+        "impressive: answer like \"Not really, that isn't my field. I <what I do, in plain "
+        'words>." Keep it to two or three short, plain sentences, with no list of technologies, '
+        "and claim nothing the sources don't say.\n"
     )
