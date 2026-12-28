@@ -5,25 +5,25 @@ kind: personal
 year: 2026
 order: 3
 stack: [TypeScript, Three.js, WebGL, Vite, Vitest]
-cover: fangchain/cover.webp
+cover: fangchain/cover.jpg
 visuals:
-  - src: fangchain/combo.webp
+  - src: fangchain/combo.jpg
     alt: A Fangchain fight at night with a three card combo running, one opponent knocked into the air and a hand of cards below
     caption: Three cards in, and the clock is running for the next one.
     aspect: "16/10"
-  - src: fangchain/hit.webp
+  - src: fangchain/hit.jpg
     alt: Jex landing a punch on the Butcher in front of a cheering crowd on Ember Row
     caption: Every card is a move you see land.
     aspect: "16/10"
-  - src: fangchain/map.webp
+  - src: fangchain/map.jpg
     alt: The Fangchain map with branching paths of fights, unknown events, rest stops and loot leading to the boss Bog
     caption: Pick a path to the boss.
     aspect: "16/10"
-  - src: fangchain/reward.webp
+  - src: fangchain/reward.jpg
     alt: Reward screen after a won fight with coins and a choice of three new cards
     caption: Learn a new move after each fight.
     aspect: "16/10"
-  - src: fangchain/story.webp
+  - src: fangchain/story.jpg
     alt: An event where Jex meets the Old Champ and picks one of three answers
     caption: Not everyone you meet wants to fight.
     aspect: "16/10"
