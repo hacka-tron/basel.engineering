@@ -263,6 +263,22 @@ def test_index_text_is_a_preface_then_the_body():
     )
 
 
+@pytest.mark.parametrize(
+    ("link", "shown"),
+    [
+        ("[play.example.com/x](https://play.example.com/x)", "play.example.com/x"),
+        ("[play.example.com](https://play.example.com/)", "play.example.com"),
+        ("[the notes](https://notes.example.com)", "the notes (https://notes.example.com)"),
+        ("[play](https://play.example.com/x)", "play (https://play.example.com/x)"),
+        ("[example.com](https://example.com/x)", "example.com (https://example.com/x)"),
+        ("[the\nnotes](https://notes.example.com)", "the notes (https://notes.example.com)"),
+    ],
+)
+def test_index_text_shows_body_links_as_plain_text(link, shown):
+    text = index_text(parse_project(doc(BASE, body=f"## Play\n\nSee {link}."), "jobpilot"))
+    assert text.endswith(f"See {shown}.\n")
+
+
 def test_index_text_without_links_or_body():
     text = index_text(parse_project(doc({**BASE, "kind": "freelance"}, body=""), "jobpilot"))
     assert text.endswith("- Kind: Freelance project\n- Year: 2026\n- Stack: React\n")

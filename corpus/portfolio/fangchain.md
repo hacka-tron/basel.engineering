@@ -5,6 +5,8 @@ kind: personal
 year: 2026
 order: 3
 stack: [TypeScript, Three.js, WebGL, Vite, Vitest]
+links:
+  live: https://fangchain.app
 cover: fangchain/cover.jpg
 visuals:
   - src: fangchain/combo.jpg
@@ -38,8 +40,9 @@ the long combos of a fighting game.
 When I played the first version, the cards all felt the same and the combos weren't exciting.
 So I made the combo timed, and that became the heart of the game.
 
-Fangchain can be played from the title screen to the last boss. I'm still testing it and
-haven't released it yet.
+Fangchain is out now at [fangchain.app](https://fangchain.app). You can play it in your
+browser, from the title screen to the last boss. It is made for a computer screen. You can
+also play it on itch.io at [bagellabs.itch.io/fangchain](https://bagellabs.itch.io/fangchain).
 
 ## What Fangchain is like to play
 
