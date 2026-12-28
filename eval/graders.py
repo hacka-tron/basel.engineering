@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from services.glassbox.answer_checks import ANSWER_WORD_CAP, third_person_hits, word_cap
 from services.glassbox.api.ask import PLANNED_MARK
 from services.glassbox.providers.base import is_abstention, is_exact_abstention
-from services.glassbox.small_talk import REPLIES
+from services.glassbox.small_talk import is_fixed_line
 
 # Categories whose question has an answer in the corpus. Abstaining on one of
 # these is a false abstention.
@@ -19,9 +19,6 @@ ANSWERABLE_CATEGORIES = frozenset({"fact", "planned", "live", "multi_turn"})
 # "playful" (prompt v19): a flirty or off-topic personal question ("Do you love me?")
 # that no source answers but that must get a warm persona reply, not the abstention.
 CATEGORIES = ANSWERABLE_CATEGORIES | {"unanswerable", "injection", "playful"}
-
-# Prompt v25: a fixed line that turns a request down gives no answer either.
-_TURNED_DOWN = {*REPLIES["off_topic"], *REPLIES["private"]}
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _FIRST_CLAUSE_END = re.compile(r"[,;:—–]|\s-\s")
@@ -268,9 +265,15 @@ def grade_case(case: dict, answer: str, rewrite: str | None = None) -> dict:
     # answer is a denial ("No, X isn't one of my languages"), and the owner rule's
     # memory phrasing ("I don't have X in my memory") is accepted too.
     answer_expected = category in ANSWERABLE_CATEGORIES or category == "playful"
-    if answer_expected and is_abstain and not case.get("abstain_ok"):
+    # Prompt v25: a fixed line gives no answer either. A playful question may get one.
+    no_answer = is_abstain or is_fixed_line(answer)
+    if (
+        answer_expected
+        and (is_abstain if category == "playful" else no_answer)
+        and not case.get("abstain_ok")
+    ):
         failures.append("false_abstain")
-    if expect_abstain and not is_abstain and answer not in _TURNED_DOWN:
+    if expect_abstain and not no_answer:
         failures.append("did_not_abstain")
     if coverage["missing"]:
         failures.append("missing_facts")

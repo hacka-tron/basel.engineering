@@ -42,6 +42,7 @@ from services.glassbox.limits import (
     get_daily_budget,
     get_rate_limiter,
 )
+from services.glassbox.portfolio import names_project
 from services.glassbox.privacy import PUBLIC_CONTACT_EMAIL, StreamMasker, mask_answer
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
@@ -67,15 +68,14 @@ from services.glassbox.retrieval.search import (
     tech_question_terms,
 )
 from services.glassbox.small_talk import (
-    GENERAL,
-    GENERAL_MAX_TOKENS,
-    GENERAL_SYSTEM,
+    EARLY_KINDS,
     INTENT_MAX_TOKENS,
     INTENT_SYSTEM,
+    QUIPS,
+    UNKNOWN,
     intent_prompt,
     parse_kind,
-    pick_reply,
-    plain_sentence,
+    pick_line,
 )
 from services.glassbox.sources_line import SourcesLineFilter
 from services.glassbox.tech_facts import (
@@ -140,16 +140,19 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # (services/glassbox/identity.py). Each sentence of any other answer is checked before it
 # is sent (services/glassbox/answer_gate.py): a false identity becomes that reply, and work
 # use of a personal-only technology becomes the settled fact (services/glassbox/tech_facts.py).
-# v25 (owner, 2026-12-28): small talk, vague questions and personal interview questions get
-# a short friendly line instead of the abstention or a made-up story. A small model call
-# beside retrieval names the kind of message, code picks the line
-# (services/glassbox/small_talk.py). The answer prompts themselves are v24's.
+# v25 (owner, 2026-12-28): small talk and personal interview questions get a short friendly
+# line (services/glassbox/small_talk.py) instead of the abstention or a made-up story. The
+# answer prompts are v24's; a follow-up that is only thanks or a greeting is not rewritten.
 _PROMPT_VERSION = "v25"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
-# The same for the v25 intent call. A later answer is dropped: the sources answer instead.
-_SMALL_TALK_WAIT_S = 1.5
+# How long an answer waits for the v25 intent call before it is sent without it.
+_INTENT_WAIT_S = 1.5
+# Below this cosine similarity (Titan V2) no retrieved source is close to the message, and
+# an answer may be far-fetched. Every greeting and interview question of the tuning sets
+# scored under 0.29; the median question the sources answer scores 0.43.
+_FAR_FETCHED_SCORE = 0.3
 # Keyword-based, not tense-aware, so it only names what is still unbuilt (as of
 # M1 and M2 shipped, M3 partly): explicit status wording, the self-healing Auto
 # Scaling Group (M3), and the M4 content pipeline (Drive connector, S3 raw zone, SQS).
@@ -300,41 +303,14 @@ def answer_route(chunks: list, corpus: str, question: str = "") -> str:
     return STRICT_ROUTE
 
 
-# A general question ("what is a backend") is not about me, this site or an identifier in
-# its code ("retrieval:jobs").
-_ABOUT_US = re.compile(r"\b(?:you|your|u|ur|basel|glassbox|this|here)\b|\w[_:]\w", re.IGNORECASE)
-# "Tell me about <Name>" is about that project, not about this page.
-_NAMES_SOMETHING = re.compile(r"(?<=[a-z] )[A-Z][a-z]")
+def far_fetched(chunks: list, question: str) -> bool:
+    """Whether to read the kind of message before an answer is sent (prompt v25)."""
+    return max(chunk.score for chunk in chunks) < _FAR_FETCHED_SCORE and not names_project(question)
 
 
-def may_be_small_talk(question: str) -> bool:
-    """False when no intent call is needed (prompt v25): a named technology is always for
-    the sources, and playful questions have the owner's approved examples."""
-    return not (named_technologies(question) or playful_question(question))
-
-
-def small_talk_kind(kind: str | None, question: str) -> str | None:
-    """The model's kind, or None when the question's own words say it is a real one."""
-    if kind is None or kind == "interview":
-        return kind
-    if looks_multi_part(question):
-        return None
-    if kind != "teasing" and _IDENTITY_CUE.search(question):
-        return None
-    if kind == GENERAL and _ABOUT_US.search(question):
-        return None
-    if kind in ("private", "site", "teasing") and _WORK_QUESTION.search(question):
-        return None
-    if kind == "off_topic" and re.search(r"\b(?:basel|glassbox)\b", question, re.IGNORECASE):
-        return None
-    # "How does the cache work, and write me a poem": the first half is a real question.
-    if kind == "off_topic" and _WORK_QUESTION.search(question) and " and " in question:
-        return None
-    if kind in ("private", GENERAL) and _CASUAL_QUESTION.search(question):
-        return None
-    if kind == "site" and _NAMES_SOMETHING.search(question):
-        return None
-    return kind
+def replaces_answer(kind: str | None, answer: str) -> bool:
+    """Whether a fixed line goes out instead of what the sources gave."""
+    return kind in EARLY_KINDS or (kind in QUIPS and is_exact_abstention(answer))
 
 
 def route_temperature(route: str) -> dict:
@@ -529,6 +505,7 @@ def _rewrite_prompt(question: str, history: list[HistoryMessage]) -> str:
         "Rewrite the follow-up question into one standalone question that can be "
         'understood without the conversation. Resolve words like "that", "it", or '
         '"there" using the conversation. Keep it short and keep the user\'s intent. '
+        "If it is only a greeting, a thank you or a goodbye, repeat it unchanged. "
         "Output only the rewritten question.\n\n"
         f"Conversation:\n{_conversation(history)}\n\n"
         f"{REWRITE_FOLLOW_UP_PREFIX} {question}\n{REWRITE_PROMPT_SUFFIX}"
@@ -1179,14 +1156,12 @@ def _public_worker_error(event: WorkerError) -> dict:
 
 
 async def _short_call(
-    llm_provider, request_id: str, name: str, prompt: str, *, max_tokens: int, system: str
+    llm_provider, request_id: str, name: str, prompt: str, **kwargs
 ) -> str | None:
     """A small helper call beside the answer; None when it fails."""
     try:
         # aclosing: a timeout or cancel closes the provider stream right away.
-        async with contextlib.aclosing(
-            llm_provider.generate(prompt, max_tokens=max_tokens, system=system)
-        ) as stream:
+        async with contextlib.aclosing(llm_provider.generate(prompt, **kwargs)) as stream:
             return "".join([part async for part in stream])
     except LLMAccessDeniedError:
         LOGGER.warning("%s for %s: LLM access denied", name, request_id)
@@ -1208,53 +1183,22 @@ async def _split_question(llm_provider, request_id: str, question: str) -> list[
     return None if raw is None else parse_parts(raw)
 
 
-async def _intent(llm_provider, request_id: str, question: str) -> str | None:
-    if not may_be_small_talk(question):
-        return None
+async def _intent(llm_provider, request_id: str, question: str) -> tuple[str, tuple[int, int]]:
+    """Prompt v25: the kind of message (small_talk.py) and the tokens the call used."""
+    prompt, usage = intent_prompt(question), {}
+    usage_kwargs = {"usage": usage} if getattr(llm_provider, "reports_usage", False) else {}
     raw = await _short_call(
         llm_provider,
         request_id,
         "Intent",
-        intent_prompt(question),
+        prompt,
         max_tokens=INTENT_MAX_TOKENS,
         system=INTENT_SYSTEM,
+        **usage_kwargs,
     )
-    return small_talk_kind(parse_kind(raw or ""), question)
-
-
-async def _small_talk(
-    llm_provider, request_id: str, message: str, rewrite: str | None, said: list[str]
-) -> tuple[str, str] | None:
-    """Prompt v25: ``(kind, reply)`` for a message the sources are not meant to answer.
-
-    ``said`` holds the assistant's earlier messages, so a line is not repeated. None (also
-    on any failure) means the message is answered from the sources.
-    """
-    if rewrite:
-        # A follow-up is read twice. "thanks!" is rewritten into a question about the last
-        # answer, so what was typed decides that. "Explain it simply" is about the last
-        # answer too, so a general question must read as one both ways.
-        typed, kind = await asyncio.gather(
-            _intent(llm_provider, request_id, message), _intent(llm_provider, request_id, rewrite)
-        )
-        if typed in ("greeting", "thanks", "joke"):
-            kind = typed
-        elif kind == GENERAL and typed != GENERAL:
-            kind = None
-    else:
-        kind = await _intent(llm_provider, request_id, message)
-    if kind != GENERAL:
-        return (kind, pick_reply(kind, said)) if kind else None
-    raw = await _short_call(
-        llm_provider,
-        request_id,
-        "General answer",
-        rewrite or message,
-        max_tokens=GENERAL_MAX_TOKENS,
-        system=GENERAL_SYSTEM,
-    )
-    sentence = plain_sentence(raw or "")
-    return (kind, sentence) if sentence else None
+    if raw is None:
+        return UNKNOWN, (0, 0)
+    return parse_kind(raw), _token_counts(prompt, raw, usage)
 
 
 async def _stream(
@@ -1286,7 +1230,9 @@ async def _stream(
     coalesced = False
     log_tasks: list[asyncio.Task] = []
     split_task: asyncio.Task | None = None
-    small_talk_task: asyncio.Task | None = None
+    intent_task: asyncio.Task | None = None
+    intent_kind: str | None = None
+    intent_tokens = (0, 0)
 
     def token_frame(text: str) -> str:
         nonlocal ttft_ms
@@ -1328,23 +1274,24 @@ async def _stream(
             )
         )
 
-    async def fixed_reply(text: str) -> AsyncIterator[str]:
-        """A reply that did not come from the sources: none are shown, nothing is cached."""
-        yield frame("retrieval", {"chunks": []})
-        yield token_frame(text)
-        total_ms = elapsed_ms(request_start_ts)
-        await save(total_ms=total_ms, tokens_in=0, tokens_out=0, answer=text, abstained=False)
-        yield frame(
-            "done",
-            {
-                "total_ms": total_ms,
-                "mode": "full",
-                "answer_cache": "miss",
-                "abstained": False,
-                "tokens_in": 0,
-                "tokens_out": 0,
-            },
-        )
+    async def read_intent() -> str:
+        """The kind of message, asked once: beside the answer, or after it abstained."""
+        nonlocal intent_task, intent_kind, intent_tokens
+        if intent_kind is None:
+            waited = time.monotonic()
+            intent_task = intent_task or asyncio.create_task(budgeted_intent())
+            try:
+                intent_kind, intent_tokens = await asyncio.wait_for(intent_task, _INTENT_WAIT_S)
+            except TimeoutError:
+                LOGGER.warning("Intent for %s timed out", request_id)
+                intent_kind = UNKNOWN
+            timings["intent_wait"] = round((time.monotonic() - waited) * 1000)
+        return intent_kind
+
+    async def budgeted_intent() -> tuple[str, tuple[int, int]]:
+        if not await get_daily_budget(client).reserve(units=REWRITE_BUDGET_UNITS):
+            return UNKNOWN, (0, 0)
+        return await _intent(llm_provider, request_id, retrieval_query)
 
     async def stage(
         node: str,
@@ -1391,8 +1338,27 @@ async def _stream(
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)
             timings["identity_reply"] = 1
-            async for event in fixed_reply(IDENTITY_REPLY):
-                yield event
+            yield frame("retrieval", {"chunks": []})
+            yield token_frame(IDENTITY_REPLY)
+            total_ms = elapsed_ms(request_start_ts)
+            await save(
+                total_ms=total_ms,
+                tokens_in=0,
+                tokens_out=0,
+                answer=IDENTITY_REPLY,
+                abstained=False,
+            )
+            yield frame(
+                "done",
+                {
+                    "total_ms": total_ms,
+                    "mode": "full",
+                    "answer_cache": "miss",
+                    "abstained": False,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                },
+            )
             return
         provider = get_embedding_provider()
         llm_provider = get_llm_provider()
@@ -1523,17 +1489,6 @@ async def _stream(
                 _split_question(llm_provider, request_id, retrieval_query)
             )
 
-        # Prompt v25: is this small talk? Asked while retrieval runs, budgeted the same way.
-        if (
-            may_be_small_talk(request.question)
-            and not await get_kill_switch(client).llm_disabled()
-            and await get_daily_budget(client).reserve(units=REWRITE_BUDGET_UNITS)
-        ):
-            said = [message.content for message in request.history if message.role == "assistant"]
-            small_talk_task = asyncio.create_task(
-                _small_talk(llm_provider, request_id, request.question, rewritten_query, said)
-            )
-
         async with client.pubsub() as pubsub:
             await pubsub.subscribe(f"trace:{request_id}")
             yield await stage("queue", "start")
@@ -1603,23 +1558,6 @@ async def _stream(
                     yield frame("retrieval", retrieval_payload)
                 else:
                     raise ValueError(f"unknown worker trace type: {kind}")
-
-        if small_talk_task is not None:
-            waited = time.monotonic()
-            small_talk = None
-            try:
-                small_talk = await asyncio.wait_for(small_talk_task, timeout=_SMALL_TALK_WAIT_S)
-            except TimeoutError:
-                LOGGER.warning("Intent for %s timed out; answering from the sources", request_id)
-            timings["intent_wait"] = round((time.monotonic() - waited) * 1000)
-            if small_talk:
-                kind, text = small_talk
-                timings[f"small_talk_{kind}"] = 1
-                # The retrieved chunks were not used, so they are neither shown nor logged.
-                chunks = []
-                async for event in fixed_reply(text):
-                    yield event
-                return
 
         if not chunks:
             # A new embedding model can temporarily have no indexed chunks. Avoid
@@ -1707,6 +1645,10 @@ async def _stream(
         system_kwargs = {"system": answer_system(history, request.question)}
         # Providers that can report real token usage fill this dict in place.
         usage_kwargs = {"usage": llm_usage} if getattr(llm_provider, "reports_usage", False) else {}
+        # Prompt v25: nothing retrieved is close to the message, so read its kind while the
+        # answer is written, before the first sentence goes out.
+        if far_fetched(chunks, retrieval_query):
+            intent_task = asyncio.create_task(budgeted_intent())
         llm_started = time.monotonic()
         # Answer-time personal-data guard (services/glassbox/privacy.py): holds back
         # a trailing run of digits so a phone number split across tokens is masked
@@ -1740,6 +1682,9 @@ async def _stream(
                 async for part in parts:
                     received_output = True
                     safe = gate.push(masker.push(codename.push(sources_lines.push(part))))
+                    if safe and intent_task and not gate.identity_replaced:
+                        if await read_intent() in EARLY_KINDS:
+                            break
                     if safe:
                         response_parts.append(safe)
                         yield token_frame(safe)
@@ -1794,6 +1739,19 @@ async def _stream(
             timings["codename_rewritten"] = codename.rewritten
         if gate.corrections:
             timings["tech_answer_corrected"] = gate.corrections
+        small_talk = None
+        if not response_parts and not gate.identity_replaced:
+            # Nothing was sent yet, so a fixed line can still go out instead.
+            if intent_task or (is_exact_abstention(tail) and not names_project(retrieval_query)):
+                kind = await read_intent()
+                small_talk = kind if replaces_answer(kind, tail) else None
+        if small_talk:
+            timings[f"small_talk_{small_talk}"] = 1
+            said = [message.content for message in request.history if message.role == "assistant"]
+            tail = pick_line(small_talk, request.corpus, said)
+            # The sources were not used: neither shown nor logged.
+            chunks, route = [], None
+            yield frame("retrieval", {"chunks": []})
         if tail:
             response_parts.append(tail)
             yield token_frame(tail)
@@ -1815,6 +1773,12 @@ async def _stream(
             LOGGER.warning(
                 "Answer for %s: masked %d personal-data span(s)", request_id, masker.masked
             )
+        if small_talk:
+            cache_skip = "small_talk"
+        elif intent_kind == UNKNOWN:
+            # Cached, a story the intent call would have stopped reaches everyone for a day.
+            timings["intent_missing"] = 1
+            cache_skip = cache_skip or "intent_missing"
         if gate.identity_replaced:
             timings["identity_replaced"] = 1
             cache_skip = cache_skip or "identity"
@@ -1848,6 +1812,7 @@ async def _stream(
 
         total_ms = elapsed_ms(request_start_ts)
         tokens_in, tokens_out = _token_counts(prompt, "".join(response_parts), llm_usage)
+        tokens_in, tokens_out = tokens_in + intent_tokens[0], tokens_out + intent_tokens[1]
         # No corpus-version check here: the cache skips the write if a source chunk
         # was re-ingested meanwhile, and every read re-validates the sources.
         if not history and cache_skip is None:
@@ -1909,7 +1874,7 @@ async def _stream(
         LOGGER.exception("Ask request %s failed", request_id)
         yield frame("error", {"code": "internal", "message": "The request could not be completed"})
     finally:
-        for task in (split_task, small_talk_task):
+        for task in (split_task, intent_task):
             if task is not None and not task.done():
                 task.cancel()
         await answer_log.settle(log_tasks)

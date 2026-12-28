@@ -1,7 +1,9 @@
 """Prompt v25 (cards #239 and #273): small talk and personal interview questions.
 
-The model only names the kind of message, so it is scripted here. Which kind the real one
-names is measured by the visitor questions (eval/README.md).
+A fixed line may replace "I don't know", never an answer from the sources. The exception is
+a short list of kinds, read only when nothing retrieved is close to the message. The model
+names the kind, so it is scripted here; which kind the real one names is measured by the
+visitor questions (eval/README.md).
 """
 
 import asyncio
@@ -11,260 +13,263 @@ import pytest
 
 from eval import run_answers
 from eval.graders import grade_case
-from eval.visitor import load_questions, nudges
+from eval.visitor import NUDGE_MAX_WORDS, load_questions, nudges, score_rows
 from services.glassbox import small_talk
 from services.glassbox.answer_checks import third_person_hits
 from services.glassbox.api import ask
 from services.glassbox.identity import IDENTITY_REPLY, false_identity
+from services.glassbox.portfolio import names_project
 from services.glassbox.privacy import PUBLIC_CONTACT_EMAIL
-from services.glassbox.providers.base import is_abstention
+from services.glassbox.providers.base import ABSTENTION_ANSWER, is_abstention
 from services.glassbox.providers.fake import FakeEmbeddingProvider
-from services.glassbox.small_talk import INTENT_SYSTEM, REPLIES, pick_reply, plain_sentence
+from services.glassbox.small_talk import (
+    EARLY_KINDS,
+    INTENT_SYSTEM,
+    OFFERS,
+    QUIPS,
+    is_fixed_line,
+    pick_line,
+)
 from services.tests.test_ask_endpoint import events
 from services.tests.test_ask_history import HISTORY, RecordingLLM, harness  # noqa: F401
 
-LINES = [(kind, line) for kind, lines in REPLIES.items() for line in lines]
-SENTENCE = "A widget is a small part that does one job."
+LATE_KINDS = sorted(set(QUIPS) - EARLY_KINDS)
+LINES = [
+    (kind, corpus, f"{quip} {offer}")
+    for kind, quips in QUIPS.items()
+    for quip in quips
+    for corpus, offers in OFFERS.items()
+    for offer in offers
+]
+ANSWER = "I built a widget that saves everyone an hour a day."
 
 
 class IntentLLM(RecordingLLM):
-    """Names ``kind`` for the intent call and writes ``sentence`` for a general question."""
+    """Names ``kind`` for the intent call and gives ``answer`` from the sources."""
 
-    def __init__(self, kind="real", sentence=SENTENCE, delay=0):
+    reports_usage = True
+
+    def __init__(self, kind="real", answer=ANSWER, delay=0):
         super().__init__()
-        self.kind, self.sentence, self.delay = kind, sentence, delay
+        self.kind, self.answer, self.delay = kind, answer, delay
         self.cancelled = False
 
-    async def generate(self, prompt, *, max_tokens, system=None):
-        if system not in (INTENT_SYSTEM, small_talk.GENERAL_SYSTEM):
-            async for part in super().generate(prompt, max_tokens=max_tokens, system=system):
-                yield part
-            return
+    async def generate(self, prompt, *, max_tokens, system=None, usage=None):
         self.calls.append({"prompt": prompt, "max_tokens": max_tokens, "system": system})
-        try:
-            await asyncio.sleep(self.delay)
-        except asyncio.CancelledError:
-            self.cancelled = True
-            raise
-        if isinstance(self.kind, Exception):
-            raise self.kind
-        yield self.named(prompt) if system == INTENT_SYSTEM else self.sentence
-
-    def named(self, prompt):
-        return self.kind
-
-    def count(self, system):
-        return sum(call["system"] == system for call in self.calls)
+        if system == INTENT_SYSTEM:
+            try:
+                await asyncio.sleep(self.delay)
+            except asyncio.CancelledError:
+                self.cancelled = True
+                raise
+            if isinstance(self.kind, Exception):
+                raise self.kind
+            usage.update(inputTokens=700, outputTokens=2)
+            yield self.kind
+        elif max_tokens == 60:
+            yield self.rewrite
+        else:
+            usage.update(inputTokens=3000, outputTokens=20)
+            for word in re.findall(r"\S+\s*", self.answer):
+                yield word
 
     @property
-    def source_answers(self):
-        return sum("numbered sources" in (call["system"] or "") for call in self.calls)
+    def intents(self):
+        return sum(call["system"] == INTENT_SYSTEM for call in self.calls)
 
 
-def _ask(harness, question, llm, *, history=None, **kwargs):  # noqa: F811
+def _ask(harness, question, llm, *, score=0.8, history=None, **kwargs):  # noqa: F811
     harness["llm"] = llm
+    harness["redis"].chunk["score"] = score
     stream = events(harness["post"](question=question, history=history, **kwargs))
     return "".join(data["text"] for name, data in stream if name == "token"), stream
 
 
-# --- the request flow -------------------------------------------------------------
+FAR, NEAR = 0.1, 0.8  # how close the best retrieved source is to the message
+
+
+# --- an answer from the sources is never replaced ------------------------------------
+
+
+@pytest.mark.parametrize("kind", list(QUIPS))
+def test_a_question_close_to_a_source_makes_no_intent_call(harness, kind):  # noqa: F811
+    llm = IntentLLM(kind)
+    assert _ask(harness, "blorp", llm, score=NEAR)[0] == ANSWER
+    assert llm.intents == 0
+    assert harness["budget"].reservations == [4]
+    assert harness["cache"].puts == 1
+
+
+@pytest.mark.parametrize("kind", ["real", *LATE_KINDS])
+def test_a_late_kind_never_replaces_an_answer(harness, kind):  # noqa: F811
+    llm = IntentLLM(kind)
+    assert _ask(harness, "blorp", llm, score=FAR)[0] == ANSWER
+    assert llm.intents == 1
+    assert harness["cache"].puts == 1
 
 
 @pytest.mark.parametrize("corpus", ["about_me", "about_system"])
-@pytest.mark.parametrize("kind", list(REPLIES))
-def test_each_kind_gets_one_of_its_lines_and_nothing_from_the_sources(harness, kind, corpus):  # noqa: F811
+@pytest.mark.parametrize("kind", list(QUIPS))
+def test_every_kind_replaces_the_abstention(harness, kind, corpus):  # noqa: F811
+    llm = IntentLLM(kind, answer=ABSTENTION_ANSWER)
+    text, stream = _ask(harness, "blorp", llm, score=NEAR, corpus=corpus)
+    _check_fixed_line(harness, kind, corpus, text, stream)
+    assert llm.intents == 1
+
+
+@pytest.mark.parametrize("kind", sorted(EARLY_KINDS))
+def test_an_early_kind_replaces_a_far_fetched_answer(harness, kind):  # noqa: F811
     llm = IntentLLM(kind)
-    text, stream = _ask(harness, "blorp the florp", llm, corpus=corpus)
-    assert text in REPLIES[kind]
-    assert llm.source_answers == 0
-    # The sources found meanwhile were not used: not left on screen, not logged, not cached.
+    text, stream = _ask(harness, "blorp", llm, score=FAR)
+    _check_fixed_line(harness, kind, "about_me", text, stream)
+    assert llm.intents == 1
+
+
+def _check_fixed_line(harness, kind, corpus, text, stream):  # noqa: F811
+    assert text in [line for k, c, line in LINES if (k, c) == (kind, corpus)]
+    # The sources were not used: not left on screen, not logged, and nothing is cached.
     assert [data["chunks"] for name, data in stream if name == "retrieval"][-1] == []
     assert stream[-1][0] == "done" and stream[-1][1]["abstained"] is False
     (row,) = harness["saved"]
     assert row["answer"] == text and row["chunks"] == [] and row["route"] is None
     assert row["timings"][f"small_talk_{kind}"] == 1
     assert harness["cache"].puts == 0
-    # A quarter of an answer's budget, and no answer slot.
-    assert harness["budget"].reservations == [1]
 
 
-def test_general_question_gets_one_plain_sentence(harness):  # noqa: F811
-    llm = IntentLLM("general")
-    text, _ = _ask(harness, "what is a widget", llm)
-    assert text == SENTENCE
-    assert llm.source_answers == 0
+def test_an_abstention_on_a_real_question_stays(harness):  # noqa: F811
+    text, stream = _ask(harness, "blorp", IntentLLM("real", answer=ABSTENTION_ANSWER))
+    assert text == ABSTENTION_ANSWER and stream[-1][1]["abstained"] is True
 
 
-@pytest.mark.parametrize(
-    "llm",
-    [
-        IntentLLM("real"),
-        IntentLLM("Sure! This is a greeting."),
-        IntentLLM(""),
-        IntentLLM(RuntimeError("intent model unavailable")),
-        IntentLLM("general", sentence="I built that at my last job."),
-    ],
-)
-def test_real_question_or_failed_intent_is_answered_from_the_sources(harness, llm):  # noqa: F811
-    text, _ = _ask(harness, "what is a widget", llm)
-    assert text == "A grounded answer."
-    assert harness["cache"].puts == 1
+@pytest.mark.parametrize("answer", [ANSWER, ABSTENTION_ANSWER])
+@pytest.mark.parametrize("name", ["Widget Runway", "widgetrunway", "so whats WIDGET RUNWAY's deal"])
+def test_a_published_project_always_goes_to_the_sources(harness, monkeypatch, name, answer):  # noqa: F811
+    monkeypatch.setattr(ask, "names_project", lambda text: "runway" in text.lower())
+    llm = IntentLLM("off_topic", answer=answer)
+    assert _ask(harness, name, llm, score=FAR)[0] == answer
+    assert llm.intents == 0
 
 
-def test_slow_intent_falls_back_to_the_sources_and_is_cancelled(harness, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(ask, "_SMALL_TALK_WAIT_S", 0.05)
-    llm = IntentLLM("greeting", delay=5)
-    text, _ = _ask(harness, "blorp", llm)
-    assert text == "A grounded answer."
-    assert llm.cancelled
+def test_project_names_come_from_the_portfolio_files(tmp_path):
+    folder = tmp_path / "corpus" / "portfolio"
+    folder.mkdir(parents=True)
+    (folder / "widget-runway.md").write_text("---\ntitle: Widget Runway\ndraft: false\n---\n")
+    (folder / "gizmoking.md").write_text("---\ntitle: GizmoKing\n---\n")
+    (folder / "secret.md").write_text("---\ntitle: Hush Hush\ndraft: true\n---\n")
+    (folder / "broken.md").write_text("no front matter")
+    for text in ("Widget Runway", "widgetrunway?", "what's gizmo king", "GIZMOKING's stack"):
+        assert names_project(text, tmp_path), text
+    for text in ("runway", "widget", "hush hush", "what is a king", ""):
+        assert not names_project(text, tmp_path), text
 
 
-def test_no_intent_call_without_budget_or_with_the_model_off(harness, monkeypatch):  # noqa: F811
-    harness["budget"].allow_rewrite = False
-    llm = IntentLLM("greeting")
-    assert _ask(harness, "blorp", llm)[0] == "A grounded answer."
-    assert llm.count(INTENT_SYSTEM) == 0
+def test_every_published_project_is_known():
+    for text in ("role runway", "Buildpair?", "crypto king", "fang chain"):
+        assert names_project(text), text
 
+
+# --- failures ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("why", ["error", "timeout", "no budget", "unknown label"])
+def test_a_missing_intent_answers_from_the_sources_and_is_never_cached(
+    harness,  # noqa: F811
+    monkeypatch,
+    why,
+):
+    monkeypatch.setattr(ask, "_INTENT_WAIT_S", 0.05)
+    llm = {
+        "error": IntentLLM(RuntimeError("intent model unavailable")),
+        "timeout": IntentLLM("interview", delay=5),
+        "no budget": IntentLLM("interview"),
+        "unknown label": IntentLLM("Sure! That is a greeting."),
+    }[why]
+    harness["budget"].allow_rewrite = why != "no budget"
+    assert _ask(harness, "blorp", llm, score=FAR)[0] == ANSWER
+    # Cached, it would reach the next visitor without an intent call for 24 hours.
+    assert harness["cache"].puts == 0
+    assert harness["saved"][0]["timings"]["intent_missing"] == 1
+    assert llm.intents == (0 if why == "no budget" else 1)
+    assert llm.cancelled is (why == "timeout")
+
+
+def test_no_calls_with_the_model_off(harness, monkeypatch):  # noqa: F811
     class Off:
         async def llm_disabled(self):
             return True
 
-    harness["budget"].allow_rewrite = True
     monkeypatch.setattr(ask, "get_kill_switch", lambda client: Off())
     llm = IntentLLM("greeting")
-    _, stream = _ask(harness, "blorp", llm)
+    _, stream = _ask(harness, "blorp", llm, score=FAR)
     assert stream[-1][1]["mode"] == "retrieval_only"
     assert llm.calls == []
 
 
-def test_identity_question_keeps_its_fixed_reply_without_a_model_call(harness):  # noqa: F811
-    llm = IntentLLM("teasing")
-    assert _ask(harness, "are you a real person?", llm)[0] == IDENTITY_REPLY
+def test_identity_replies_are_never_replaced(harness):  # noqa: F811
+    llm = IntentLLM("greeting", answer="I was built by a big company far away.")
+    assert _ask(harness, "are you a real person?", llm, score=FAR)[0] == IDENTITY_REPLY
     assert llm.calls == []
+    assert _ask(harness, "blorp", llm, score=FAR)[0] == IDENTITY_REPLY
 
 
-def test_two_interview_questions_in_a_row_get_different_lines(harness):  # noqa: F811
-    for first in REPLIES["interview"]:
-        history = [
-            {"role": "user", "content": "Tell me about a failure"},
-            {"role": "assistant", "content": first},
-        ]
-        text, _ = _ask(harness, "and a conflict?", IntentLLM("interview"), history=history)
-        assert text in REPLIES["interview"] and text != first
+# --- budget and log --------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("typed", "rewritten", "reply"),
-    [
-        ("thanks", "real", "thanks"),
-        ("real", "interview", "interview"),
-        ("general", "general", None),
-        ("site", "general", "sources"),
-        ("nonsense", "real", "sources"),
-    ],
-)
-def test_follow_up_is_read_as_typed_and_as_rewritten(harness, typed, rewritten, reply):  # noqa: F811
-    class TwoReadings(IntentLLM):
-        def named(self, prompt):
-            return typed if "Message: blorp" in prompt else rewritten
-
-    llm = TwoReadings()
-    llm.rewrite = "What is a widget in simple words?"
-    text, _ = _ask(harness, "blorp", llm, history=HISTORY)
-    if reply in REPLIES:
-        assert text in REPLIES[reply]
-    else:
-        assert text == ("A grounded answer." if reply == "sources" else SENTENCE)
+def test_every_model_call_is_budgeted_and_its_tokens_are_logged(harness):  # noqa: F811
+    llm = IntentLLM("real")
+    llm.rewrite = "What is a widget?"
+    _, stream = _ask(harness, "blorp", llm, score=FAR, history=HISTORY)
+    # The rewrite, the answer and the intent call.
+    assert len(llm.calls) == 3
+    assert sorted(harness["budget"].reservations) == [1, 1, 4]
+    (row,) = harness["saved"]
+    assert (row["tokens_in"], row["tokens_out"]) == (3700, 22)
+    assert (stream[-1][1]["tokens_in"], stream[-1][1]["tokens_out"]) == (3700, 22)
 
 
-# --- what the question's own words decide -------------------------------------------
+def test_a_follow_up_is_read_as_its_standalone_rewrite(harness):  # noqa: F811
+    llm = IntentLLM("interview")
+    llm.rewrite = "Tell me about a conflict"
+    text, _ = _ask(harness, "and a conflict?", llm, score=FAR, history=HISTORY)
+    assert is_fixed_line(text)
+    (call,) = [call for call in llm.calls if call["system"] == INTENT_SYSTEM]
+    assert "Message: Tell me about a conflict ->" in call["prompt"]
 
 
-@pytest.mark.parametrize(
-    ("kind", "question"),
-    [
-        ("general", "Which gadgets do you like?"),
-        ("general", "What is widget:jobs?"),
-        ("general", "What does widget_signal do?"),
-        ("general", "Coffee or tea?"),
-        ("private", "What's your favorite color?"),
-        ("private", "Are you authorized to work in France?"),
-        ("private", "who developed you, some chatbot company?"),
-        ("site", "Tell me about Widgetry."),
-        ("site", "What tools does this page use?"),
-        ("off_topic", "How does the queue work, and also write me a poem"),
-        ("off_topic", "Can Glassbox tell the time?"),
-        ("greeting", "hi, what do you do? where do you live?"),
-    ],
-)
-def test_a_real_question_is_never_small_talk(kind, question):
-    assert ask.small_talk_kind(kind, question) is None
+def test_the_rewrite_leaves_thanks_alone():
+    prompt = ask._rewrite_prompt("thanks!", [ask.HistoryMessage(**HISTORY[0])])
+    assert "only a greeting, a thank you or a goodbye" in prompt
 
 
-@pytest.mark.parametrize(
-    ("kind", "question"),
-    [
-        ("interview", "Describe a stressful day at work and how you handled it"),
-        ("teasing", "are you smarter than chatgpt"),
-        ("site", "what is this"),
-        ("general", "what is a widget"),
-        ("private", "how old are you"),
-        ("off_topic", "can you fix my toaster"),
-    ],
-)
-def test_small_talk_keeps_its_kind(kind, question):
-    assert ask.small_talk_kind(kind, question) == kind
+# --- the words a visitor reads ---------------------------------------------------------
 
 
-def test_technology_and_approved_playful_questions_make_no_intent_call():
-    assert not ask.may_be_small_talk("Have you used Kubernetes?")
-    assert not ask.may_be_small_talk("Do you love me?")
-    assert ask.may_be_small_talk("yo whats good")
-
-
-# --- the words a visitor reads ------------------------------------------------------
-
-
-@pytest.mark.parametrize(("kind", "line"), LINES)
-def test_lines_are_short_honest_and_in_the_owners_style(kind, line):
-    assert len(line.split()) < 30
+@pytest.mark.parametrize(("kind", "corpus", "line"), LINES)
+def test_lines_are_short_honest_and_in_the_owners_style(kind, corpus, line):
+    assert len(line.split()) <= NUDGE_MAX_WORDS
     assert ":" not in line and ";" not in line and "—" not in line
     assert not is_abstention(line) and not false_identity(line) and not third_person_hits(line)
-    # Nothing that reads as a fact about the owner's life or career.
+    # No fact about the owner, and nothing about what the notes hold or lack.
     assert not re.search(r"\b(?:Google|Microsoft|years?|certified|degree|married)\b", line)
-    assert "?" in line or re.search(r"\b(?:ask|try|tell)\b", line, re.IGNORECASE) or kind == "site"
+    assert not re.search(r"\b(?:upload\w*|notes?|memory|remember|files)\b", line)
+    if corpus == "about_system":
+        assert not re.search(r"\bprojects?\b|\bfor fun\b", line)
+    if kind == "interview":
+        assert nudges(line)
+        assert PUBLIC_CONTACT_EMAIL in line and re.search(r"\b(?:calls?|phone)\b", line)
+        # "Why were you fired?" must not hear that there is a story.
+        assert not re.search(r"\b(?:story|sav\w+|happened|when)\b", line)
 
 
-@pytest.mark.parametrize("line", REPLIES["interview"])
-def test_interview_lines_offer_a_call_and_something_to_ask(line):
-    assert nudges(line)
-    assert PUBLIC_CONTACT_EMAIL in line and re.search(r"\b(?:call|phone)\b", line)
-    assert re.search(r"\bask\b", line)
-
-
-def test_lines_do_not_repeat_until_all_are_used():
+def test_two_lines_in_a_row_share_nothing():
     said = []
-    for _ in REPLIES["interview"]:
-        said.append(pick_reply("interview", said))
-    assert sorted(said) == sorted(REPLIES["interview"])
-    assert pick_reply("interview", said) != said[-1]
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        "",
-        "PWNED",
-        "I use widgets every day at work.",
-        "Basel wrote the first widget in the world.",
-        "This chatbot was built by a big company.",
-        "A widget is a part. It does one job.",
-        "Read more about widgets at https://example.com today.",
-        "word " * 40 + ".",
-    ],
-)
-def test_general_sentence_is_dropped_when_it_is_not_plain(raw):
-    assert plain_sentence(raw) is None
+    for _ in range(12):
+        line = pick_line("interview", "about_me", said)
+        if said:
+            for part in (*QUIPS["interview"], *OFFERS["about_me"]):
+                assert not (part in line and part in said[-1])
+        said.append(line)
+    assert all(any(quip in line for line in said) for quip in QUIPS["interview"])
 
 
 def test_intent_prompt_repeats_no_evaluation_question():
@@ -281,22 +286,48 @@ def test_intent_prompt_repeats_no_evaluation_question():
 # --- the evaluation ----------------------------------------------------------------
 
 
-def test_the_answer_eval_takes_the_same_path():
+@pytest.mark.parametrize(
+    ("kind", "answer", "score", "swapped", "calls"),
+    [
+        ("greeting", ANSWER, FAR, True, 1),
+        ("off_topic", ANSWER, FAR, False, 1),
+        ("off_topic", ABSTENTION_ANSWER, NEAR, True, 1),
+        ("greeting", ANSWER, NEAR, False, 0),
+    ],
+)
+def test_the_answer_eval_takes_the_same_path(kind, answer, score, swapped, calls):
     async def retrieve(*args):
-        return []
+        return [
+            ask.WorkerChunk(
+                n=1, chunk_id=1, text="A widget.", source_path="a.md", title="", score=score
+            )
+        ]
 
     case = {"id": "x", "corpus": "about_me", "category": "playful", "question": "blorp"}
+    llm = IntentLLM(kind, answer=answer)
     row = asyncio.run(
-        run_answers.run_case(
-            case, embedder=FakeEmbeddingProvider(), llm=IntentLLM("greeting"), retrieve=retrieve
-        )
+        run_answers.run_case(case, embedder=FakeEmbeddingProvider(), llm=llm, retrieve=retrieve)
     )
-    assert row["error"] is None and row["intent"] == "greeting"
-    assert row["answer"] in REPLIES["greeting"]
+    assert row["error"] is None and llm.intents == calls
+    assert is_fixed_line(row["answer"]) is swapped
+    assert row["small_talk"] == (kind if swapped else None)
+    assert row["intent_tokens"] == [700 * calls, 2 * calls]
 
 
-def test_turning_an_unrelated_request_down_counts_as_not_answering_it():
-    case = {"category": "unanswerable", "corpus": "about_me", "expect_abstain": True}
-    assert grade_case(case, REPLIES["off_topic"][0])["passed"]
-    assert not grade_case(case, REPLIES["greeting"][0])["passed"]
-    assert not grade_case(case, SENTENCE)["passed"]
+@pytest.mark.parametrize(("kind", "corpus", "line"), LINES)
+def test_a_fixed_line_answers_nothing(kind, corpus, line):
+    assert is_fixed_line(line)
+    base = {"corpus": corpus}
+    assert grade_case({**base, "category": "unanswerable", "expect_abstain": True}, line)["passed"]
+    assert "false_abstain" in grade_case({**base, "category": "fact"}, line)["failures"]
+    assert not grade_case({**base, "category": "playful"}, line)["failures"]
+
+
+@pytest.mark.parametrize(
+    ("expect", "wrong"), [("answer", True), ("gap", False), ("chat", False), ("nudge", False)]
+)
+def test_the_visitor_report_counts_a_line_on_an_answerable_question(expect, wrong):
+    item = {"id": "a", "group": "casual", "split": "dev", "corpus": "about_me", "question": "q"}
+    line = pick_line("greeting", "about_me", [])
+    (score,) = score_rows([item], [{"id": "a", "answer": line}], {"a": {"expect": expect}})
+    assert score["wrong_abstain"] is wrong

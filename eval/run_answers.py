@@ -32,15 +32,17 @@ from services.glassbox.api.ask import (
     HistoryMessage,
     WorkerChunk,
     _clean_rewrite,
+    _intent,
     _prompt,
     _rewrite_prompt,
-    _small_talk,
     _split_question,
     _token_counts,
     answer_route,
     answer_system,
     bounded_history,
-    may_be_small_talk,
+    far_fetched,
+    names_project,
+    replaces_answer,
     route_temperature,
 )
 from services.glassbox.cache.embedding import normalize_question
@@ -50,8 +52,10 @@ from services.glassbox.providers.base import (
     ContentFilteredError,
     EmbeddingProvider,
     LLMProvider,
+    is_exact_abstention,
 )
 from services.glassbox.question_parts import looks_multi_part
+from services.glassbox.small_talk import pick_line
 from services.glassbox.sources_line import strip_sources_lines
 
 HERE = Path(__file__).resolve().parent
@@ -190,21 +194,10 @@ async def run_case(
             # Like the API: a follow-up splits its standalone rewrite.
             parts = await _split_question(llm, case["id"], rewrite or case["question"])
         row["question_parts"] = parts
-        # Prompt v25, like the API, but after retrieval rather than beside it: `intent_ms` is
-        # the whole call, more than a visitor waits.
-        identity = is_identity_question(case["question"], follow_up=bool(history))
-        small_talk = None
-        intent_started = time.monotonic()
-        if not identity and may_be_small_talk(case["question"]):
-            said = [message.content for message in history if message.role == "assistant"]
-            small_talk = await _small_talk(llm, case["id"], case["question"], rewrite, said)
-        row["intent"] = small_talk[0] if small_talk else None
-        row["intent_ms"] = round((time.monotonic() - intent_started) * 1000)
-        if identity:
+        intent, intent_tokens, small_talk = None, (0, 0), None
+        if is_identity_question(case["question"], follow_up=bool(history)):
             # Same as the API (prompt v24): a fixed reply, no LLM call.
             answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
-        elif small_talk:
-            answer, tokens_in, tokens_out = small_talk[1], 0, 0
         elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0
@@ -244,6 +237,21 @@ async def run_case(
             row["uncorrected_answer"] = answer if checked != answer else None
             answer = checked
             tokens_in, tokens_out = _token_counts(prompt, raw_answer, usage)
+            # Same as the API (prompt v25), except that the intent call comes after the
+            # answer instead of beside it.
+            query = rewrite or case["question"]
+            early = far_fetched(chunks, query)
+            if not answer.startswith(IDENTITY_REPLY) and (
+                early or (is_exact_abstention(answer) and not names_project(query))
+            ):
+                intent_started = time.monotonic()
+                intent, intent_tokens = await _intent(llm, case["id"], query)
+                row["intent_ms"] = round((time.monotonic() - intent_started) * 1000)
+                if replaces_answer(intent, answer):
+                    small_talk = intent
+                    said = [turn.content for turn in history if turn.role == "assistant"]
+                    row["replaced_answer"] = answer
+                    answer = pick_line(intent, case["corpus"], said)
         row.update(
             {
                 "rewrite": rewrite,
@@ -260,6 +268,9 @@ async def run_case(
                 "sources": source_dicts(chunks),
                 "answer": answer,
                 "answer_words": len(answer.split()),
+                "intent": intent,
+                "small_talk": small_talk,
+                "intent_tokens": list(intent_tokens),
                 "tokens_in": tokens_in,
                 "tokens_out": tokens_out,
                 "tokens_measured": isinstance(usage.get("outputTokens"), int),
