@@ -117,7 +117,7 @@ def test_architecture_deep_dive_is_ingested_into_about_system():
     chunks = chunker_for_path(Path(deep_dive))(scanned.content, deep_dive)
     sections = [line for line in scanned.content.splitlines() if line.startswith("## ")]
     assert len(chunks) == len(sections) == 45
-    assert chunks[0].text.startswith("# Glassbox architecture deep dive")
+    assert chunks[0].text.startswith("# This site's architecture deep dive")
     for chunk, heading in zip(chunks[1:], sections[1:], strict=True):
         assert chunk.text.startswith(heading)
     assert chunks[-1].text.startswith("## Planned / not built yet")

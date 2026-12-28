@@ -1,11 +1,12 @@
 """Replace the project codename "Glassbox" in answer text with "this site".
 
-The design docs the chatbot answers from call the site by its internal codename
-("Glassbox's retrieval...", "the Glassbox system"), and Nova Lite copies that
-wording, so visitors read "the Glassbox system" instead of the site they are on
-(owner, 2026-10-08). Prompt rules don't stop Nova Lite copying source wording
-(rag-plan-brief Gotchas), so this is a deterministic rewrite, like
-``sources_line``:
+The design docs the chatbot answers from used to call the site by its internal
+codename ("Glassbox's retrieval...", "the Glassbox system"), and Nova Lite copied
+that wording, so visitors read "the Glassbox system" instead of the site they are
+on (owner, 2026-10-08). The docs now say "this site" (owner, 2026-12-28), but the
+chatbot also reads code and comments, so this stays as a safety net. Prompt rules
+don't stop Nova Lite copying source wording (rag-plan-brief Gotchas), so this is a
+deterministic rewrite, like ``sources_line``:
 
 - "the Glassbox system" -> "this site"
 - "the Glassbox <word>" -> "this site's <word>" ("the Glassbox API")

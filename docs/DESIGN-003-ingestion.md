@@ -1,4 +1,4 @@
-# Glassbox Design Doc 003: Content Ingestion Pipeline
+# Design Doc 003: Content Ingestion Pipeline
 
 | | |
 |---|---|
