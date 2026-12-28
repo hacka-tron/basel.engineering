@@ -201,7 +201,6 @@ def test_stream_handles_worker_message_published_during_enqueue(monkeypatch):
     stream = events(response)
     names = [name for name, _ in stream]
     assert names.index("retrieval") < names.index("token") < names.index("done")
-    assert names.count("token") > 1
     stages = [data for name, data in stream if name == "stage"]
     assert [stage["seq"] for stage in stages] == sorted(stage["seq"] for stage in stages)
     assert len({stage["seq"] for stage in stages}) == len(stages)

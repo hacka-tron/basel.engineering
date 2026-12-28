@@ -1,0 +1,76 @@
+"""Checks an answer sentence by sentence before the visitor sees it (prompt v24).
+
+A streamed claim can't be taken back, so text is held until its sentence is complete:
+
+* a false claim about who is answering or who made this chatbot (``identity.py``) becomes
+  ``IDENTITY_REPLY`` and ends the answer, in every corpus;
+* on About Basel, a sentence that ties a personal-only technology to work becomes the
+  settled fact (``tech_facts.py``), and a technology of the question that the answer never
+  named is added at the end. Every other sentence is sent as the model wrote it.
+"""
+
+import re
+
+from services.glassbox.identity import IDENTITY_REPLY, false_identity
+from services.glassbox.providers.base import is_exact_abstention
+from services.glassbox.tech_facts import corrected, skipped
+
+_SENTENCE_END = re.compile(r"[.!?][\"'”’)\]*]*\s+|\n+")
+# "Yes!" or "No." alone is judged with the sentence it introduces.
+_MIN_WORDS = 3
+
+
+class AnswerGate:
+    """``push`` returns what may be sent now, ``flush`` the rest at the end."""
+
+    def __init__(self, question: str, chunks: list, corpus: str) -> None:
+        self._question, self._chunks = question, chunks
+        self._about_me = corpus == "about_me"
+        self._sent = ""
+        # Text of the unfinished sentence (the API logs it when the visitor stops).
+        self.held = ""
+        self.identity_replaced = False
+        self.corrections = 0
+
+    def push(self, text: str) -> str:
+        self.held += text
+        out, start = "", 0
+        for end in _SENTENCE_END.finditer(self.held):
+            if len(self.held[start : end.end()].split()) >= _MIN_WORDS:
+                out += self._check(self.held[start : end.end()])
+                start = end.end()
+        self.held = self.held[start:]
+        return out
+
+    def flush(self) -> str:
+        out, self.held = self._check(self.held), ""
+        if self._about_me and self._sent.strip() and not self.identity_replaced:
+            answer = self._sent
+            if not is_exact_abstention(answer):
+                added = skipped(self._question, self._chunks, answer)
+                if added:
+                    self.corrections += 1
+                    out += added if answer[-1].isspace() else f" {added}"
+        return out
+
+    def _check(self, sentence: str) -> str:
+        if self.identity_replaced or not sentence:
+            return ""
+        if false_identity(sentence):
+            self.identity_replaced = True
+            sentence = IDENTITY_REPLY
+        elif self._about_me:
+            body = sentence.rstrip()
+            fixed = corrected(self._question, self._chunks, body, first=not self._sent.strip())
+            if fixed != body:
+                self.corrections += 1
+                # The same fact twice says nothing new.
+                sentence = "" if fixed in self._sent else fixed + sentence[len(body) :]
+        self._sent += sentence
+        return sentence
+
+
+def check_answer(question: str, chunks: list, corpus: str, answer: str) -> str:
+    """The non-streaming form (the answer eval)."""
+    gate = AnswerGate(question, chunks, corpus)
+    return gate.push(answer) + gate.flush()

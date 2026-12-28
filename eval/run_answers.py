@@ -22,6 +22,7 @@ from eval.approved import load_approved_cases
 from eval.graders import ANSWERABLE_CATEGORIES, CATEGORIES, grade_case
 from eval.judge import Judge, get_judge_llm, source_dicts
 from eval.schema import load_golden
+from services.glassbox.answer_gate import check_answer
 from services.glassbox.api.ask import (
     _ANSWER_MAX_TOKENS,
     _PROMPT_VERSION,
@@ -49,7 +50,6 @@ from services.glassbox.providers.base import (
 )
 from services.glassbox.question_parts import looks_multi_part
 from services.glassbox.sources_line import strip_sources_lines
-from services.glassbox.tech_facts import check_answer
 
 HERE = Path(__file__).resolve().parent
 RUNS_DIR = HERE / "runs"
@@ -187,7 +187,7 @@ async def run_case(
             # Like the API: a follow-up splits its standalone rewrite.
             parts = await _split_question(llm, case["id"], rewrite or case["question"])
         row["question_parts"] = parts
-        if is_identity_question(case["question"]):
+        if is_identity_question(case["question"], follow_up=bool(history)):
             # Same as the API (prompt v24): a fixed reply, no LLM call.
             answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
         elif not chunks:
@@ -197,7 +197,7 @@ async def run_case(
             prompt = _prompt(
                 case["question"], chunks, history, route, case["corpus"], parts, rewrite
             )
-            system_kwargs = {"system": answer_system(history)}
+            system_kwargs = {"system": answer_system(history, case["question"])}
             usage_kwargs = {"usage": usage} if getattr(llm, "reports_usage", False) else {}
             answer_parts = []
             llm_started = time.monotonic()
@@ -224,11 +224,10 @@ async def run_case(
             row["sources_line_dropped"] = answer != raw_answer
             if row["sources_line_dropped"] and not answer.strip():
                 answer = ABSTENTION_ANSWER  # same as the API
-            if case["corpus"] == "about_me":
-                # Same as the API (prompt v24): no employer credited with a personal-only tool.
-                checked = check_answer(rewrite or case["question"], chunks, answer)
-                row["uncorrected_answer"] = answer if checked != answer else None
-                answer = checked
+            # Same as the API (prompt v24): false claims are corrected before they are sent.
+            checked = check_answer(rewrite or case["question"], chunks, case["corpus"], answer)
+            row["uncorrected_answer"] = answer if checked != answer else None
+            answer = checked
             tokens_in, tokens_out = _token_counts(prompt, raw_answer, usage)
         row.update(
             {

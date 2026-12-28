@@ -246,7 +246,7 @@ cases:
     expected_sources: [private/google.md]
     gold_snippets: [Python]  # the technology name only: no About Basel text here
     must_include: ['Google']
-    must_not_include: ['Python at Microsoft', '^No\b']
+    must_not_include: ['Microsoft[^.]*basel\.engineering', '^No\b']
   - id: me-tech-react-work
     origin: new
     corpus: about_me

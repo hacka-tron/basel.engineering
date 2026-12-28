@@ -502,7 +502,7 @@ The code is organized by service under `services/glassbox/`:
 - `worker/main.py`: the Redis Streams consumer and the synthetic-job handler.
 - `retrieval/search.py`: hybrid search on `idx:chunks` (KNN plus BM25, rank fusion, per-file cap, dual-experience slots).
 - `cache/`: the embedding, retrieval, chunk and semantic answer caches.
-- `identity.py` and `tech_facts.py`: the fixed reply to "are you a bot?", and the check on where a technology was used.
+- `answer_gate.py`: checks each sentence before it is sent, with `identity.py` (who is answering) and `tech_facts.py` (where a technology was used).
 - `limits.py` and `killswitch.py`: the rate limiter, daily budget and kill switch.
 - `trace.py`: the shared sequence and timing helpers for trace events.
 - `corpora.py`, `portfolio.py` and `privacy.py`: the corpus list, the portfolio file format and checker, and the personal-data guard.

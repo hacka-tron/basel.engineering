@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from services.glassbox import answer_log
 from services.glassbox.answer_checks import answer_check_failures
+from services.glassbox.answer_gate import AnswerGate
 from services.glassbox.api.sse import frame, with_heartbeat
 from services.glassbox.cache.answer import AnswerCache, RedisAnswerCache
 from services.glassbox.cache.cacheability import uncacheable_reason
@@ -68,8 +69,6 @@ from services.glassbox.retrieval.search import (
 from services.glassbox.sources_line import SourcesLineFilter
 from services.glassbox.tech_facts import (
     PRODUCTION_QUESTION,
-    check_answer,
-    personal_only,
     tech_hint,
 )
 from services.glassbox.trace import elapsed_ms, next_seq
@@ -127,10 +126,9 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # call that runs alongside retrieval (services/glassbox/question_parts.py).
 # v24 (owner, 2026-12-28): nothing false about who answers or where a technology was used.
 # Identity questions ("are you a real person?") get a fixed reply without an LLM call
-# (services/glassbox/identity.py) and the persona is honest about being an AI version of
-# Basel; what the sources settle about a named technology closes the prompt, and an answer
-# that credits an employer with a personal-only one is corrected before it is sent
-# (services/glassbox/tech_facts.py).
+# (services/glassbox/identity.py). Each sentence of any other answer is checked before it
+# is sent (services/glassbox/answer_gate.py): a false identity becomes that reply, and work
+# use of a personal-only technology becomes the settled fact (services/glassbox/tech_facts.py).
 _PROMPT_VERSION = "v24"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
@@ -344,10 +342,7 @@ PERSONA_RULES = (
     "his consciousness into this application, so you answer visitors' questions as "
     'Basel himself. Always answer in the first person ("I built...", "at <Company> '
     'I...", "my project..."). Never refer to Basel in the third person (no "Basel", '
-    '"he", "his"), and never call yourself an assistant. Be honest when a visitor asks '
-    "whether you are real, a person, a bot or an AI, or who made you: you are an AI version "
-    "of Basel, and Basel built you. Never claim to be human and never name another person, "
-    "company or product as your maker. Don't bring it up otherwise. A question that "
+    '"he", "his"), and never call yourself an assistant or an AI. A question that '
     "names Basel is asking about you. The sources describe Basel in the third person; "
     'always turn that into the first person: "Basel holds a degree" becomes "I hold a '
     'degree", "Reach Basel via email" becomes "Reach me via email", "he led" becomes '
@@ -358,13 +353,28 @@ PERSONA_RULES = (
     "and anything they don't contain is not in your memory. Never invent employers, "
     "projects, dates, numbers or capacities."
 )
-_ANSWER_SYSTEM = f"{PERSONA_RULES}\n\nGrounding rules: {GROUNDING_RULES}"
-_FOLLOW_UP_SYSTEM = f"{_ANSWER_SYSTEM} {_HISTORY_RULES}"
+# v24: added only to a question that touches who or what is answering. In every prompt it
+# made Nova Lite copy a whole source for an unrelated question (6 of 6 replays).
+_HONEST_PERSONA_RULES = (
+    PERSONA_RULES.replace("an assistant or an AI", "an assistant")
+    + " Be honest when a visitor asks whether you are real, a person, a bot or an AI, or who "
+    "made you: you are an AI version of Basel, and Basel built you. Never claim to be human "
+    "and never name another person, company or product as your maker."
+)
+_IDENTITY_CUE = re.compile(
+    r"\b(?:bot|chat ?bot|robot|human|real|fake|person|chat ?gpt|openai|claude|gemini|llm"
+    r"|which ai|an ai|this ai)\b"
+    r"|\b(?:made|built|created|developed|trained|powers|runs) (?:you|u)\b"
+    r"|\byou (?:made|built|created|developed|trained|powered|running) (?:by|on)\b",
+    re.IGNORECASE,
+)
 
 
-def answer_system(history: list | None) -> str:
+def answer_system(history: list | None, question: str = "") -> str:
     """The answer's system prompt: persona and grounding rules, plus history rules."""
-    return _FOLLOW_UP_SYSTEM if history else _ANSWER_SYSTEM
+    persona = _HONEST_PERSONA_RULES if _IDENTITY_CUE.search(question) else PERSONA_RULES
+    system = f"{persona}\n\nGrounding rules: {GROUNDING_RULES}"
+    return f"{system} {_HISTORY_RULES}" if history else system
 
 
 class HistoryMessage(BaseModel):
@@ -1150,6 +1160,7 @@ async def _stream(
     cache_status = "miss"
     llm_prompt: str | None = None
     response_parts: list[str] = []
+    gate: AnswerGate | None = None
     llm_usage: dict = {}
     # Time to first token (DESIGN-002 §7.5, §9.3): ms from request receipt
     # (request_start_ts, the same origin as total_ms) to the first non-empty
@@ -1243,7 +1254,7 @@ async def _stream(
                 },
             )
             return
-        if is_identity_question(request.question):
+        if is_identity_question(request.question, follow_up=bool(request.history)):
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)
             timings["identity_reply"] = 1
@@ -1547,13 +1558,11 @@ async def _stream(
             question_parts,
             retrieval_query,
         )
-        # Prompt v24: with a technology used only in personal projects, the answer (one or
-        # two sentences) is held until it is checked: a sent claim can't be taken back.
-        about_me = request.corpus == "about_me"
-        held: list[str] | None = [] if about_me and personal_only(retrieval_query, chunks) else None
+        # Prompt v24: each sentence is checked before it is sent (answer_gate.py).
+        gate = AnswerGate(retrieval_query, chunks, request.corpus)
         # Persona plus grounding rules; follow-ups add the history rules (v17). Both
         # routes share it, so the persona, grounding and injection rules are the same.
-        system_kwargs = {"system": answer_system(history)}
+        system_kwargs = {"system": answer_system(history, request.question)}
         # Providers that can report real token usage fill this dict in place.
         usage_kwargs = {"usage": llm_usage} if getattr(llm_provider, "reports_usage", False) else {}
         llm_started = time.monotonic()
@@ -1588,12 +1597,12 @@ async def _stream(
             try:
                 async for part in parts:
                     received_output = True
-                    safe = masker.push(codename.push(sources_lines.push(part)))
-                    if safe and held is not None:
-                        held.append(safe)
-                    elif safe:
+                    safe = gate.push(masker.push(codename.push(sources_lines.push(part))))
+                    if safe:
                         response_parts.append(safe)
                         yield token_frame(safe)
+                    if gate.identity_replaced:
+                        break
             except ContentFilteredError:
                 # The provider's own filter stopped the answer (seen on injection
                 # attempts). Answer with the polite abstention instead of an error;
@@ -1633,18 +1642,16 @@ async def _stream(
                 },
             )
             return
-        tail = masker.push(codename.push(sources_lines.flush()) + codename.flush()) + masker.flush()
+        tail = gate.push(
+            masker.push(codename.push(sources_lines.flush()) + codename.flush()) + masker.flush()
+        )
+        tail += gate.flush()
         if sources_lines.dropped:
             timings["sources_line_dropped"] = sources_lines.dropped
         if codename.rewritten:
             timings["codename_rewritten"] = codename.rewritten
-        if about_me:
-            sent = "".join(response_parts)
-            draft = sent + "".join(held or []) + tail
-            checked = check_answer(retrieval_query, chunks, draft)
-            if checked != draft:
-                timings["tech_answer_corrected"] = 1
-            tail = checked[len(sent) :]
+        if gate.corrections:
+            timings["tech_answer_corrected"] = gate.corrections
         if tail:
             response_parts.append(tail)
             yield token_frame(tail)
@@ -1666,6 +1673,9 @@ async def _stream(
             LOGGER.warning(
                 "Answer for %s: masked %d personal-data span(s)", request_id, masker.masked
             )
+        if gate.identity_replaced:
+            timings["identity_replaced"] = 1
+            cache_skip = cache_skip or "identity"
         if content_filtered:
             timings["content_filtered"] = 1
             cache_skip = cache_skip or "content_filtered"
@@ -1739,16 +1749,16 @@ async def _stream(
         # write after the loop.
         if not settled:
             try:
+                # With the sentence the gate still held: it was generated and billed.
+                generated = "".join(response_parts) + (gate.held if gate else "")
                 tokens_in, tokens_out = (
-                    _token_counts(llm_prompt, "".join(response_parts), llm_usage)
-                    if llm_prompt
-                    else (0, 0)
+                    _token_counts(llm_prompt, generated, llm_usage) if llm_prompt else (0, 0)
                 )
                 await save(
                     tokens_in=tokens_in,
                     tokens_out=tokens_out,
                     mode="stopped",
-                    answer="".join(response_parts) or None,
+                    answer=generated or None,
                 )
             except BaseException:
                 LOGGER.warning("Stopped query log failed for %s", request_id, exc_info=True)

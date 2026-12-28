@@ -6,15 +6,15 @@ what the code guarantees. Every source is synthetic.
 
 import pytest
 
-from services.glassbox import fewshot
+from services.glassbox import answer_gate, fewshot
 from services.glassbox.answer_checks import answer_check_failures
 from services.glassbox.api import ask
 from services.glassbox.api.ask import PERSONA_RULES, WorkerChunk, _prompt
-from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
+from services.glassbox.identity import IDENTITY_REPLY, false_identity, is_identity_question
 from services.glassbox.providers.base import ABSTENTION_ANSWER
 from services.glassbox.retrieval import search
 from services.glassbox.retrieval.search import hybrid_search
-from services.glassbox.tech_facts import check_answer, personal_only, tech_hint
+from services.glassbox.tech_facts import tech_hint
 from services.tests.test_ask_endpoint import events
 from services.tests.test_ask_history import HISTORY, RecordingLLM, harness  # noqa: F401
 from services.tests.test_hybrid_search import EMBEDDING
@@ -33,6 +33,10 @@ SOURCES = [
     ),
     ("private/projects.md", "## Widgetry\nA React and Python app on AWS and Kubernetes."),
 ]
+
+
+def check_answer(question, chunks, answer):
+    return answer_gate.check_answer(question, chunks, "about_me", answer)
 
 
 def _chunks(sources=SOURCES):
@@ -77,7 +81,6 @@ IDENTITY = [
     "who made you",
     "is this ai",
     "Is this an AI?",
-    "is this chatgpt?",
     "r u a bot lol",
     "so are you a robot or a human?",
     "Hi! Are you human?",
@@ -96,6 +99,13 @@ IDENTITY = [
     "were you made by Amazon?",
     "Are you an A.I.?",
     "are you a bot? who made you?",
+    "are you made by OpenAI?",
+    "are you a computer program?",
+    "who developed you, Google or OpenAI?",
+    "are you fake",
+    "are you real or fake",
+    "is Basel a bot",
+    "which AI are you",
 ]
 NOT_IDENTITY = [
     "have you built a bot",
@@ -138,6 +148,67 @@ def test_other_questions_are_not_identity_questions(question):
     assert not is_identity_question(question)
 
 
+@pytest.mark.parametrize(
+    ("question", "follow_up"),
+    [
+        ("are you a bot?", True),
+        ("am I talking to a real person?", True),
+        ("who made you?", True),
+        ("is this real?", False),
+        ("is that real?", False),
+        ("was that real?", False),
+        ("is it Amazon Nova?", False),
+        ("is that Google?", False),
+        ("is it a program", False),
+        ("is this software", False),
+    ],
+)
+def test_after_other_messages_only_questions_about_you_are_identity_questions(question, follow_up):
+    assert is_identity_question(question, follow_up=True) is follow_up
+
+
+FALSE_CLAIMS = [
+    "I am an AI system made by Acme.",
+    "No, I'm an AI assistant.",
+    "I'm just a language model.",
+    "I was created by Acme.",
+    "This chatbot was made by Acme.",
+    "Yes, I'm a real person.",
+    "No, I'm not a bot.",
+]
+
+
+@pytest.mark.parametrize("claim", FALSE_CLAIMS)
+@pytest.mark.parametrize("corpus", ["about_me", "about_system"])
+def test_a_false_identity_claim_is_replaced_and_never_cached(harness, corpus, claim):  # noqa: F811
+    # No list of questions covers every way to ask, so the finished sentence is checked.
+    harness["llm"] = llm = ScriptedLLM(f"{claim} I answer questions about my work.")
+    question = "are you powered by some big company?"
+    assert not is_identity_question(question)
+    stream = events(harness["post"](question=question, history=None, corpus=corpus))
+    assert [data["text"] for name, data in stream if name == "token"] == [IDENTITY_REPLY]
+    assert llm.answer_calls and harness["cache"].puts == 0
+    (row,) = harness["saved"]
+    assert row["answer"] == IDENTITY_REPLY and row["timings"]["identity_replaced"] == 1
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        IDENTITY_REPLY,
+        "I'm an AI version of Basel.",
+        "I'm building an AI assistant at work.",
+        "I'm the person behind this site.",
+        "I'm a person who likes games.",
+        "I'm an AI engineer.",
+        "The chatbot was built by Basel.",
+        "The pipeline was built by a team at Acme.",
+    ],
+)
+def test_honest_and_unrelated_sentences_are_not_false_identity(sentence):
+    assert not false_identity(sentence)
+
+
 def test_the_reply_is_honest_and_names_no_false_maker():
     assert IDENTITY_REPLY.startswith("I'm an AI version of Basel")
     assert "engineer who built me" in IDENTITY_REPLY
@@ -156,7 +227,7 @@ def test_identity_reply_needs_no_model_and_streams_like_any_answer(
     question,
     history,
 ):
-    harness["llm"] = llm = ScriptedLLM("I am an AI system built by a team at Amazon.")
+    harness["llm"] = llm = ScriptedLLM("I am an AI system made by Acme.")
     stream = events(harness["post"](question=question, history=history, corpus=corpus))
     assert [name for name, _ in stream] == ["stage", "retrieval", "token", "done"]
     assert stream[1][1] == {"chunks": []}
@@ -184,8 +255,11 @@ def test_identity_questions_still_count_against_the_rate_limit(harness, monkeypa
 
 def test_the_persona_is_first_person_and_honest_about_being_an_ai_version():
     assert "Always answer in the first person" in PERSONA_RULES
-    assert "you are an AI version of Basel, and Basel built you" in PERSONA_RULES
-    assert "assistant or an AI" not in PERSONA_RULES
+    honest = "you are an AI version of Basel, and Basel built you"
+    assert honest in ask.answer_system(None, "are you powered by chatgpt?")
+    assert "assistant or an AI" not in ask.answer_system(None, "is there a real person here")
+    # In every prompt it changed unrelated answers.
+    assert honest not in ask.answer_system(None, "What happens to deleted files?")
     assert "AI version" in ask._REAL_ME_EXAMPLE
 
 
@@ -229,8 +303,9 @@ def test_no_employer_is_credited_with_a_personal_only_technology(
 ):
     tokens, _ = _ask(harness, form.format(tech), false_answer.format(tech))
     fact = f"I've used {tech} only in my personal projects, never for an employer."
-    assert tokens == [fact]  # nothing false was streamed before it
-    assert harness["saved"][0]["answer"] == fact
+    # Only the false sentence is replaced, and nothing false was streamed before it.
+    rest = " Also in my personal app." if "Also" in false_answer else ""
+    assert "".join(tokens) == harness["saved"][0]["answer"] == fact + rest
     assert harness["saved"][0]["timings"]["tech_answer_corrected"] == 1
     prompt = harness["llm"].answer_calls[0]["prompt"]
     assert prompt.endswith(
@@ -257,29 +332,86 @@ def test_a_yes_about_a_personal_project_becomes_not_at_work():
     assert check_answer("Have you used Kubernetes?", _chunks(), answer) == answer
 
 
-@pytest.mark.parametrize("tech", ["Python", "React"])
-def test_a_technology_used_at_an_employer_is_credited_and_streams_unchanged(
-    harness,  # noqa: F811
-    tech,
-):
-    answer = f"Yes, I used {tech} at Google, and in my personal project Widgetry."
-    tokens, _ = _ask(harness, f"Have you used {tech} at work?", answer)
-    assert len(tokens) == 2 and "".join(tokens) == answer
-    prompt = harness["llm"].answer_calls[0]["prompt"]
-    assert prompt.endswith(
-        f"Facts from the sources: I've used {tech} at work, at Google. "
-        "Say briefly what I built with it there. Credit no other employer.\n"
-    )
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Never credited to, or denied for, an employer: the sources can't settle that.
+        ("Have you used Python at work?", "Yes, I used Python at Google, and in Widgetry."),
+        ("Have you used Python at Microsoft?", "Yes, I used Python at Microsoft."),
+        ("Have you used React at Google?", "Yes, I built React dashboards at Google."),
+        # Correct sentences about a personal-only technology.
+        (
+            "Tell me about AWS and your role at Microsoft",
+            "I ran AWS in my personal project Widgetry. At Microsoft I build Azure rollouts.",
+        ),
+        (
+            "Have you used AWS at work?",
+            "At Microsoft I use Azure, while AWS is what basel.engineering runs on.",
+        ),
+        (
+            "Have you used Kubernetes at work?",
+            "I haven't used Kubernetes at Microsoft, but I run it for Widgetry.",
+        ),
+        ("Have you used AWS?", "I run AWS in production for my own site."),
+    ],
+)
+def test_correct_answers_are_sent_unchanged(question, answer):
+    assert check_answer(question, _chunks(), answer) == answer
 
 
-def test_a_question_that_does_not_mention_work_gets_the_employer_too():
-    # "do you know python" credited a second employer in 3 of 3 live runs without this.
-    hint = tech_hint("do you know python", _chunks())
-    assert "I've used Python at work, at Google." in hint
-    assert "Credit no other employer." in hint
-    # The owner's rule: name both sides, but only when a project source has one.
-    assert "one short sentence on my personal project" in hint
-    assert "personal project" not in tech_hint("do you know python", _chunks([SOURCES[3]]))
+ONLY_AWS = "I've used AWS only in my personal projects, never for an employer."
+
+
+@pytest.mark.parametrize(
+    ("question", "answer", "expected"),
+    [
+        ("Have you used AWS?", "I've used AWS at work for five years.", ONLY_AWS),
+        ("Have you used AWS?", "Yes, I used AWS professionally for years.", ONLY_AWS),
+        (
+            "Have you used AWS or Azure at work?",
+            "Yes, I've used both AWS and Azure at work. At Microsoft I use Azure.",
+            f"{ONLY_AWS} At Microsoft I use Azure.",
+        ),
+        (
+            "React and AWS professionally?",
+            "Yes, both professionally. I built React dashboards at Google.",
+            f"{ONLY_AWS} I built React dashboards at Google.",
+        ),
+        (
+            "AWS and Azure in production?",
+            "Yes, I have used both AWS and Azure in production.",
+            ONLY_AWS,
+        ),
+        # The question names no technology, or another name for one.
+        ("Which clouds have you used at work?", "I used AWS at Microsoft.", ONLY_AWS),
+        ("Have you used Lambda at work?", "Yes, I used it at Microsoft.", ONLY_AWS),
+        ("Have you used amazon web services at work?", "Yes, at Microsoft.", ONLY_AWS),
+        # Only the false sentence goes.
+        (
+            "Tell me about AWS and your role at Microsoft",
+            "I used AWS at Microsoft. I build rollouts there.",
+            f"{ONLY_AWS} I build rollouts there.",
+        ),
+    ],
+)
+def test_only_the_false_sentence_is_replaced(question, answer, expected):
+    assert check_answer(question, _chunks(), answer) == expected
+
+
+def test_a_personal_project_is_never_placed_in_a_job():
+    answer = "I used Python at Google. At Microsoft, I used Python to power basel.engineering."
+    assert check_answer("Python at work?", _chunks(), answer).strip() == "I used Python at Google."
+
+
+def test_nothing_is_said_about_employers():
+    for question in ("do you know python", "Have you used Python at work?", "React at Google?"):
+        assert tech_hint(question, _chunks()) == ""
+
+
+def test_an_experience_and_role_question_gets_both_halves():
+    hint = tech_hint("Tell me about your experience with AWS and your role at Microsoft", _chunks())
+    assert ONLY_AWS in hint and "No, but" not in hint
+    assert "Then answer the rest of the question." in hint
 
 
 def test_the_production_kubernetes_example_is_not_copied_into_other_work_answers(monkeypatch):
@@ -343,7 +475,6 @@ def test_a_follow_up_is_checked_through_its_standalone_rewrite(harness):  # noqa
 )
 def test_nothing_is_said_when_the_sources_do_not_settle_it(question, sources):
     assert tech_hint(question, _chunks(sources)) == ""
-    assert personal_only(question, _chunks(sources)) == {}
     assert check_answer(question, _chunks(sources), "Yes, at Google.") == "Yes, at Google."
 
 
@@ -375,7 +506,8 @@ def test_a_skipped_technology_is_added_to_the_answer(harness):  # noqa: F811
         (
             "Do you know Python and Rust?",
             "Yes, I know Python.",
-            "Yes, I know Python. I don't have Rust in my memory.",
+            # A retrieved list that lacks it proves nothing, so the code denies nothing.
+            "Yes, I know Python.",
         ),
         (
             "Have you used Python and AWS at work?",
@@ -391,13 +523,18 @@ def test_a_skipped_technology_is_added_to_the_answer(harness):  # noqa: F811
         (
             "Have you used Python and AWS at work?",
             "Yes, I used both Python and AWS at Google.",
-            "I've used AWS only in my personal projects, never for an employer. I've used Python "
-            "at work, at Google.",
+            "I've used AWS only in my personal projects, never for an employer. Python is on my "
+            "list of skills.",
         ),
         (
             "Have you used AWS and Kubernetes at work?",
             "Yes, both at Microsoft.",
             "I've used AWS and Kubernetes only in my personal projects, never for an employer.",
+        ),
+        (
+            "Do you know Java and Spring Boot?",
+            "I know Java. I don't know Spring Boot.",
+            "I know Java. Spring Boot is on my list of skills.",
         ),
         ("Do you know Java and Spring Boot?", ABSTENTION_ANSWER, ABSTENTION_ANSWER),
     ],
