@@ -14,6 +14,7 @@ afterEach(() => { globalThis.fetch = realFetch })
 type Reply = () => Response
 
 const proxy503: Reply = () => new Response('no available server', { status: 503 })
+const proxy502: Reply = () => new Response('error code: 502', { status: 502 })
 const refused: Reply = () => { throw new TypeError('fetch failed') }
 
 function sse(...frames: [string, object][]): Reply {
@@ -54,11 +55,11 @@ function ask(callbacks: AskCallbacks, clock?: RetryClock, signal?: AbortSignal) 
   return askQuestion('q', 'about_me', callbacks, signal, [], 1000, clock)
 }
 
-test('the retry window is 120 seconds', () => {
-  assert.equal(RELEASE_GAP_RETRY_WINDOW_MS, 120_000)
+test('the retry window is 60 seconds, three times the measured gap', () => {
+  assert.equal(RELEASE_GAP_RETRY_WINDOW_MS, 60_000)
 })
 
-for (const [name, failure] of [['a proxy 503', proxy503], ['a failed connection', refused]] as const) {
+for (const [name, failure] of [['a proxy 502', proxy502], ['a proxy 503', proxy503], ['a failed connection', refused]] as const) {
   test(`${name} is retried with growing waits, then answers`, async () => {
     const calls = serve(failure, failure, failure, answer)
     const clock = fakeClock()
@@ -92,6 +93,7 @@ const notRetried: [string, Reply][] = [
   ['a spent budget', sse(['error', { code: 'budget_exhausted', message: 'spent' }])],
   ['an internal error event', sse(['error', { code: 'internal', message: 'no' }])],
   ['a validation error', () => Response.json({ detail: [] }, { status: 422 })],
+  ["the API's own 502", () => Response.json({ detail: 'bad' }, { status: 502 })],
   ["the API's own 503", () => Response.json({ detail: 'unavailable' }, { status: 503 })],
   ['another HTTP error', () => new Response('bad gateway', { status: 500 })],
   ['a stream cut off before any text', sse(['stage', { node: 'api' }])],
