@@ -8,9 +8,11 @@ export const STREAM_IDLE_TIMEOUT_MS = 45_000
 export const CONNECTION_LOST_MESSAGE = 'Connection lost — try again.'
 
 // A release stops the only api pod before the new one is ready. Until then the
-// proxy answers a plain 503 ("no available server") or the connection fails,
-// so the request is sent again with doubling waits for this long (card #242).
-export const RELEASE_GAP_RETRY_WINDOW_MS = 120_000
+// proxy answers a plain 502, then a plain 503 ("no available server"), or the
+// connection fails, so the request is sent again with doubling waits for this
+// long (card #242). Measured 2026-12-28: 19 s. Three times that leaves room for
+// a slow start.
+export const RELEASE_GAP_RETRY_WINDOW_MS = 60_000
 const FIRST_RETRY_WAIT_MS = 1_000
 // Caps the doubling, so the answer starts soon after the api is back.
 const MAX_RETRY_WAIT_MS = 10_000
@@ -35,7 +37,7 @@ const realClock: RetryClock = {
   }),
 }
 
-// The API's own errors are JSON objects; the proxy's 503 is plain text.
+// The API's own errors are JSON objects; the proxy's 502 and 503 are plain text.
 function isApiError(body: string): boolean {
   try {
     const parsed: unknown = JSON.parse(body)
@@ -136,8 +138,8 @@ export async function askQuestion(
           body: JSON.stringify(history.length > 0 ? { question, corpus, history } : { question, corpus }),
           signal: controller.signal,
         })
-        if (response.status !== 503) break
-        gap = new Error('Request failed (503)')
+        if (response.status !== 502 && response.status !== 503) break
+        gap = new Error(`Request failed (${response.status})`)
         if (isApiError(await response.text())) throw gap
       } catch (error) {
         // fetch() rejects with a TypeError when the connection fails.
