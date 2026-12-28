@@ -22,6 +22,13 @@ UNKNOWN = "unknown"
 # the owner approves it (card #241). A line is a quip of its kind plus an offer for the open
 # topic. A quip fits every message of its kind and accepts no premise ("why were you
 # fired?"). An offer, typed back, must get a real answer.
+#
+# Real questions the sources can't answer ("do you know SAP", "who can see my questions")
+# are often labelled off_topic or private. So both share lines that suit those too.
+_CANT_ANSWER = (
+    "That's not one I can answer from here.",
+    "That question has me stumped. Please don't tell the other chatbots.",
+)
 QUIPS: dict[str, tuple[str, ...]] = {
     "greeting": (
         "Hello. All systems are normal, which is as exciting as a server's day gets.",
@@ -55,14 +62,8 @@ QUIPS: dict[str, tuple[str, ...]] = {
         "I'll let you be the judge of that. I'm only the software.",
     ),
     # Off-topic requests and general software questions.
-    "off_topic": (
-        "I'll pass on that one before I embarrass us both.",
-        "I'm a small chatbot on a small website, so I'll leave that one to a bigger machine.",
-    ),
-    "private": (
-        "That one stays with the human version of me.",
-        "I'm only the software, so I'll leave that to the human version of me.",
-    ),
+    "off_topic": _CANT_ANSWER,
+    "private": _CANT_ANSWER,
     "site": (
         "This is a portfolio site you can talk to, and the diagram shows what happens "
         "while I answer.",

@@ -152,9 +152,12 @@ _SPLIT_WAIT_S = 2.0
 _INTENT_WAIT_S = 1.5
 # Below this cosine similarity (Titan V2) no retrieved source is close to the message, and
 # an answer may be made up. Measured on the tuning questions: every made-up answer to a
-# greeting or interview question scored under 0.24, and 18% of the questions the sources
-# answered score under 0.26.
+# greeting or interview question scored under 0.24. So do some real answers (17% of the
+# tuning and golden questions the sources answered score under 0.26), so the label decides.
 _FAR_FETCHED_SCORE = 0.26
+# "why should we hire you" scores as low as a made-up story and is easily labelled an
+# interview question, so an answer to it is never replaced.
+_HIRING = re.compile(r"\bhir(?:e|ing)\b", re.IGNORECASE)
 # Keyword-based, not tense-aware, so it only names what is still unbuilt (as of
 # M1 and M2 shipped, M3 partly): explicit status wording, the self-healing Auto
 # Scaling Group (M3), and the M4 content pipeline (Drive connector, S3 raw zone, SQS).
@@ -307,7 +310,9 @@ def answer_route(chunks: list, corpus: str, question: str = "") -> str:
 
 def far_fetched(chunks: list, question: str) -> bool:
     """Whether to read the kind of message before an answer is sent (prompt v25)."""
-    return max(chunk.score for chunk in chunks) < _FAR_FETCHED_SCORE and not names_project(question)
+    if names_project(question) or _HIRING.search(question):
+        return False
+    return max(chunk.score for chunk in chunks) < _FAR_FETCHED_SCORE
 
 
 def replaces_answer(kind: str | None, answer: str) -> bool:

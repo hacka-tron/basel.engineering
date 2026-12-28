@@ -153,6 +153,20 @@ def test_a_published_project_always_goes_to_the_sources(harness, monkeypatch, na
     assert llm.intents == 0
 
 
+@pytest.mark.parametrize(
+    "message", ["why should we hire you", "so why hire u", "are you worth hiring?"]
+)
+def test_a_hiring_question_keeps_its_answer(harness, message):  # noqa: F811
+    llm = IntentLLM("interview")
+    assert _ask(harness, message, llm, score=FAR)[0] == ANSWER
+    assert llm.intents == 0
+
+
+def test_a_hiring_question_without_an_answer_can_be_nudged(harness):  # noqa: F811
+    llm = IntentLLM("interview", answer=ABSTENTION_ANSWER)
+    assert is_fixed_line(_ask(harness, "why should we hire you", llm, score=FAR)[0])
+
+
 def test_project_names_come_from_the_portfolio_files(tmp_path):
     folder = tmp_path / "corpus" / "portfolio"
     folder.mkdir(parents=True)
@@ -293,6 +307,13 @@ def test_lines_are_short_honest_and_in_the_owners_style(kind, corpus, line):
         assert PUBLIC_CONTACT_EMAIL in line and re.search(r"\b(?:calls?|phone)\b", line)
         # "Why were you fired?" must not hear that there is a story.
         assert not re.search(r"\b(?:story|sav\w+|happened|when)\b", line)
+
+
+def test_a_wrong_label_sounds_no_worse_than_not_knowing():
+    """Real questions without an answer ("do you know SAP") land in these two kinds."""
+    assert QUIPS["off_topic"] == QUIPS["private"]
+    for quip in QUIPS["off_topic"]:
+        assert not re.search(r"\b(?:embarrass|bigger|human|stays)\b", quip), quip
 
 
 def test_two_lines_in_a_row_share_nothing():
