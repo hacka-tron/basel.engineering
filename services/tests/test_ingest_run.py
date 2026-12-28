@@ -380,9 +380,9 @@ async def test_chunker_exception_quarantines_document_and_continues(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stolen", [False, True])
+@pytest.mark.parametrize("case", ["written", "embedding fails", "stolen"])
 async def test_ingest_renews_its_lock_and_stops_when_it_lost_it(
-    tmp_path, integration_stack, monkeypatch, stolen
+    tmp_path, integration_stack, monkeypatch, case
 ):
     engine, client = integration_stack
     try:
@@ -398,31 +398,47 @@ async def test_ingest_renews_its_lock_and_stops_when_it_lost_it(
     left = []
 
     async def slow_embed(texts):
-        """Nearly outlives the lock; with ``stolen`` another run has taken it since."""
+        """Nearly outlives the lock; if ``stolen``, another run has taken it since."""
         left.append(await client.pttl(ingest_run.INGEST_LOCK_KEY))
-        if stolen:
+        if case == "stolen":
             await client.set(ingest_run.INGEST_LOCK_KEY, "other-run", px=60_000)
         else:
             await client.pexpire(ingest_run.INGEST_LOCK_KEY, 60_000)
+        if case == "embedding fails":
+            raise ValueError("throttled")
         return await embed(texts)
 
+    write_document, run_sweep = ingest_run.write_document, ingest_run.run_sweep
+
+    async def slow_write(*args, **kwargs):
+        await write_document(*args, **kwargs)
+        if len(left) == 2:  # the last file, so only the renewal before the sweep is left
+            await client.pexpire(ingest_run.INGEST_LOCK_KEY, 60_000)
+
+    async def watched_sweep(*args, **kwargs):
+        left.append(await client.pttl(ingest_run.INGEST_LOCK_KEY))
+        return await run_sweep(*args, **kwargs)
+
+    monkeypatch.setattr(ingest_run, "write_document", slow_write)
+    monkeypatch.setattr(ingest_run, "run_sweep", watched_sweep)
     monkeypatch.setattr(provider, "embed", slow_embed)
     monkeypatch.setattr(ingest_run, "get_embedding_provider", lambda: provider)
     with engine.connect() as connection:
         existing_run_ids = set(connection.scalars(select(IngestionRun.id)))
     redis_keys = []
     try:
-        if stolen:
+        if case == "stolen":
             with pytest.raises(RuntimeError, match="lost ingest:lock"):
                 await ingest(tmp_path, engine=engine, redis_client=client)
             assert await client.get(ingest_run.INGEST_LOCK_KEY) == b"other-run"
         else:
             await ingest(tmp_path, engine=engine, redis_client=client)
             assert await client.get(ingest_run.INGEST_LOCK_KEY) is None
-            assert len(left) == 2 and min(left) > ingest_run.INGEST_LOCK_TTL_MS - 60_000
+            # Before each file's embedding and before the sweep.
+            assert len(left) == 3 and min(left) > ingest_run.INGEST_LOCK_TTL_MS - 60_000
         with Session(engine) as session:
             ids = list(session.scalars(select(Document.id).where(Document.source_path.in_(paths))))
-            assert len(ids) == (0 if stolen else 2)
+            assert len(ids) == (2 if case == "written" else 0)
             redis_keys = [
                 f"chunk:{chunk_id}"
                 for chunk_id in session.scalars(
@@ -432,7 +448,7 @@ async def test_ingest_renews_its_lock_and_stops_when_it_lost_it(
             run = session.scalar(
                 select(IngestionRun).where(IngestionRun.id.not_in(existing_run_ids))
             )
-            assert run.status == ("failed" if stolen else "succeeded")
+            assert run.status == ("failed" if case == "stolen" else "succeeded")
     finally:
         with engine.begin() as connection:
             connection.execute(Document.__table__.delete().where(Document.source_path.in_(paths)))

@@ -83,7 +83,7 @@ _HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
 
 
 INGEST_LOCK_KEY = "ingest:lock"
-# A full Titan ingest takes 30 to 45 minutes, so an ingest renews the lock as it goes
+# A full Titan ingest can take about 45 minutes, so an ingest renews the lock as it goes
 # (``renew_ingest_lock``); after a hard kill it expires this long after the last renewal.
 INGEST_LOCK_TTL_MS = 30 * 60 * 1000
 # Exit status of ``--reindex`` when another run holds ``ingest:lock`` (EX_TEMPFAIL).
@@ -371,8 +371,9 @@ async def _ingest(
                 result.errors[source.source_path] = str(exc)
                 LOGGER.warning("Skipped %s: %s", source.source_path, exc)
                 continue
-            # Embedding is the slow part, so renew after each file's and before its write.
-            await renew_ingest_lock(redis_client, lock_token)
+            finally:
+                # Embedding is the slow part, also when it fails after its retries.
+                await renew_ingest_lock(redis_client, lock_token)
             await write_document(
                 sessions,
                 redis_client,
