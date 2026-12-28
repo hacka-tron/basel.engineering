@@ -256,7 +256,7 @@ Redis structures and keys:
 - **`glassbox:kill:disable_llm`**: the LLM kill switch.
 - **`demo:load:lock`**: the global stress-test cooldown lock. 5-minute TTL.
 - **`idx:chunks:model-tags-ready`**: a marker recording that existing chunk hashes carry model tags.
-- **`ingest:lock`**: held by an ingest or `--reindex` run so only one runs at a time. 30-minute TTL.
+- **`ingest:lock`**: held by an ingest or `--reindex` run so only one runs at a time. 30-minute TTL, renewed after each embedded file.
 
 Most of Redis can be recreated: the ingest Job's reconcile rewrites every chunk key from MySQL (see the ingestion pipeline sections), caches refill on demand, and locks are short-lived. The exception is the day's rate-limit and budget counters, which live only in Redis, so losing Redis resets the spent daily budget to zero.
 
