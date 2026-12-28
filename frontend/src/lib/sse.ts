@@ -142,6 +142,8 @@ export async function askQuestion(
       } catch (error) {
         // fetch() rejects with a TypeError when the connection fails.
         if (controller.signal.aborted || !(error instanceof TypeError)) throw error
+        // The visitor's own connection is down, which no wait for a release fixes.
+        if (globalThis.navigator?.onLine === false) throw error
         gap = error
       }
       retryUntil ??= clock.now() + RELEASE_GAP_RETRY_WINDOW_MS

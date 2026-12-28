@@ -110,6 +110,15 @@ for (const [name, reply] of notRetried) {
   })
 }
 
+test('a visitor who is offline hears so at once', async (t) => {
+  t.mock.getter(globalThis, 'navigator', () => ({ onLine: false }))
+  const calls = serve(refused, answer)
+  const { seen, callbacks } = recorder()
+  await ask(callbacks, fakeClock())
+  assert.equal(calls(), 1)
+  assert.deepEqual(seen.errors, [{ code: 'internal', message: CONNECTION_LOST_MESSAGE }])
+})
+
 test('Stop while waiting ends at once: no further request and no error', async () => {
   const calls = serve(proxy503)
   const stop = new AbortController()
