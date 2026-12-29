@@ -15,7 +15,7 @@
 
 This site is a single-page website with a chatbot that answers questions about two things: **Basel** (work history, projects, skills) and **the system itself** (its Terraform, Kubernetes manifests, source code and design decisions). Every answer is grounded in retrieved documents and cites its sources.
 
-The differentiator is that the machinery is the design. Next to the chat, a live architecture diagram lights up as each request moves through the system: edge, API, cache, queue, worker, vector search, database, LLM. Each node shows real timings and cache hit/miss status. A "Stress test" button in the footer floods the retrieval queue so visitors can watch Kubernetes scale worker pods in real time.
+The differentiator is that the machinery is the design. Next to the chat, a live architecture diagram lights up as each request moves through the system: edge, API, cache, queue, worker, vector search, database, LLM. Each node shows real timings and cache hit/miss status. A "Stress test" button in the footer was built to flood the retrieval queue so visitors can watch Kubernetes scale worker pods. That autoscaling is switched off right now (§9.4), so the button plays a simulation.
 
 Recruiters get a polished, memorable demo. Engineers get a working, inspectable system where every technology on the resume has a real job.
 
@@ -187,7 +187,7 @@ KEDA is installed but suspended since the 2026-09-30 memory incident (its Flux K
 | Cloudflare | DNS, TLS termination, edge proxy in front of the EC2 node; fronts both the static frontend and the API | Free; also proxies the apex domain natively, which CloudFront + Route 53 doesn't do as simply |
 | GitHub Actions + Flux | CI, image builds, GitOps deploys without exposing the cluster API | Pull-based deploys suit a single public node |
 
-A job queue is more than this traffic needs. It exists to demonstrate backpressure and autoscaling, and it is the thing that makes the stress test real. Say this plainly if asked in an interview.
+A job queue is more than this traffic needs. It exists to demonstrate backpressure and autoscaling, and it is the thing that makes a real stress test possible. Say this plainly if asked in an interview.
 
 ---
 
