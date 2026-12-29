@@ -180,7 +180,9 @@ _BARE = re.compile(
 )
 _MY_JOB = re.compile(
     rf"{_I}(?:['’]m| am| is|['’]s) (?:leaving|quitting|(?:still|currently) "
-    rf"(?:at|in|with|on)) my (?:[\w-]+ ){{0,2}}{_JOB}\b",
+    rf"(?:at|in|with|on)) my (?:[\w-]+ ){{0,2}}{_JOB}\b"
+    rf"|{_I}(?:['’]ve| have)? (?:already |just |recently )?(?:left|quit|resigned from) "
+    rf"my (?:current|present|last|latest|most recent) {_JOB}\b",
     re.IGNORECASE,
 )
 
