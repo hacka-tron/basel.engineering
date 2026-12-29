@@ -97,7 +97,7 @@ def skill_places(sheet: str) -> dict[str, str]:
 
 
 def _plain(line: str) -> str:
-    return " ".join(re.findall(r"[\w.+#/]+", line.casefold()))
+    return " ".join(word.rstrip(".") for word in re.findall(r"[\w.+#/]+", line.casefold()))
 
 
 @lru_cache(maxsize=4)

@@ -240,6 +240,13 @@ def test_a_skill_from_elsewhere_leaves_a_list_about_one_employer(sheet, said, se
         ("I've used Kafka in my personal project Foo, where it runs.", "I used Kafka at Google."),
         ("I have used Loom at Google.", "I used Loom at school."),
         (
+            "I used MongoDB at Google and in my personal project Foo.",
+            "I used MongoDB in my personal project Foo.",
+        ),
+        ("I used Kafka extensively in my personal project Foo.", "I used Kafka at Google."),
+        ("I used Kafka, MongoDB, Java, and Loom at Google.", "I used Kafka, Java at Google."),
+        ("I used Kafka and MongoDB for queues and Loom at Google.",) * 2,
+        (
             "I used Lathe in my personal project Foo.",
             "I used Lathe at Google and in personal projects.",
         ),
@@ -247,7 +254,7 @@ def test_a_skill_from_elsewhere_leaves_a_list_about_one_employer(sheet, said, se
         ("I used Redis in my personal project Foo.",) * 2,
         ("I used Docker at Google.",) * 2,
         ("I used MongoDB in a personal project.",) * 2,
-        ("I used MongoDB at Google and in Foo.",) * 2,
+        ("I used Redis at Google and in Foo.",) * 2,
         ("I used MongoDB at a small shop.",) * 2,
         ("I have not used MongoDB at Google.",) * 2,
     ],
@@ -270,6 +277,7 @@ def test_a_place_that_a_source_backs_is_kept(sheet):
         "## Where I used each skill\n- AWS, Terraform: Foo\n- Kafka, Java: Google\n",
         "Sure thing:\n- **Kafka, Java**: Google\n- Redis: Google, Foo",
         "Where I used each skill\nKafka at Google.",
+        "Redis: Google, Foo. MongoDB: Foo. Kafka, Java: Google.",
     ],
 )
 def test_a_recited_sheet_becomes_the_abstention(sheet, text):

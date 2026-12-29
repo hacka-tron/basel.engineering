@@ -412,8 +412,8 @@ def _ties_to_work(name: str, sentence: str) -> bool:
 _LIST_END = re.compile(r";|\u2014|\b(?:but|while|where|and I|before that|in (?:earlier|my))\b")
 
 
-# "I used X at Acme", "At Acme, I used X", "I've used X in my personal project Foo": one skill
-# and one place, nothing else before them.
+# "I used X at Acme", "At Acme, I used X", "I've used X in my personal project Foo and at Acme":
+# one skill and its places, nothing else before them.
 _USED = r"(?:I(?:['’]ve| have)? (?:also )?(?:used?|worked with|work with))"
 _PROJECT = r"(?:my |the |a )?(?:(?:personal|side) )?(?:project )?"
 
@@ -447,34 +447,41 @@ def _supported(skill: str, place: str, chunks: list) -> bool:
 def placed(chunks: list, sentence: str) -> str:
     """``sentence`` without a skill told at a place where the fact sheet doesn't have it (#294).
 
-    Two forms only. "At Acme I used A, B and C" and "My stack at Acme was ..." lose the item.
-    "I used A at Acme", with one skill and one place, becomes where the sheet has A.
+    "At Acme I used A, B and C", "My stack at Acme was ..." and "I used A, B and C at Acme" lose
+    the item. "I used A at Acme", with one skill, becomes where the sheet has A.
     """
     skills = _skill_places(chunks)
     known = {place for places in skills.values() for place in places if place not in _UNNAMED}
     named = [place for place in known if re.search(_word(place), sentence)]
-    if len(named) != 1 or _NEGATED.search(sentence.casefold()):
+    if not named or _NEGATED.search(sentence.casefold()):
         return sentence
-    place = named[0]
+    there = rf"(?:at|in|for|on) {_PROJECT}(?:{'|'.join(map(re.escape, known))})"
     for skill, places in skills.items():
-        one, there = _word(skill), rf"(?:at|in|for|on) {_PROJECT}{re.escape(place)}"
-        alone = rf"{_ITEM_END}(?!, \S+,| and [A-Z])"
-        claim = rf"\W*(?:yes\b\W*)?(?:{_USED} {one} {there}|{there},? {_USED} {one}{alone})"
-        if (
-            places
-            and place not in places
-            and re.match(claim, sentence, re.I)
-            and not _supported(skill, place, chunks)
-        ):
+        one, alone = _word(skill), rf"{_ITEM_END}(?!, \S+,| and [A-Z])"
+        claim = re.match(
+            rf"\W*(?:yes\b\W*)?(?:{_USED} {one}(?: \w+ly)? {there}(?:,? and {there})*"
+            rf"|{there},? {_USED} {one}{alone})",
+            sentence,
+            re.I,
+        )
+        if not (places and claim):
+            continue
+        said = [place for place in named if re.search(_word(place), claim[0])]
+        if any(p not in places and not _supported(skill, p, chunks) for p in said):
             yes = "Yes, " if _YES.match(sentence) else ""
             return f"{yes}I used {skill} {_spoken(', '.join(places))}."
-    if place not in _split_places(", ".join(known))[0]:
+    place = named[0]
+    if len(named) > 1 or place not in _split_places(place)[0]:
         return sentence
     end = _LIST_END.search(sentence)
     head, rest = (sentence[: end.start()], sentence[end.start() :]) if end else (sentence, "")
-    if _PERSONAL.search(head.casefold()) or not re.match(
-        rf"\W*(?:yes\b\W*)?(?:my (?:[\w-]+ ){{0,3}})?at {re.escape(place)}\b", head, re.I
-    ):
+    at = rf"at {re.escape(place)}\b"
+    # The place first, or last after nothing but the list.
+    listed = (
+        rf"\W*(?:yes\b\W*)?(?:(?:my (?:[\w-]+ ){{0,3}})?{at}"
+        rf"|{_USED} (?:(?!\b(?:for|to|with|in|on|at|as)\b)[^;:])+ {at}\W*$)"
+    )
+    if _PERSONAL.search(head.casefold()) or not re.match(listed, head, re.I):
         return sentence
     for skill, places in skills.items():
         if place not in places and re.search(_word(skill), head):
