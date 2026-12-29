@@ -1,4 +1,4 @@
-# Glassbox Terraform bootstrap
+# Terraform bootstrap for this site
 
 Creates the S3 Terraform state bucket, the GitHub Actions OIDC provider, and
 three roles: `glassbox-ci` (production apply, trusts the protected
@@ -150,4 +150,16 @@ terraform import aws_iam_role_policy.ops_read glassbox-ops-read:glassbox-ops-rea
 terraform import aws_iam_role_policy.ops glassbox-ops:glassbox-ops
 terraform import aws_iam_role_policy.bootstrap_plan glassbox-bootstrap-plan:glassbox-bootstrap-plan
 terraform import aws_iam_role_policy.bootstrap glassbox-bootstrap:glassbox-bootstrap
+```
+
+## Budget reading role
+
+`budget_read.tf` adds `glassbox-budget-read`, the only role here that another
+repository can assume: one workflow file on `main` of the owner's
+`bagel.stream` repository. It can view the two `glassbox-*` budgets and the
+credits left on the account, and nothing else. To rebuild its state by import:
+
+```sh
+terraform import aws_iam_role.budget_read glassbox-budget-read
+terraform import aws_iam_role_policy.budget_read glassbox-budget-read:glassbox-budget-read
 ```

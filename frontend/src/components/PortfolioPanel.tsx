@@ -1,5 +1,5 @@
-// The Portfolio topic's panel (spec 2026-10-02 §5.4, §5.5): the desktop right
-// pane while the topic is Portfolio, and the phone Portfolio view. A card
+// About Basel's project grid (spec 2026-10-02 §5.4, §5.5): the desktop right
+// pane while the topic is About Basel, and the phone Projects view. A card
 // grid; selecting a card opens the shared details sheet over 80% of the panel
 // with the card scrolled into the strip above it. Mirrors the diagram: a
 // locked bar while nothing is selected, Escape deselects first. While the
@@ -21,14 +21,14 @@ import { VisualsGallery } from './PortfolioVisuals'
 
 type PortfolioPanelProps = {
   projects: readonly Project[]
-  /** The phone Portfolio view: cards are inert under an open sheet, and any strip tap closes it. */
+  /** The phone Projects view: cards are inert under an open sheet, and any strip tap closes it. */
   phone?: boolean
   selectedSlug: string | null
   /** Phones only: the selected project's streamed answer ("Ask about this"). */
   answerText?: string | null
   onSelect: (slug: string) => void
   onDeselect: () => void
-  /** Phones only: leave the Portfolio view for the conversation. */
+  /** Phones only: leave the Projects view for the conversation. */
   onContinueInChat?: () => void
   /** Receives the first card, or the empty-state text, for "See portfolio →". */
   focusTargetRef?: { current: HTMLElement | null }

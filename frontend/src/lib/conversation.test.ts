@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { questionForComponent } from '../architecture.ts'
 import { BUDGET_REPLIES, LEGACY_BUDGET_ERROR_REPLY } from './budgetReplies.ts'
 import { planRetry } from './chatRetry.ts'
 import { dropRetiredConversations, historyForRequest, latestQuestionAnswered, loadConversation, serializeConversation, type ChatMessage } from './conversation.ts'
+import { selectionAnswer, WAITING_FOR_ANSWER } from './selection.ts'
 
 const now = 1_700_000_000_000
 const messages: ChatMessage[] = [
@@ -23,6 +25,30 @@ function withStorage(values: Record<string, string>, run: () => void) {
   global.window = { localStorage: storage }
   try { run() } finally { global.window = previous }
 }
+
+test('a restored component answer with older wording prompts a fresh answer', () => {
+  const question = questionForComponent('api')
+  const old = question.replace('a request.', 'a request and cite the relevant sources.')
+  const saved = serializeConversation([
+    { id: 'u1', role: 'user', content: old, createdAt: now },
+    { id: 'a1', role: 'assistant', content: 'Saved answer', state: 'done', createdAt: now },
+  ], now)
+  assert.ok(saved)
+  withStorage({ 'glassbox:conv:v1:about_system': saved }, () => {
+    const restored = loadConversation('about_system', now)
+    // The sheet looks for today's wording, so it would wait, but selecting the
+    // component asks right away: askAboutSelection skips only an answered question.
+    assert.equal(selectionAnswer(restored, question), WAITING_FOR_ANSWER)
+    assert.equal(latestQuestionAnswered(restored, question), false)
+    restored.push(
+      { id: 'u2', role: 'user', content: question, createdAt: now },
+      { id: 'a2', role: 'assistant', content: '', state: 'pending', createdAt: now },
+    )
+    assert.equal(selectionAnswer(restored, question), '')
+    restored[3] = { ...restored[3], content: 'Fresh answer', state: 'done' }
+    assert.equal(selectionAnswer(restored, question), 'Fresh answer')
+  })
+})
 
 test('a reply stopped before its first token survives a reload as stopped', () => {
   const serialized = serializeConversation(messages, now)

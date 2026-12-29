@@ -6,7 +6,8 @@ reporting mechanisms:
 
 - ``report-uri``: one ``application/csp-report`` POST per violation, body
   ``{"csp-report": {"effective-directive": ..., "blocked-uri": ...}}``
-  (Firefox, Safari, and Chrome when it has no Reporting API endpoint);
+  (Firefox, and Chrome when it has no Reporting API endpoint). Current Safari
+  posts one object of the kind below there instead, not in a list;
 - ``report-to`` + ``Reporting-Endpoints``: ``application/reports+json``, a
   JSON list of ``{"type": "csp-violation", "body": {...}}`` (Chromium).
 
@@ -196,6 +197,8 @@ def _violations(payload: object) -> list[tuple[str, str, str]] | None:
                 _document_path(report.get("document-uri")),
             )
         ]
+    if isinstance(payload, dict):
+        payload = [payload]  # Safari sends one report, not a list
     if isinstance(payload, list):
         found = []
         for item in payload[:MAX_REPORTS_PER_REQUEST]:

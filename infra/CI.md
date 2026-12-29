@@ -10,9 +10,10 @@ As of 2026-09-30, both environments, their Cloudflare secrets and zone ID
 variables, and the bootstrap IAM roles are configured. The owner approved and
 applied the plan role's read-policy fix in draft PR #13. Protected PR run
 `36675954502` then completed successfully and reported no production changes.
-The owner subsequently chose automatic previews: `terraform-plan` has no
-required reviewer, while `terraform-prod` still requires owner approval and
-accepts only `main`.
+Previews ran without approval until 2026-12-28. Since then `terraform-plan` and
+`bootstrap-plan` also require the owner's approval, because a plan runs the
+branch's own code with read access to production. `terraform-prod` requires it
+too and accepts only `main`.
 
 
 **Action pinning:** Third-party actions are pinned by full 40-char SHA with a plain `# vX.Y.Z` comment (not `# vX (vX.Y.Z)`; Dependabot keeps only the plain form current). Never use a bare tag or branch in `uses:`. Dependabot (`.github/dependabot.yml`) opens one grouped `ci:` PR per month for all github-actions updates.
@@ -21,13 +22,13 @@ accepts only `main`.
 ## Environment setup and recovery
 
 1. In GitHub repository Settings → Environments, create `terraform-plan` and
-   `terraform-prod`. Add the owner as a **required reviewer** to `terraform-prod`
-   only. Restrict `terraform-prod` deployments to `main`; leave `terraform-plan`
-   available to PR refs with no reviewer. The plan job runs automatically for
-   same-repository PRs and reads production state and Cloudflare with scoped
-   credentials. Fork PRs receive validation only. Review Terraform code before
-   merging; adding a repository write collaborator also grants that person the
-   ability to run a privileged same-repository preview.
+   `terraform-prod`. Add the owner as a **required reviewer** to both.
+   Restrict `terraform-prod` deployments to `main`; leave `terraform-plan`
+   available to PR refs. The plan job of a same-repository PR waits for the
+   owner, then reads production state and Cloudflare with scoped credentials.
+   Fork PRs receive validation only. Read the branch's Terraform and workflow
+   changes before approving a plan, since approval runs them with those
+   credentials.
 2. In `terraform-plan`, add environment secret `CLOUDFLARE_API_TOKEN` scoped to
    the `basel.engineering` zone with Zone Read, DNS Read, and Cache Rules Read.
    In `terraform-prod`, add a separate `CLOUDFLARE_API_TOKEN` scoped to the same
@@ -39,8 +40,8 @@ accepts only `main`.
    that the plan adds only `glassbox-ci-plan` and its policy, updates the
    `glassbox-ci` trust policy, and exposes the new output. Then run
    `terraform apply`. The workflow cannot update its own bootstrap roles.
-4. Merge the reviewed workflow branch. The `main` plan runs automatically,
-   then the apply job waits for `terraform-prod` approval. Inspect the fresh
+4. Merge the reviewed workflow branch. The `main` plan waits for
+   `terraform-plan` approval, then the apply job waits for `terraform-prod`. Inspect the fresh
    production plan log before approving apply. Confirm the run completes and
    review the resulting Terraform state changes.
 
@@ -263,7 +264,7 @@ same `redact` over everything SSM returns (stdout, stderr) and over the
 | `cronjob-suspend` / `cronjob-resume` (`cronjob`: `warm-answers`) | Sets `spec.suspend` on the CronJob. A Job that is already running finishes. | Stop the 2-hourly answer warm-up from adding load or LLM calls during an incident, then turn it back on. | `ops` |
 | `list-snapshots` | Read-only, from the AWS API (works with the node down): the two status-check alarms with their state and whether their actions are enabled (`False` means paused, for example by an interrupted restore), the node's daily snapshots (ID, start time, state, size; oldest first), its root volume replacement tasks, and every detached volume in the region (old root volumes kept by restores) with an estimated monthly cost. Every `diagnose` prints the same section after the node's own output. Missing permissions or resources (before the Bootstrap run or the Terraform apply) print a note instead of failing. | To pick a snapshot for a restore, check the alarms, or see whether a restore finished. | None (`ops-read`) |
 | `restore-snapshot` (`snapshot`: `latest` or `snap-...`; `old_volume`: `keep`, `delete`) | EC2 replace root volume (`CreateReplaceRootVolumeTask`) from one of the node's daily snapshots: EC2 creates a new root volume from it, reboots the instance onto it, and keeps the instance ID, Elastic IP, private IP and network interface. Before asking EC2 for anything it refuses (fails closed): a `snapshot` that isn't `latest` or a well-formed snapshot ID, an `old_volume` other than `keep`/`delete` (both checked before any AWS call), an instance that isn't `running`, a restore already in flight, and a snapshot that isn't a completed daily snapshot of this instance (by its DLM tags and `instance-id` tag). `latest` is the newest completed one. Just before the replacement it pauses the actions of `glassbox-node-reboot` (`DisableAlarmActions`), so a slow boot can't trigger a second reboot mid-restore, and re-enables them on every exit path (success, failure, cancel); if the re-enable fails the run fails and says so, and the listing shows the alarm's actions as `False`. If the pause itself fails it restores anyway (the alarm needs 3 straight minutes of failed checks). Then it polls the task for up to 20 minutes, waits up to 10 minutes for the SSM agent, gives k3s 90 s, and the after-diagnose runs, all inside the act job's 60 minutes and the one-hour OIDC session. `keep` leaves the replaced volume detached (about $1.60 a month for 20 GB until someone deletes it in the console; the ops roles can't delete volumes); `delete` has EC2 delete it once the replacement succeeds. | The disk state is bad and a day's loss is acceptable: a broken upgrade or migration, corrupted k3s or MySQL data, lost data. Everything written after the snapshot (questions asked, cache, budget counters, Flux's progress) is lost; Flux re-applies the `deploy` branch after the boot. Not for a hung node (Reboot node) or a failing host (the recover alarm). | `ops` |
-| `reindex` | Runs `python -m services.glassbox.ingest.run --reindex` once as a one-off Job `ops-reindex-<UTC timestamp>` in `app` (`infra/modules/ops/scripts/reindex.sh`): the image the `api` Deployment runs, the ingest Job's ConfigMap, MySQL password reference, pull secret and `app: ingest` label (so the data NetworkPolicies admit it), no retries (`backoffLimit: 0`), stopped by Kubernetes after 15 minutes, deleted a day after it ends. It rewrites every Redis `chunk:{id}` key of the configured embedding model from MySQL (stored vectors: no file scan, no Bedrock call) and drops each written id's `chunktxt:{id}` text cache; orphan keys are deleted even past the 30% guard (never when MySQL has zero chunks for a corpus). It refuses (creates nothing) while the `ingest` Job or an earlier reindex Job is running, while `api` is mid-rollout, until this release's `ingest` Job has completed with the api's image (otherwise the reindex could hold `ingest:lock` when that ingest starts, and a locked-out ingest skips the release's corpus changes until the next release), and if its image isn't the project's ECR `glassbox` image. A release that starts after these checks can still meet a running reindex, with the same outcome. At the 15-minute deadline Kubernetes sends SIGTERM and `--reindex` releases `ingest:lock` as it stops (exit 143); only a hard kill would leave the lock held until its 30-minute TTL, skipping a release ingest in that window. The Job's last 100 log lines (the per-corpus reconcile summary, redacted) are printed. Exit 75 means another ingest or reindex held the Redis lock `ingest:lock`, so it did nothing: run it again later. Offline test: `infra/modules/ops/tests/reindex-test.sh` (run in CI). | After MySQL alone was wiped or restored while Redis kept its keys (Restore from snapshot puts both back from the same disk, so it doesn't need this), or when the ingest log shows `REDIS RECONCILE REFUSED` for orphan keys you do want gone. Redis data loss alone needs nothing: every release's ingest reconcile repairs it. | `ops` |
+| `reindex` | Runs `python -m services.glassbox.ingest.run --reindex` once as a one-off Job `ops-reindex-<UTC timestamp>` in `app` (`infra/modules/ops/scripts/reindex.sh`): the image the `api` Deployment runs, the ingest Job's ConfigMap, MySQL password reference, pull secret and `app: ingest` label (so the data NetworkPolicies admit it), no retries (`backoffLimit: 0`), stopped by Kubernetes after 15 minutes, deleted a day after it ends. It rewrites every Redis `chunk:{id}` key of the configured embedding model from MySQL (stored vectors: no file scan, no Bedrock call) and drops each written id's `chunktxt:{id}` text cache; orphan keys are deleted even past the 30% guard (never when MySQL has zero chunks for a corpus). It refuses (creates nothing) while the `ingest` Job or an earlier reindex Job is running, while `api` is mid-rollout, until this release's `ingest` Job has finished (completed or failed; a reindex needs no Bedrock) with the api's image (otherwise the reindex could hold `ingest:lock` when that ingest starts, and a locked-out ingest skips the release's corpus changes until the next release), and if its image isn't the project's ECR `glassbox` image. A release that starts after these checks can still meet a running reindex, with the same outcome. At the 15-minute deadline Kubernetes sends SIGTERM and `--reindex` releases `ingest:lock` as it stops (exit 143); only a hard kill (for example, a MySQL call still blocked when the 30-second grace ends) would leave the lock held until its 30-minute TTL, skipping a release ingest in that window. (An ingest renews the lock after each file it embeds, because a full Titan ingest can take about 45 minutes, and stops if it lost the lock.) The Job's last 100 log lines (the per-corpus reconcile summary, redacted) are printed. Exit 75 means another ingest or reindex held the Redis lock `ingest:lock`, so it did nothing: run it again later. Offline test: `infra/modules/ops/tests/reindex-test.sh` (run in CI). | After MySQL alone was wiped or restored while Redis kept its keys (Restore from snapshot puts both back from the same disk, so it doesn't need this), or when the ingest log shows `REDIS RECONCILE REFUSED` for orphan keys you do want gone. Redis data loss alone needs nothing: every release's ingest reconcile repairs it. | `ops` |
 | `apply-zram` | Runs the Terraform-managed `glassbox-zram-swap` document (`infra/modules/compute/zram-swap.sh`, mode `apply`). First checks that the applied document matches the script at the workflow's commit and refuses if it doesn't. Needs the zram change (PR #55). | Diagnose shows no `/dev/zram0` after a reboot, or you want the weekly self-heal to happen now. | `ops` |
 
 Timeouts are generous because a swapping node is slow. SSM keeps trying to
@@ -530,10 +531,10 @@ in `budget.tf` (fix the module, not the console).
 `infra/bootstrap`:
 
 - **On a PR touching `infra/bootstrap`**, the workflow plans with the
-  read-only `glassbox-bootstrap-plan` role (`bootstrap-plan` environment, no
-  approval) and comments the result.
+  read-only `glassbox-bootstrap-plan` role (`bootstrap-plan` environment, after
+  the owner's approval) and comments the result.
 - **To apply**, use Actions → Bootstrap → Run workflow on `main`. The plan
-  job runs first; its log has the full plan and its summary has a
+  job waits for the owner, then runs; its log has the full plan and its summary has a
   fingerprint. If there are changes, the apply job waits for the owner in
   the protected `bootstrap` environment. After approval it re-plans with
   `glassbox-bootstrap` and applies that saved plan **only if its
@@ -570,11 +571,25 @@ strings), with `depends_on` on the roles, so a role change plans as just
 that role. It was never a perpetual diff: plans with no role change were
 already clean.
 
-`glassbox-bootstrap-plan` trusts only `bootstrap-plan` (no reviewer, any
+`glassbox-bootstrap-plan` trusts only `bootstrap-plan` (owner approval, any
 branch, like `terraform-plan`). It has IAM `Get*`/`List*`, bucket-level
 `s3:Get*`/`s3:List*` on the state bucket, and `s3:GetObject` on
 `bootstrap/terraform.tfstate`. It plans with `-lock=false`, so it has no
 write access.
+
+## Budget reading role (another repository)
+
+`glassbox-budget-read` (`infra/bootstrap/budget_read.tf`) is assumed only by
+`cloud-budgets.yml` on `main` of the owner's `bagel.stream` repository, with no
+stored key. It has two read-only permissions, `budgets:ViewBudget` on
+`glassbox-monthly-cost` and `glassbox-bedrock-answers`, and
+`freetier:GetAccountPlanState` (the credits left), which AWS cannot limit to a
+resource. Remove the file and run
+Bootstrap to take the access away.
+
+**Apply order:** merge, then Actions → Bootstrap → Run workflow on `main` and
+approve. The plan should show 2 to add (the role and its policy) and nothing
+to change or destroy.
 
 ## Release role trust
 
@@ -601,7 +616,7 @@ This check does not catch a run on `main` whose commit is no longer the
 head; the in-workflow provenance check covers that. `sync-deploy-branch.yml`
 uses no AWS role.
 
-The other roles still trust only their environment `sub`. `terraform-prod`, `ops` and `bootstrap` are `main`-only
+The other roles for this repository still trust only their environment `sub`. `terraform-prod`, `ops` and `bootstrap` are `main`-only
 environments, so a `ref` condition there would be defence in depth only. The
 plan roles must keep working on PR refs (`refs/pull/N/merge`), so they can't
 be pinned to `main`.
@@ -635,8 +650,11 @@ JSON
   gh api -X POST "repos/$REPO/environments/$env/deployment-branch-policies" -f name=main -f type=branch
 done
 
-# bootstrap-plan: any branch (PR plans), no reviewer, like terraform-plan.
-gh api -X PUT "repos/$REPO/environments/bootstrap-plan"
+# bootstrap-plan: any branch (PR plans), owner approval, like terraform-plan.
+gh api -X PUT "repos/$REPO/environments/bootstrap-plan" --input - <<JSON
+{"reviewers": [{"type": "User", "id": $OWNER_ID}], "prevent_self_review": false,
+ "deployment_branch_policy": null}
+JSON
 
 # 2. Last manual bootstrap apply. Moves local state to S3 if it isn't there
 #    yet (answer yes), then applies. Expected: 8 to add (the four

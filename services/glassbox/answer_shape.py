@@ -1,0 +1,153 @@
+"""How long and how technical an answer is, decided from the question (prompt v27, card #240).
+
+The long answers were source paragraphs copied whole. Rules in the middle of the prompt did
+not stop that, and a word count alone made it worse (prompt v16). A line at the end, where
+Nova Lite reads it last, that says what kind of answer this question wants does.
+
+The kind is read from the form of the question, not from its topic, so there is no list of
+subjects to keep up to date. Anything not recognized is plain.
+"""
+
+import re
+
+from services.glassbox.question_parts import asks_for_intro
+from services.glassbox.retrieval.search import named_technologies, tech_question_terms
+from services.glassbox.tech_facts import used_for
+
+PLAIN = "plain"
+TECH = "tech"
+LIST = "list"
+SYSTEM = "system"
+DEEP = "deep"
+
+_DEEP = re.compile(
+    r"\b(?:in (?:more |full |great )?(?:detail|depth)|(?:more|full|technical) details?"
+    r"|deeper|go deep|deep dive"
+    r"|step[- ]by[- ]step|walk me through|elaborate|tell me more)\b",
+    re.IGNORECASE,
+)
+# "Which databases have you used?", "What technologies did you use?", "your tech stack".
+_LIST = re.compile(
+    r"\b(?:which|what)(?: (?:kinds?|types?|sorts?) of)?(?: [\w-]+){0,2}? "
+    r"(?:tools|technologies|languages|databases|frameworks|skills)\b"
+    r"|\b(?:tech(?:nology)? |full )?stack\b(?! overflow)|^\W*list\b",
+    re.IGNORECASE,
+)
+
+# "Would you take a <kind of> role?": the model said yes to any kind. Where and on what terms
+# ("remote", "contract") are other questions.
+_ROLE = re.compile(
+    r"\b(?:take|consider|open to|interested in|join|want)(?: (?!remote|hybrid|on-?site|contract"
+    r"|freelance|part-time|relocat|leav|your\b)[\w-]+){0,5} (?:roles?|positions?|jobs?)\b",
+    re.IGNORECASE,
+)
+# "Did you take a lead role at <Company>?" asks about the past, not about what I want.
+_PAST = re.compile(r"\b(?:did|took|why)\b", re.IGNORECASE)
+_WANTED = re.compile(r"\b(?:looking for|open to)\b.*\broles\b|\broles work for me\b", re.IGNORECASE)
+# "What's your favorite <thing>?", "your strongest <thing>?"
+_FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
+
+_CALL = "This is a plain question, so answer it the way I would say it out loud"
+_LEAVE_OUT = "in plain words. Shorten by leaving things out, and"
+_HINTS = {
+    # "In my own words" and "the most impressive fact" made up results and reasons.
+    PLAIN: (
+        f"{_CALL} to a recruiter on a quick call: one or two short sentences, {_LEAVE_OUT} add "
+        "nothing the sources don't say. Give the direct answer and the one fact or result that "
+        "says most about it, and leave the rest for a call. Say what a thing does, not which "
+        "technologies it is built with, unless the question asks; then name at most two. Claim "
+        "no result, benefit or reason the sources don't state."
+    ),
+    # Asked for a number, the model took one that belongs to something else (a budget became
+    # the running cost), so this asks for none.
+    SYSTEM: (
+        f"{_CALL} to a visitor on a quick call: one to three short sentences, {_LEAVE_OUT} say "
+        "each thing exactly as the sources do: a budget as a budget, a plan as a plan. Claim no "
+        "other number and nothing else the sources don't say."
+    ),
+    # Asked for my own words or for the most impressive fact here, the model gave one
+    # employer's work to another ("React at <Company>").
+    TECH: (
+        "Answer it in one or two short sentences. Name the technology I was asked about and what "
+        "I built with it, and no other technology. Claim no use that a source does not state."
+    ),
+    LIST: (
+        "This asks for a list. Name the items in one sentence, the main ones first, and do not "
+        "explain them. Claim nothing the sources don't say. If the question is about one "
+        "employer or project, name only what a source ties to it."
+    ),
+    DEEP: (
+        "This asks for detail. Explain it in three to five short sentences, at most 100 words, "
+        "in my own everyday words, never a sentence copied from a source, with the exact names, "
+        "numbers and limits the sources give for it."
+    ),
+}
+
+
+def answer_shape(question: str, corpus: str | None = None, standalone: str | None = None) -> str:
+    """The kind of answer a question wants. ``standalone`` is a follow-up's rewrite, which
+    names what "go deeper" is about but may lose the wish for detail."""
+    asked = standalone or question
+    if _DEEP.search(question) or _DEEP.search(asked):
+        return DEEP
+    if _LIST.search(asked):
+        return LIST
+    if corpus == "about_system":
+        return SYSTEM
+    return TECH if tech_question_terms(asked) and named_technologies(asked) else PLAIN
+
+
+def _unnamed_favorite(question: str, chunks: list | tuple) -> str:
+    """ "favorite <thing>" or "strongest <thing>" when asked for and no source names one."""
+    match = _FAVORITE.search(question)
+    if not match:
+        return ""
+    kind, thing = match.groups()
+    # Without its last letter a word matches its plural ("library", "libraries").
+    named = re.compile(rf"\b{kind}\b[^.\n]{{0,40}}\b{re.escape(thing[:-1])}", re.IGNORECASE)
+    return "" if any(named.search(chunk.text) for chunk in chunks) else f"{kind} {thing}"
+
+
+def _wanted_roles(chunks: list | tuple) -> str:
+    """The source sentences on the kinds of role I want, as the only ground for a yes."""
+    wanted = dict.fromkeys(
+        sentence.strip()
+        for chunk in chunks
+        if chunk.source_path == "private/bio.md"
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", chunk.text)
+        if _WANTED.search(sentence) and not sentence.startswith("#")
+    )
+    if not wanted:
+        return ""
+    return (
+        " Do not start with yes or no. Say which kinds of role I want, all of them and only from "
+        f"this: {' '.join(wanted)}"
+    )
+
+
+def shape_hint(
+    question: str,
+    corpus: str | None = None,
+    chunks: list | tuple = (),
+    standalone: str | None = None,
+) -> str:
+    """The line near the end of the strict prompt that sets length and detail."""
+    shape = answer_shape(question, corpus, standalone)
+    hint = _HINTS[shape]
+    if shape == TECH:
+        hint += used_for(standalone or question, chunks)
+    elif corpus == "about_me" and asks_for_intro(question):
+        hint += (
+            " Start with my current job title and employer, then say in a few words where I "
+            "worked before, then one single result with its number, and stop."
+        )
+    asked = standalone or question
+    if corpus == "about_me" and _ROLE.search(asked) and not _PAST.search(asked):
+        hint += _wanted_roles(chunks)
+    if missing := _unnamed_favorite(asked, chunks):
+        # A short, direct answer was "Redis is my favorite <thing>", which no source says.
+        hint += (
+            f" No source names a {missing}, so claim none: list the ones I have used in one "
+            "sentence, and name no employer or project."
+        )
+    return f"\n{hint}\n"

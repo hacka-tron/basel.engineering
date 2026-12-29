@@ -24,7 +24,8 @@ in the visuals gallery), ``visuals`` (a list of ``src``,
 error, so a typo can't pass silently, and so is a repeated field. Only the literal
 words ``true`` and ``false`` are booleans (YAML 1.2 rules: ``yes``/``on`` are text).
 The slug is the file name without ``.md``: lowercase letters, digits and hyphens,
-after at most one leading underscore. Screenshots must be real files, not symlinks.
+after at most one leading underscore. Pictures must be image files with no hidden folder
+or file in the path, committed as real files, not symlinks.
 The CI check also fails a file the personal-data guard would redact, because the site shows
 these files as written.
 """
@@ -34,12 +35,14 @@ import hashlib
 import re
 import sys
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 import yaml
 
 from services.glassbox.privacy import find_pii
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PORTFOLIO_DIR = ("corpus", "portfolio")
 PUBLIC_DIR = ("frontend", "public", "portfolio")
 # Bump when index_text's output changes: it is folded into every portfolio document's
@@ -55,7 +58,9 @@ LINK_LABELS = {"live": "Live site", "code": "Code"}
 VISUAL_FIELDS = ("src", "alt", "caption", "aspect")
 MIN_YEAR, MAX_YEAR = 1990, 2100
 _SLUG = re.compile(r"_?[a-z0-9][a-z0-9-]*")
+_IMAGE = re.compile(r"\.(png|jpe?g|webp|avif|gif|svg)\Z", re.IGNORECASE | re.ASCII)
 _HTTPS_URL = re.compile(r"https://[^\s/]+\S*")
+_BODY_LINK = re.compile(r"\[((?:[^\]\n]|\n(?!\s*\n))+)\]\((https://[^)\s]+)\)")
 
 
 class PortfolioError(ValueError):
@@ -173,6 +178,11 @@ def _check_src(src: str, slug: str, label: str, errors: list[str]) -> None:
             f"{label} must be a path like {slug}/picture.png under "
             f"frontend/public/portfolio/ (got {src!r})"
         )
+    elif any(part.startswith(".") for part in parts) or not _IMAGE.search(src):
+        errors.append(
+            f"{label} must be an image file (.png, .jpg, .jpeg, .webp, .avif, .gif or .svg) "
+            f"with no hidden folder or file (got {src!r})"
+        )
 
 
 def _visual(index: int, item, slug: str, errors: list[str]) -> Visual | None:
@@ -274,6 +284,14 @@ def parse_project(text: str, slug: str) -> Project:
     )
 
 
+def _plain_link(match: re.Match) -> str:
+    """The chat shows answers as plain text, so a copied Markdown link would show brackets."""
+    label, url = match.groups()
+    label = " ".join(label.split())
+    bare = url.removeprefix("https://").rstrip("/")
+    return label if label.rstrip("/") in (url, bare) else f"{label} ({url})"
+
+
 def index_text(project: Project) -> str:
     """What the chatbot indexes: a short preface of the card fields, then the body.
 
@@ -289,7 +307,7 @@ def index_text(project: Project) -> str:
         f"- Stack: {', '.join(project.stack)}",
     ]
     lines += [f"- {LINK_LABELS[key]}: {url}" for key, url in project.links.items()]
-    body = project.body.strip()
+    body = _BODY_LINK.sub(_plain_link, project.body.strip())
     return "\n".join(lines) + "\n" + (f"\n{body}\n" if body else "")
 
 
@@ -310,6 +328,29 @@ def portfolio_files(root: Path) -> list[Path]:
     ]
 
 
+@lru_cache(maxsize=4)
+def _published_names(root: Path) -> frozenset[str]:
+    names = set()
+    for path in portfolio_files(root):
+        try:
+            data, _ = split_front_matter(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, PortfolioError):
+            continue  # the CI check reports it
+        if data.get("draft") is not True:
+            names.add("".join(re.findall(r"\w+", str(data.get("title", "")).casefold())))
+    return frozenset(names - {""})
+
+
+def names_project(text: str, root: Path = REPO_ROOT) -> bool:
+    """Whether a text names a published project, in any case, spaced or in one word."""
+    names, words = _published_names(root), re.findall(r"\w+", text.casefold())
+    return any(
+        "".join(words[start:end]) in names
+        for start in range(len(words))
+        for end in range(start + 1, min(start + 4, len(words)) + 1)
+    )
+
+
 def _symlinked(public_root: Path, src: str) -> bool:
     """True if the image or any folder between it and public_root is a symlink."""
     path = public_root
@@ -323,14 +364,15 @@ def _symlinked(public_root: Path, src: str) -> bool:
 def missing_visual_files(project: Project, public_root: Path) -> list[str]:
     """Screenshots that aren't committed as real files (symlinks are never read)."""
     problems = []
-    srcs = ([project.cover] if project.cover else []) + [visual.src for visual in project.visuals]
-    for src in srcs:
+    images = [("cover", project.cover)] if project.cover else []
+    images.extend(("visual", visual.src) for visual in project.visuals)
+    for label, src in images:
         if _symlinked(public_root, src):
             problems.append(
-                f"visual {src} is a symlink; commit the image itself (symlinks are never read)"
+                f"{label} {src} is a symlink; commit the image itself (symlinks are never read)"
             )
         elif not (public_root / src).is_file():
-            problems.append(f"visual {src} is not in frontend/public/portfolio/")
+            problems.append(f"{label} {src} is not in frontend/public/portfolio/")
     return problems
 
 

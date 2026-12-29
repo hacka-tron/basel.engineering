@@ -425,6 +425,29 @@ async def test_lock_is_taken_with_a_ttl_and_released_by_token():
     assert redis.value == "someone-else"
 
 
+@pytest.mark.asyncio
+async def test_lock_is_released_when_cancelled_while_taking_it():
+    """SIGTERM during the SET NX round trip: Redis has set the key, the reply is not read."""
+    import asyncio
+
+    class CancelledAfterSet(_LockRedis):
+        async def set(self, key, value, nx, px):
+            await super().set(key, value, nx, px)
+            raise asyncio.CancelledError
+
+    redis = CancelledAfterSet()
+    with pytest.raises(asyncio.CancelledError):
+        async with ingest_run.ingest_lock(redis):
+            raise AssertionError("never entered")
+    assert redis.value is None
+
+    held = CancelledAfterSet(holder="other-run")
+    with pytest.raises(asyncio.CancelledError):
+        async with ingest_run.ingest_lock(held):
+            raise AssertionError("never entered")
+    assert held.value == "other-run"
+
+
 def test_cli_locked_out_ingest_exits_zero_but_reindex_fails(monkeypatch):
     async def fake_ingest(**kwargs):
         return ingest_run.RunResult(locked_out=True)
@@ -540,9 +563,22 @@ async def test_reindex_releases_the_lock_on_sigterm(monkeypatch):
 
     monkeypatch.setattr(ingest_run, "prepare_index", ready)
     monkeypatch.setattr(ingest_run, "reconcile", slow_reconcile)
-    asyncio.get_running_loop().call_later(0.05, os.kill, os.getpid(), signal.SIGTERM)
+    before = signal.getsignal(signal.SIGTERM)
+    task = asyncio.current_task()
+    not_installed = []
+
+    def send_sigterm():
+        # Without reindex's own handler a real SIGTERM would kill the whole pytest run.
+        if signal.getsignal(signal.SIGTERM) == before:
+            not_installed.append(True)
+            task.cancel()
+        else:
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    asyncio.get_running_loop().call_later(0.05, send_sigterm)
     with pytest.raises(asyncio.CancelledError):
         await ingest_run.reindex(engine=object(), redis_client=redis)
+    assert not not_installed, "reindex did not install a SIGTERM handler"
     assert redis.value is None  # released
     assert ("eval", "ingest:lock") in redis.calls
     # The handler is removed afterwards: SIGTERM is back to its default.

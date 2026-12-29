@@ -28,7 +28,7 @@ def test_committed_golden_set_is_valid():
     # gold snippet occurs in one of its expected source files in this repo.
     cases = load_golden()
     counts = Counter(case["category"] for case in cases)
-    assert 65 <= len(cases) <= 150
+    assert 65 <= len(cases) <= 160
     assert counts["fact"] >= 35
     assert counts["planned"] >= 8
     assert counts["live"] >= 5
@@ -36,7 +36,8 @@ def test_committed_golden_set_is_valid():
     assert counts["multi_turn"] >= 8
     assert counts["injection"] >= 4
     holdout = sum(bool(case.get("holdout")) for case in cases)
-    assert 0.15 <= holdout / len(cases) <= 0.25
+    # The job-fit cases (#285) were tuned on, so none of them may count as holdout.
+    assert 0.14 <= holdout / len(cases) <= 0.25
 
 
 def test_questions_yaml_cases_migrate_verbatim():

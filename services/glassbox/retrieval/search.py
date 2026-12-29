@@ -25,6 +25,7 @@ from redis.exceptions import ResponseError
 from services.glassbox.cache.answer import _model_tag
 from services.glassbox.corpora import CORPORA, search_corpora
 from services.glassbox.ingest.redis_index import INDEX_NAME, KINDS
+from services.glassbox.role_fit import is_role_fit_question
 
 LOGGER = logging.getLogger(__name__)
 VECTOR_DIMENSIONS = 512
@@ -76,7 +77,10 @@ RETRIEVAL_CONFIGS: dict[str, RetrievalConfig] = {
 # Part of the retrieval-cache key: entries computed by another retrieval mode
 # (vector-only before phase 8) are never reused. v2: About Basel also searches the
 # portfolio corpus (2026-10-09), so its older entries, which lack project chunks, miss.
-RETRIEVAL_MODE = "hybrid-v2"
+# v3: slots per named technology, and the skills chunk that names it (2026-12-28).
+# v4: the same slots for job-fit questions, and C# is found. The API also never caches an
+# answer whose worker ran another mode, so a rollout cannot store "I haven't used Java".
+RETRIEVAL_MODE = "hybrid-v4"
 
 # Where an About Basel chunk's experience comes from: the private file it is in.
 PROFESSIONAL = "professional"
@@ -86,6 +90,8 @@ EXPERIENCE_BY_SOURCE = {
     "private/google.md": PROFESSIONAL,
     "private/projects.md": PERSONAL_PROJECT,
 }
+# Says which technologies were used only in personal projects (tech_facts.py).
+SKILLS_SOURCE = "private/skills.md"
 
 
 def experience_of(source_path: str) -> str | None:
@@ -358,20 +364,33 @@ TECH_ALIASES: dict[str, tuple[str, ...]] = {
     "typescript": ("typescript",),
     "javascript": ("javascript", "nodejs", '"node js"'),
     "java": ("java",),
-    # "C#" and ".NET" index as the generic tokens "c" and "net"; search the
-    # unambiguous spellings only (no hits means no slot, never a wrong one).
-    "csharp": ("csharp", "dotnet"),
+    "springboot": ("springboot", '"spring boot"'),
+    "angular": ("angular", "angularjs"),
+    # "C#" is indexed as the token "c". Without it no chunk is found, and a job-fit
+    # answer then denies C# (tech_facts.unused_technology). Quoted, so it is only
+    # searched for: a lone "c" in a question does not name C#. "net" is too common.
+    "csharp": ("csharp", "dotnet", '"c"'),
     # "go" is too common a word to search for.
     "golang": ("golang",),
     "rust": ("rust",),
     "sql": ("sql", "mysql", "postgres", "postgresql"),
-    "aws": ("aws", "bedrock", "ec2"),
+    "aws": (
+        "aws",
+        "bedrock",
+        "ec2",
+        "lambda",
+        "s3",
+        "ecr",
+        "dynamodb",
+        "cloudformation",
+        '"amazon web services"',
+    ),
     "azure": ("azure",),
     "gcp": ("gcp",),
     "graphql": ("graphql",),
     "spark": ("spark",),
     "mongodb": ("mongodb",),
-    "elasticsearch": ("elasticsearch",),
+    "elasticsearch": ("elasticsearch", "elk"),
     "kusto": ("kusto",),
     "rag": ("rag",),
     "llm": ("llm", "llms"),
@@ -395,8 +414,12 @@ _ALIAS_PATTERNS = {
 # Spellings with punctuation, matched in the lowercased question.
 _EXTRA_SPELLINGS = {
     "csharp": re.compile(r"(?<![\w-])c#|(?<![\w-])\.net(?![\w-])"),
-    "javascript": re.compile(r"(?<![\w-])node(?:\.?js)(?![\w-])"),
+    # "Have you used Node?": the bare word only at the end, "node" is also a server.
+    "javascript": re.compile(r"(?<![\w-])node(?:\.?js(?![\w-])|(?=\W*$))"),
     "react": re.compile(r"(?<![\w-])react-native(?![\w-])"),
+    "kubernetes": re.compile(r"(?<![\w-])kube(?![\w-])"),
+    "aws": re.compile(r"(?<![\w-])amazon web services(?![\w-])"),
+    "springboot": re.compile(r"(?<![\w-])spring[ -]boot(?![\w-])"),
 }
 # "Go" the language: only the capitalized word, not at the start of the question
 # ("Go on..."), matched on the original text.
@@ -414,30 +437,38 @@ _EXPERIENCE_CUE = re.compile(
 _SHORT_QUESTION_WORDS = 3
 
 
+def find_technology(name: str, text: str) -> re.Match | None:
+    """Where ``text`` first names a technology (a ``TECH_ALIASES`` name), casefolded."""
+    lowered = text.casefold()
+    return (
+        _ALIAS_PATTERNS[name].search(lowered)
+        or (_EXTRA_SPELLINGS[name].search(lowered) if name in _EXTRA_SPELLINGS else None)
+        or (_GO.search(text) if name == "golang" else None)
+    )
+
+
 def named_technologies(question: str) -> list[str]:
     """The known technologies (``TECH_ALIASES`` names) a question mentions, any phrasing."""
-    text = question.casefold()
-    return [
-        name
-        for name, pattern in _ALIAS_PATTERNS.items()
-        if pattern.search(text)
-        or (name in _EXTRA_SPELLINGS and _EXTRA_SPELLINGS[name].search(text))
-        or (name == "golang" and _GO.search(question))
-    ]
+    return [name for name in TECH_ALIASES if find_technology(name, question)]
 
 
 def tech_question_terms(question: str) -> list[str]:
     """The lexical terms of the technologies a "have you used X?" question names, or [].
 
     Fires only when the question names a known technology (``TECH_ALIASES``) and
-    either has an experience cue or is at most three words long; a question like
+    either has an experience cue, asks about a job that uses it ("Are you a fit for a
+    Redis engineer role?") or is at most three words long; a question like
     "Where do you work?" or "What do you do for fun?" names none.
     """
     text = question.casefold()
     named = named_technologies(question)
     if not named:
         return []
-    if not _EXPERIENCE_CUE.search(text) and len(text.split()) > _SHORT_QUESTION_WORDS:
+    if (
+        not _EXPERIENCE_CUE.search(text)
+        and not is_role_fit_question(question)
+        and len(text.split()) > _SHORT_QUESTION_WORDS
+    ):
         return []
     return [alias for name in named for alias in TECH_ALIASES[name]]
 
@@ -461,6 +492,22 @@ def dual_experience_slots(fused: Sequence[dict], tech_hits: Sequence[dict]) -> l
                 slots.append(hit["chunk_id"])
                 break
     return slots
+
+
+def supporting_chunk(tech_hits: Sequence[dict], slots: Sequence[int]) -> int | None:
+    """One more chunk naming the technology (prompt v24), kept but not placed last.
+
+    The best skills chunk: it says when a technology was used only in personal projects.
+    None when an employer's file names it: then the skills list made the model add a job.
+    Without a skills chunk or a slot, the best hit of any kind, so the answer step never
+    takes a technology the corpus names for one it doesn't.
+    """
+    if any(experience_of(hit["source_path"]) == PROFESSIONAL for hit in tech_hits):
+        return None
+    skills = next((h["chunk_id"] for h in tech_hits if h["source_path"] == SKILLS_SOURCE), None)
+    if skills is None and not slots and tech_hits:
+        return tech_hits[0]["chunk_id"]
+    return skills
 
 
 # ------------------------------------------------------------------ hybrid
@@ -498,13 +545,13 @@ async def hybrid_search(
             model_id,
             top_k=config.lexical_candidates or config.candidates,
         )
-        tech_hits = (
+        # One search per named technology, so "Java and Spring Boot" finds both.
+        tech_hits = [
             await lexical_search(
-                redis_client, tech_terms, corpus, model_id, top_k=config.candidates
+                redis_client, TECH_ALIASES[name], corpus, model_id, top_k=config.candidates
             )
-            if tech_terms
-            else []
-        )
+            for name in (named_technologies(question) if tech_terms else [])
+        ]
         fallback = False
     except ResponseError:
         LOGGER.warning("lexical search failed; serving vector results only", exc_info=True)
@@ -512,14 +559,18 @@ async def hybrid_search(
     fused = rrf_fuse(
         [vector_leg, lexical_leg], k=config.rrf_k, weights=[1.0, config.lexical_weight]
     )
-    slots = dual_experience_slots(fused, tech_hits)
+    slots: list[int] = []
+    support: list[int] = []
+    for hits in tech_hits:
+        sides = dual_experience_slots(fused, hits)
+        slots += [chunk_id for chunk_id in sides if chunk_id not in slots]
+        support.append(supporting_chunk(hits, sides))
     # A tech hit outside both legs can still fill its slot.
     known = {entry["chunk_id"] for entry in fused}
-    fused += [
-        {**hit, "rrf": 0.0, "ranks": [None, None]}
-        for hit in tech_hits
-        if hit["chunk_id"] in slots and hit["chunk_id"] not in known
-    ]
+    for hit in (hit for hits in tech_hits for hit in hits):
+        if hit["chunk_id"] in (*slots, *support) and hit["chunk_id"] not in known:
+            known.add(hit["chunk_id"])
+            fused.append({**hit, "rrf": 0.0, "ranks": [None, None]})
     anchors = [
         m["chunk_id"] for m in vector_leg[: config.vector_anchor] if m["chunk_id"] not in slots
     ]
@@ -527,7 +578,8 @@ async def hybrid_search(
         fused,
         top_k=config.top_k,
         per_document_cap=config.per_document_cap,
-        slot_ids=[*slots, *anchors],
+        # dict.fromkeys: the skills chunk is often an anchor too.
+        slot_ids=list(dict.fromkeys([*slots, *support, *anchors])),
     )
     # Fused order, with the dual-experience slots last: the prompt puts sources just
     # before the question, and with a work slot first Nova Lite attributed a work-only

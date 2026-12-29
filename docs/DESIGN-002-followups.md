@@ -1,4 +1,4 @@
-# Glassbox Design Doc 002: Follow-up Features
+# Design Doc 002: Follow-up Features
 
 | | |
 |---|---|
@@ -87,7 +87,7 @@ EC2 status checks only catch hardware and OS failures. A machine can pass them w
 | Action | Resource | Why |
 |---|---|---|
 | `ec2:AssociateAddress` | the Elastic IP allocation and instances tagged `project=glassbox` | Reattach the public IP on boot |
-| `autoscaling:SetInstanceHealth` | the Glassbox Auto Scaling group | Self-report unhealthy |
+| `autoscaling:SetInstanceHealth` | this site's Auto Scaling group | Self-report unhealthy |
 | `ssm:GetParameter` | `/glassbox/k3s/*`, `/glassbox/flux/*` (added to existing `/glassbox/*`) | Cluster token and deploy key |
 
 ### 3.6 Documented future path: control plane HA (not built)
@@ -177,7 +177,7 @@ about-me/
   microsoft.md     # one file per role
   youtube.md
   fitbit.md
-  projects.md      # one heading per project, including Glassbox itself
+  projects.md      # one heading per project, including this site itself
   skills.md        # grouped by area, each with where it was used
   bullet-bank.md   # exported from the bullet bank doc
 ```
@@ -285,7 +285,7 @@ A rewrite counts as 0.25 of a generated answer against the daily cap (DD1 7.2), 
 
 ### 5.5 Persistence in localStorage
 
-Conversations are saved in the browser's `localStorage`, so a refresh or a return visit restores the chat. Nothing about conversations is stored server-side beyond the anonymous query log (DD1 7.1).
+Conversations are saved in the browser's `localStorage`, so a refresh or a return visit restores the chat. The server also logs every question and its answer, with emails, phone numbers and government IDs masked and without an IP address, and deletes them after 90 days (DD5 §5.6).
 
 **Storage shape** (one key per corpus):
 
@@ -313,7 +313,7 @@ type StoredConversation = {
 - **Fail safe.** Every read and write is wrapped in `try/catch`. If storage is unavailable, full, blocked (some private browsing modes), or holds data that fails validation, the app falls back to in-memory only and works normally.
 - **New chat.** A "New chat" button clears the current corpus's key and resets the view. Suggested-question chips reappear when a conversation is empty.
 - **Multiple tabs.** Last write wins, and a change saved in another tab refreshes that conversation here through the `storage` event, unless this tab is streaming into it (`App.tsx`).
-- **Privacy note.** Data stays in the visitor's own browser. On desktop a small line under the input ("Chats are saved in this browser. New chat clears it.") keeps that transparent, which matters on shared computers. Below 768px New chat sits in the footer instead (DD1 §4.2): its tooltip carries the note, and a line under the suggested questions repeats it.
+- **Privacy note.** The saved chat stays in the visitor's own browser. Questions and answers are also logged on the server for 90 days, masked (DD5 §5.6). On desktop a small line under the input ("Chats are saved in this browser. New chat clears it.") keeps that transparent, which matters on shared computers. Below 768px New chat sits in the footer instead (DD1 §4.2): its tooltip carries the note, and a line under the suggested questions repeats it.
 
 **Restored-state behavior:** restored assistant messages render without a sources line (none is shown under answers; older saves drop theirs on load), and the architecture panel starts idle (traces are not persisted; they describe a past request, and replaying them would be misleading).
 
@@ -430,6 +430,7 @@ The API sends an SSE comment line (`: ping`) every 15 seconds while a stream is 
 
 - **Heartbeat.** `services/glassbox/api/sse.py` `with_heartbeat()` wraps the `/api/ask` event generator. It awaits the next event in its own task and races it against a timer, sending `: ping` whenever nothing has been sent for 15 s. This covers the worker wait, rewrite/LLM cold starts, and slow tokens. Events are never reordered or dropped, and no ping is sent while events flow. Cleanup after a disconnect runs in a separate task so its own awaits (query-log write, lock release, Redis close) are not re-cancelled by the response's cancel scope.
 - **Client idle watchdog.** `askQuestion` aborts after 45 s without a single received byte (pings count), including the wait for response headers, and reports "Connection lost — try again." A network failure (a `TypeError` from `fetch`/`read`) gets the same message. This releases the chat instead of leaving it locked on a half-open stream. The timer logic is a pure module (`frontend/src/lib/idleWatchdog.ts`) unit-tested with Node's built-in runner (`npm test`); no extra test dependency.
+- **Release gap retry.** A release stops the only api pod before the new one is ready. When `POST /api/ask` gets a 502 or 503 that is not the API's own JSON error (the proxy's "error code: 502", then "no available server"), or the connection fails before any response, `askQuestion` sends it again with waits of 1, 2, 4, 8 and then 10 s for up to 60 s, three times the 19 s measured on a release (`RELEASE_GAP_RETRY_WINDOW_MS`), and only then reports the failure. The chat keeps "Thinking…" meanwhile, Stop ends the wait, and the idle watchdog does not count the waits. Nothing else is retried: not a failed connection while the browser is offline, not the API's own errors (rate limit, budget, validation, its own 502s and 503s), nor a stream that breaks after it has started.
 
 ### 7.7 Implementation notes (TTFT logging)
 

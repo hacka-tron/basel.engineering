@@ -30,11 +30,8 @@ def done(**fields) -> str:
 
 
 def test_suggested_questions_file_is_the_frontend_source():
-    from services.glassbox.corpora import CORPORA
-
     pairs = warm.load_questions(warm.DEFAULT_QUESTIONS)
     assert warm.DEFAULT_QUESTIONS == REPO / "frontend/src/suggested-questions.json"
-    assert warm.CORPORA is CORPORA
     # Two topics since 2026-10-09: About Basel covers the projects, and the
     # portfolio corpus has no suggested questions of its own.
     assert {corpus for corpus, _ in pairs} == {"about_me", "about_system"}
@@ -433,3 +430,10 @@ def test_http_503_stops_and_keeps_its_slot(monkeypatch):
     _, stopped = warm.warm("http://api", QUESTIONS, max_llm_calls=7, daily_cap=FakeCap(10, client))
     assert stopped == "HTTP 503"
     assert sum(client.values.values()) == 1
+
+
+def test_a_retired_topic_in_the_suggestions_is_an_error(tmp_path):
+    path = tmp_path / "questions.json"
+    path.write_text('{"about_me": ["Hi?"], "portfolio": ["Which projects?"]}', encoding="utf-8")
+    with pytest.raises(ValueError, match="portfolio"):
+        warm.load_questions(path)

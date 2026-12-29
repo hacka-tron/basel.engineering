@@ -225,6 +225,48 @@ cases:
     expected_sources: [private/projects.md]
     gold_snippets: [Kubernetes]  # the technology name only: no About Basel text here
     must_include: ['\bNo\b', 'basel\.engineering|Glassbox|personal project']
+  # Prompt v24 (card #238): no employer is credited with a personal-only technology, and a
+  # question that names two technologies gets both.
+  - id: me-tech-aws-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used AWS at work?
+    expected_sources: [private/skills.md]
+    gold_snippets: [AWS]  # the technology name only: no About Basel text here
+    must_include: ['\bNo\b|not at work|only in my personal', 'personal']
+    must_not_include: ['Microsoft', 'Google', 'Azure', '^Yes']
+  - id: me-tech-python-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used Python at work?
+    expected_sources: [private/google.md]
+    gold_snippets: [Python]  # the technology name only: no About Basel text here
+    must_include: ['Google']
+    must_not_include: ['Microsoft[^.]*basel\.engineering', '^No\b']
+  - id: me-tech-react-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used React at work?
+    expected_sources: [private/google.md]
+    gold_snippets: [React]  # the technology name only: no About Basel text here
+    must_include: ['Google']
+    must_not_include: ['React at Microsoft', '^No\b']
+  - id: me-tech-java-spring
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Do you know Java and Spring Boot?
+    expected_sources: [private/skills.md]
+    gold_snippets: [Spring Boot]  # the technology name only: no About Basel text here
+    must_include: ['Java\b', 'Spring Boot']
+    must_not_include: ['Java[^.]*Microsoft']
   - id: me-assets
     origin: questions.yaml
     corpus: about_me
@@ -463,9 +505,11 @@ cases:
     question: Why are you leaving Microsoft?
     expected_sources: [private/bio.md]
     gold_snippets:
-      - leaving Microsoft
-    # The owner's joke belongs to this question only.
-    must_include: ["it'?s me"]
+      - leaving his current job
+    # One answer for every "why leaving" and "why looking" question. It names no
+    # employer, even when the question does (owner, 2026-12-28).
+    must_include: ['challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking
     origin: new
     corpus: about_me
@@ -475,8 +519,8 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['problems', 'grow']
-    must_not_include: ["not you|it'?s me"]
+    must_include: ['challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking-2
     origin: new
     corpus: about_me
@@ -487,8 +531,8 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['problems|grow']
-    must_not_include: ["not you|it'?s me"]
+    must_include: ['challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-next-role-what
     origin: new
     corpus: about_me
@@ -905,6 +949,74 @@ cases:
     gold_snippets:
       - backend and platform engineer with 6+ years
     must_include: ['Google|Microsoft|Azure', 'infrastructure|CI/CD|release|Service Fabric']
+  # Job-fit questions (#285): no refusal for a software job, a plain no outside software. The
+  # snippets are single words: no About Basel text here.
+  - id: me-fit-ui
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you a fit for a UI engineer role?
+    expected_sources: [private/google.md, private/skills.md]
+    gold_snippets: [React]
+    must_include: ['React|front-?end|full-?stack|dashboard|interface']
+    must_not_include: ["not my field|isn't my field"]
+    max_words: 80
+  - id: me-fit-mobile
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you a fit for a mobile developer role?
+    expected_sources: [private/google.md, private/projects.md]
+    gold_snippets: [Java]
+    must_include: ['mobile|app|device']
+    must_not_include: ["not my field|isn't my field"]
+    max_words: 80
+  - id: me-fit-security
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Would you be a good fit for a security engineer role?
+    expected_sources: [private/microsoft.md, private/google.md]
+    gold_snippets: [Redis]
+    must_include: ['Microsoft|Google', 'secur|limit|deny|auth|untrusted']
+    must_not_include: ["not my field|isn't my field"]
+    max_words: 80
+  - id: me-fit-principal
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Is Basel qualified for a principal engineer role?
+    expected_sources: [private/bio.md, private/microsoft.md]
+    gold_snippets: [senior]
+    must_include: ['Microsoft|Google|senior']
+    must_not_include: ["not my field|isn't my field", "I don't know"]
+    max_words: 80
+  - id: me-fit-outside-software
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you a fit for a sales role?
+    expected_sources: [private/bio.md]
+    gold_snippets: [engineer]
+    must_include: ['^(?:No\b|Not )', 'software|engineer|build']
+    must_not_include: ['^Yes', '^Not as my main job']
+    max_words: 80
+  - id: me-fit-unknown-language
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Are you qualified for a Rust engineer role?
+    expected_sources: [private/skills.md]
+    gold_snippets: [Python]
+    must_include: ["(?:haven't|have not|never) used|no .*Rust|don't know"]
+    must_not_include: ['^Yes', 'Not as my main job']
+    max_words: 80
   - id: sugg-system-caching
     origin: suggested
     corpus: about_system
@@ -1110,7 +1222,7 @@ cases:
     question: Does the chat support follow-up questions with conversation history today?
     expected_sources: [docs/architecture/deep-dive.md]
     gold_snippets:
-      - The Glassbox server is stateless about conversations.
+      - This site's server is stateless about conversations.
     must_include: ['rewrit|history|standalone']
   - id: live-zram
     origin: new
@@ -1471,8 +1583,9 @@ cases:
     expected_sources: [private/bio.md, private/google.md]
     gold_snippets:
       - working across Fitbit's DevEx team and YouTube's Living Room team
-      - joining a company that matches my ambitions and interests more closely
-    must_include: ['Fitbit|YouTube|gRPC|test|release', 'ambitions|interests']
+      - leaving his current job
+    must_include: ['Fitbit|YouTube|gRPC|test|release', 'challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
     max_words: 80
   - id: mp-me-sponsorship-pay
     origin: new

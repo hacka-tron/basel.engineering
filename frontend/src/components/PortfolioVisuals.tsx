@@ -7,8 +7,8 @@
 // closes only the lightbox: its window capture listener runs before the
 // panel's deselect (document capture) and the phone view's back-to-Chat
 // (document bubble) and stops the event there. lib/escapeKey.ts has the order.
-import { useEffect, useRef, useState } from 'react'
-import { galleryControlsShown, lightboxKey, nearestIndex } from '../lib/gallery'
+import { useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react'
+import { galleryControlsShown, lightboxKey, lightboxSwipe, nearestIndex } from '../lib/gallery'
 import type { Project } from '../lib/portfolio'
 
 function Arrow({ direction }: { direction: 'left' | 'right' }) {
@@ -23,13 +23,14 @@ const NAV_BUTTON = 'flex size-11 shrink-0 items-center justify-center rounded-fu
 
 function Lightbox({ project, index, onIndex, onClose }: { project: Project; index: number; onIndex: (index: number) => void; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const swipeStart = useRef<{ clientX: number; clientY: number } | null>(null)
   const visual = project.visuals[index]
   const count = project.visuals.length
   const controls = galleryControlsShown(count)
 
   // Open as a modal; close it however this unmounts (✕, Back leaving the
   // view, a topic switch removing the panel), so the page never stays inert.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
     dialog.showModal()
@@ -51,6 +52,19 @@ function Lightbox({ project, index, onIndex, onClose }: { project: Project; inde
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [count, index, onClose, onIndex])
 
+  function finishSwipe(event: TouchEvent<HTMLDialogElement>) {
+    const start = swipeStart.current
+    swipeStart.current = null
+    const end = event.changedTouches[0]
+    if (!start || !end || event.touches.length !== 0) return
+    // Zoomed in, a drag pans the picture.
+    if ((window.visualViewport?.scale ?? 1) > 1.01) return
+    const next = lightboxSwipe(end.clientX - start.clientX, end.clientY - start.clientY, index, count)
+    if (next === null) return
+    event.preventDefault()
+    onIndex(next)
+  }
+
   return (
     <dialog
       ref={dialogRef}
@@ -59,6 +73,9 @@ function Lightbox({ project, index, onIndex, onClose }: { project: Project; inde
       onCancel={(event) => { event.preventDefault(); onClose() }}
       // A tap on the backdrop area (the dialog itself, not its content) closes.
       onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
+      onTouchStart={(event) => { swipeStart.current = event.touches.length === 1 ? event.touches[0] : null }}
+      onTouchEnd={finishSwipe}
+      onTouchCancel={() => { swipeStart.current = null }}
       className="m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-black/90 p-4 font-sans text-primary on-ground backdrop:bg-transparent [@media(prefers-reduced-transparency:reduce)]:bg-black"
     >
       <div className="pointer-events-none flex h-full flex-col items-center justify-center gap-3">
@@ -85,7 +102,6 @@ function Lightbox({ project, index, onIndex, onClose }: { project: Project; inde
 
 export function VisualsGallery({ project }: { project: Project }) {
   const scrollerRef = useRef<HTMLUListElement>(null)
-  const openerRef = useRef<HTMLButtonElement | null>(null)
   const [current, setCurrent] = useState(0)
   const [lightbox, setLightbox] = useState<number | null>(null)
   const count = project.visuals.length
@@ -123,9 +139,13 @@ export function VisualsGallery({ project }: { project: Project }) {
   }
 
   function closeLightbox() {
+    if (lightbox === null) return
     setLightbox(null)
-    // Back to the thumbnail that opened it, after the dialog has gone.
-    requestAnimationFrame(() => openerRef.current?.focus())
+    // After the dialog releases focus, reveal and focus the last visual.
+    requestAnimationFrame(() => {
+      scrollToIndex(lightbox)
+      scrollerRef.current?.children[lightbox]?.querySelector('button')?.focus({ preventScroll: true })
+    })
   }
 
   return (
@@ -136,7 +156,7 @@ export function VisualsGallery({ project }: { project: Project }) {
             <figure className="m-0 w-min">
               <button
                 type="button"
-                onClick={(event) => { openerRef.current = event.currentTarget; setLightbox(index) }}
+                onClick={() => setLightbox(index)}
                 aria-label={`Open ${visual.alt} full screen`}
                 className="block rounded-xl transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >

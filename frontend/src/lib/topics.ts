@@ -34,11 +34,11 @@ export function idkCorpus(corpus: Corpus): IdkCorpus {
 
 /**
  * The topic's own panel (owner, 2026-10-09, phone option A): About Basel's is
- * the project grid (the `portfolio` view), About This System's the diagram.
+ * the project grid, About This System's the diagram.
  * With no published project About Basel falls back to the diagram, as before.
  */
 export function panelView(corpus: Corpus, hasProjects: boolean): OtherView {
-  return corpus === 'basel' && hasProjects ? 'portfolio' : 'diagram'
+  return corpus === 'basel' && hasProjects ? 'projects' : 'diagram'
 }
 
 /**
@@ -47,7 +47,7 @@ export function panelView(corpus: Corpus, hasProjects: boolean): OtherView {
  * opening it keeps the current topic (#210 review).
  */
 export function topicForView(view: OtherView, current: Corpus, hasProjects: boolean): Corpus {
-  if (view === 'portfolio') return 'basel'
+  if (view === 'projects') return 'basel'
   return hasProjects ? 'system' : current
 }
 

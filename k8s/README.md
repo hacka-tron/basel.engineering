@@ -1,6 +1,6 @@
 # Kubernetes manifests
 
-Glassbox runs on a single k3s node (see `docs/DESIGN.md` §10 for the full
+This site runs on a single k3s node (see `docs/DESIGN.md` §10 for the full
 architecture). `k8s/base` holds every long-running workload plus the `migrate`
 Job; `k8s/overlays/prod` layers on top of it to pin the deployed image tag and
 adds Flux's own objects. The `ingest` Job lives in `k8s/overlays/prod/ingest`
