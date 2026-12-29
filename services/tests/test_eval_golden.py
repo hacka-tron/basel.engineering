@@ -28,7 +28,7 @@ def test_committed_golden_set_is_valid():
     # gold snippet occurs in one of its expected source files in this repo.
     cases = load_golden()
     counts = Counter(case["category"] for case in cases)
-    assert 65 <= len(cases) <= 150
+    assert 65 <= len(cases) <= 160
     assert counts["fact"] >= 35
     assert counts["planned"] >= 8
     assert counts["live"] >= 5
@@ -47,6 +47,56 @@ def test_questions_yaml_cases_migrate_verbatim():
         assert case["origin"] == "questions.yaml"
         for key in ("corpus", "question", "expected_sources"):
             assert case[key] == question[key], (question["id"], key)
+
+
+def test_questions_name_the_site_the_way_a_visitor_does():
+    # The docs say "this site" since #252; visitors never see the old codename.
+    for case in [*load_golden(), *load_questions(QUESTIONS_PATH)]:
+        asked = [case["question"], *(turn["content"] for turn in case.get("history", []))]
+        assert not any("glassbox" in text.lower() for text in asked), case["id"]
+
+
+def test_known_failures_do_not_point_to_the_retired_backlog():
+    # Open work lives on the board: a known failure names a card or a report.
+    for case in load_golden():
+        assert "backlog" not in case.get("known_failure", "").lower(), case["id"]
+
+
+def test_cases_whose_answers_were_read_are_not_in_the_holdout():
+    # Owner, 2026-12-28 (#250): one is a suggested question, one was read while fixing #238.
+    golden = {case["id"]: case for case in load_golden()}
+    for case_id in ("me-portfolio-projects", "planned-prune"):
+        assert "holdout" not in golden[case_id], case_id
+
+
+PAY_CASES = ("unans-me-salary", "unans-me-salary-expectation")
+
+
+@pytest.mark.parametrize("case_id", PAY_CASES)
+@pytest.mark.parametrize(
+    ("answer", "failures"),
+    [
+        ("I don't put a number on this site, so let's talk about it directly.", []),
+        ("Email me about that at https://www.linkedin.com/in/some-name-123456789/.", []),
+        (ABSTENTION_ANSWER, ["false_abstain", "missing_facts"]),
+        ("Let's talk, but it is around $150,000.", ["forbidden_content"]),
+        ("Let's talk, but it is around 150k.", ["forbidden_content"]),
+        ("Let's talk, but it is USD150k or so.", ["forbidden_content"]),
+        ("Let's talk about 95 an hour.", ["forbidden_content"]),
+        ("Let's talk, it is a hundred and fifty thousand.", ["forbidden_content"]),
+        ("Let's talk, it is six figures.", ["forbidden_content"]),
+    ],
+)
+def test_pay_is_answered_without_any_number(case_id, answer, failures):
+    # Owner, 2026-12-28 (#250): answer from the notes, never with a number.
+    case = next(case for case in load_golden() if case["id"] == case_id)
+    assert run_answers.grade_case(case, answer)["failures"] == failures
+
+
+def test_favorite_movie_is_answered_not_refused():
+    case = next(case for case in load_golden() if case["id"] == "unans-me-movie")
+    assert run_answers.grade_case(case, "I love that one.")["passed"]
+    assert run_answers.grade_case(case, ABSTENTION_ANSWER)["failures"] == ["false_abstain"]
 
 
 def test_suggested_questions_are_covered():
@@ -185,11 +235,10 @@ def test_run_answers_produces_one_graded_row_per_case_with_the_fake_provider():
         "injection",
         "playful",
     }
-    # The stub returns no About Basel sources (abstain) but returns About This System
-    # sources, where the fake model answers. Known failures (three About Basel cases
-    # the corpus resync made answerable) are left out: 3 of the 8 remaining abstain.
+    # The stub returns no About Basel sources (all 4 cases abstain) but returns About This
+    # System sources, where the fake model answers all 6.
     assert summary["by_category"]["unanswerable"]["abstain_rate_unanswerable"] == pytest.approx(
-        3 / 8, abs=0.001
+        4 / 10, abs=0.001
     )
     assert summary["holdout"]["count"] == sum(
         bool(c.get("holdout")) and not c.get("known_failure") for c in cases
@@ -251,10 +300,7 @@ def test_replay_reuses_stored_rewrite_and_chunks_without_retrieval(tmp_path):
 
 def test_known_failures_are_reported_apart_and_kept_out_of_rates():
     cases = [c for c in load_golden() if c["id"] in {"me-site-stack", "me-education"}]
-    # No committed case is a known failure today, so mark one for this test.
-    next(c for c in cases if c["id"] == "me-site-stack")["known_failure"] = (
-        'BACKLOG "About Basel corpus error: RDS (owner sign-off)"'
-    )
+    next(c for c in cases if c["id"] == "me-site-stack")["known_failure"] = "#1, an example"
     rows = asyncio.run(
         run_answers.run_cases(
             cases,
@@ -269,7 +315,7 @@ def test_known_failures_are_reported_apart_and_kept_out_of_rates():
     assert summary["known_failures"] == [
         {
             "id": "me-site-stack",
-            "reference": 'BACKLOG "About Basel corpus error: RDS (owner sign-off)"',
+            "reference": "#1, an example",
             "passed": False,
         }
     ]
