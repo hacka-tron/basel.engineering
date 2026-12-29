@@ -111,7 +111,8 @@ _DONE = {
     "maintain": "maintained",
 }
 _DOING = re.compile(
-    rf"\bI(?:['’]m| am)?(?: (?:currently|still|now|also|mainly))* ({'|'.join(_DONE)})\b"
+    rf"\bI(?:['’]m| am)?(?: (?:currently|still|now|also|mainly))* "
+    rf"({'|'.join(_DONE)})\b(?: and ({'|'.join(_DONE)})\b)?"
 )
 _IS_MY = re.compile(r"(?<=\S)(?: is|['’]s) (?=my (?:primary|main)\b)")
 
@@ -214,4 +215,6 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
     if not any(name["latest"] for name in _EMPLOYER.finditer(worded)):
         return worded
     worded = _IS_MY.sub(" has been ", worded)
-    return _DOING.sub(lambda match: f"I've {_DONE[match[1]]}", worded)
+    return _DOING.sub(
+        lambda verbs: "I've " + " and ".join(_DONE[verb] for verb in verbs.groups() if verb), worded
+    )
