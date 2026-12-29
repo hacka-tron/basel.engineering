@@ -11,7 +11,8 @@ A streamed claim can't be taken back, so text is held until its sentence is comp
 * on About Basel, a claim that a personal-only technology was used at work is corrected
   (``tech_facts.py``), a skill told at a place where the fact sheet doesn't have it is put right,
   a line of the sheet itself ends the answer (prompt v28), and a technology of the question
-  that the answer never named is added at the end. Every other sentence is sent as the model wrote it.
+  that the answer never named is added at the end. Every other sentence is sent as the model
+  wrote it.
 """
 
 import re
