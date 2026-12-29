@@ -221,7 +221,7 @@ A job queue is more than this traffic needs. It exists to demonstrate backpressu
 ### 6.3 Retrieval worker
 
 - Same codebase and image as the API, different entrypoint (`python -m services.glassbox.worker.main`).
-- Consumes `retrieval:questions` (visitors' questions), then `retrieval:jobs` (stress-test jobs), with `XREADGROUP` (group `workers`, one message per stream at a time), acks with `XACK` after publishing results.
+- Consumes `retrieval:questions` (visitors' questions), then `retrieval:jobs` (stress-test jobs), with `XREADGROUP` (group `workers`, one message per stream at a time), acks with `XACK` after publishing results. `XACK` leaves a job on its stream, so every ten minutes, while no job waits, the worker deletes jobs older than an hour.
 - Steps: embed (cached) then hybrid search in Redis (a KNN vector query and a BM25 full-text query, 20 candidates each, filtered by corpus and embedding-model tag, merged by reciprocal rank fusion with k=10; RAG plan phase 8) then load chunk text from the chunk cache or MySQL then publish. About This System keeps 8 chunks, at most 3 per file, always including the vector leg's top 4 (its BM25 pool is 10); About Basel keeps 8, at most 2 per file, with one slot each for the best work and personal-project chunk naming the technology in a "have you used X?" question (`retrieval/search.py`, `RETRIEVAL_CONFIGS`).
 - Not built: a score threshold or a reranker (DESIGN-005 §3.3: skipped on cost).
 - Emits `stage` events for each step to `trace:{request_id}`.
@@ -341,7 +341,7 @@ CREATE TABLE queries (
 
 The schema above is the result of Alembic revisions `0001` to `0008` (`services/glassbox/db/migrations/versions/`). Schema migrations are managed with Alembic and run by the `migrate` Kubernetes Job (`alembic upgrade head`). The `api` and `retrieval-worker` pods each have a `wait-for-migrations` initContainer that blocks, read-only, until the database's Alembic revision equals the image's head, so new code never starts against an older schema (it fails after 5 minutes with a clear log line rather than hanging).
 
-Privacy: questions and answers are logged without IP addresses or any client identity, with emails, phone numbers and government IDs masked, and rows are deleted after 90 days (DESIGN-005 §5.6). Rate limiting uses a salted hash of the IP held only in Redis with a TTL.
+Privacy: questions and answers are logged without IP addresses or any client identity, with emails, phone numbers and government IDs masked, and rows are deleted after 90 days (DESIGN-005 §5.6). The job queue in Redis masks the question the same way and drops it after about an hour. Rate limiting uses a salted hash of the IP held only in Redis with a TTL.
 
 ### 7.2 Redis key map
 
@@ -353,8 +353,8 @@ Privacy: questions and answers are logged without IP addresses or any client ide
 | `chunktxt:{id}` | hash | Chunk text/metadata cache (avoids MySQL round trip) | 1 day |
 | `idx:answers:v2` over `ans2:{corpus}:{id}` | Vector index + hashes | Semantic answer cache (question vector, answer, citations, and `sources`: each source chunk id with its `content_sha`); corpus and model identity are TAG filters. Not keyed by corpus version: each read checks every source chunk still holds the same `content_sha` (7.3) | 24 hours |
 | `corpus:ver:{corpus}` | integer | Corpus version; invalidates the retrieval cache | none |
-| `retrieval:questions` (group `workers`) | Stream | Visitors' questions, read first | trimmed with `MAXLEN ~ 10000` |
-| `retrieval:jobs` (group `workers`) | Stream | Stress-test jobs; also questions until a worker has created `retrieval:questions` | trimmed with `MAXLEN ~ 10000` |
+| `retrieval:questions` (group `workers`) | Stream | Visitors' questions, read first | trimmed with `MAXLEN ~ 10000`, and to the last hour every ten minutes while no job waits |
+| `retrieval:jobs` (group `workers`) | Stream | Stress-test jobs; also questions until a worker has created `retrieval:questions` | trimmed with `MAXLEN ~ 10000`, and to the last hour every ten minutes while no job waits |
 | `trace:{request_id}` | pub/sub channel | Trace events worker to API | n/a |
 | `seq:{request_id}` | counter | Shared event sequence for API and worker | refreshed to 5 minutes on each event |
 | `rl:{ip_hash}` | token bucket | 20 questions per 10 minutes per IP | 10 minutes |

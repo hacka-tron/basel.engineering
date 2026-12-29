@@ -13,6 +13,7 @@ import redis.asyncio as redis
 from redis.exceptions import ResponseError
 from sqlalchemy import select
 
+from services.glassbox.answer_log import mask_text
 from services.glassbox.cache.retrieval import (
     ChunkCache,
     RedisChunkCache,
@@ -37,6 +38,10 @@ STREAM_NAME = "retrieval:jobs"
 # gives up after 30 s, so in one shared queue a stress test broke the chat.
 QUESTION_STREAM_NAME = "retrieval:questions"
 GROUP_NAME = "workers"
+# XACK leaves a job on its stream, and a question must not outlive the answer log's
+# retention there. No job is waited for longer than 30 s, so an hour loses nothing.
+JOB_MAX_AGE_S = 3600
+TRIM_INTERVAL_S = 600
 LOGGER = logging.getLogger(__name__)
 # The only text a failed retrieval job publishes (see process_one_message).
 RETRIEVAL_FAILED_MESSAGE = "Retrieval failed"
@@ -61,6 +66,18 @@ async def ensure_consumer_group(redis_client) -> None:
                 raise
 
 
+async def trim_old_jobs(redis_client) -> None:
+    """Delete jobs older than ``JOB_MAX_AGE_S`` from both streams.
+
+    KEDA and the backlog counter read the group's lag. XDEL would make it unknown, and
+    trimming unread jobs would leave it too high for good, so the worker calls this
+    only when no job is waiting.
+    """
+    oldest = int((time.time() - JOB_MAX_AGE_S) * 1000)
+    for stream in (QUESTION_STREAM_NAME, STREAM_NAME):
+        await redis_client.xtrim(stream, minid=oldest, approximate=False)
+
+
 async def enqueue_retrieval_job(
     redis_client,
     *,
@@ -75,7 +92,7 @@ async def enqueue_retrieval_job(
         raise ValueError(f"embedding must have {VECTOR_DIMENSIONS} float32 values")
     job = {
         "request_id": request_id,
-        "question": question,
+        "question": mask_text(question),
         "corpus": corpus,
         "request_start_ts": request_start_ts,
         "embedding": struct.pack(f"{VECTOR_DIMENSIONS}f", *embedding),
@@ -344,9 +361,15 @@ async def run_worker() -> None:
     try:
         await ensure_consumer_group(client)
         session_factory = get_session_factory()
+        next_trim = 0.0
         while True:
             try:
-                await process_one_message(client, session_factory, consumer_name=consumer_name)
+                worked = await process_one_message(
+                    client, session_factory, consumer_name=consumer_name
+                )
+                if not worked and time.monotonic() >= next_trim:
+                    await trim_old_jobs(client)
+                    next_trim = time.monotonic() + TRIM_INTERVAL_S
             except Exception:
                 LOGGER.exception("Worker loop failed; retrying")
                 await asyncio.sleep(1)
