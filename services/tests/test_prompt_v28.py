@@ -277,6 +277,7 @@ def test_a_place_that_a_source_backs_is_kept(sheet):
         "## Where I used each skill\n- AWS, Terraform: Foo\n- Kafka, Java: Google\n",
         "Sure thing:\n- **Kafka, Java**: Google\n- Redis: Google, Foo",
         "Where I used each skill\nKafka at Google.",
+        "Kafka, Java: Google Redis: Google, Foo MongoDB: Foo",
         "Redis: Google, Foo. MongoDB: Foo. Kafka, Java: Google.",
     ],
 )

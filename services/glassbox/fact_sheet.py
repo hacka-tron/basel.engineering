@@ -114,6 +114,10 @@ def _listing(sheet: str) -> frozenset[str]:
 
 
 def recites_sheet(text: str) -> bool:
-    """True when a line of the text is a heading or a skill line of the sheet."""
-    listing = _listing(get_sheet())
-    return any(_plain(line) in listing for line in text.splitlines())
+    """True when a line of the text is a heading or a skill line of the sheet, or when it runs
+    two of them together."""
+    listing, whole = _listing(get_sheet()), f" {_plain(text)} "
+    return (
+        any(_plain(line) in listing for line in text.splitlines())
+        or sum(f" {line} " in whole for line in listing) > 1
+    )
