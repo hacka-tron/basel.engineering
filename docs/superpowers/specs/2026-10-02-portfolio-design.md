@@ -106,7 +106,7 @@ One component, `frontend/src/components/DetailsSheet.tsx`, used by the portfolio
 
 - **Height:** about 80% of its region at every width, so a strip of the grid or diagram shows above it. The strip behind is subtly dimmed. Desktop portfolio already uses 80%; phones move from about 99% (mocks rounds 2–4) to 80%.
 - **Opening:** a 260ms slide-up; none with `prefers-reduced-motion`.
-- **Closing:** the 44px chevron button, Escape, browser Back, or a tap on empty space in the uncovered strip. The sheet has no history entry of its own: Back leaves the Diagram or Portfolio view for Chat and closes the sheet with it (the selection is cleared, so Forward reopens the view without a sheet). This changes today's phone diagram, where the selection survives Back. Closing deselects and moves focus to the locked bar. Escape order is unchanged: the lightbox first, then deselect, then (phones) back to Chat. See `lib/escapeKey.ts`.
+- **Closing:** the 44px chevron button, Escape, browser Back, or a tap on empty space in the uncovered strip. The sheet has no history entry of its own. On phones, Back leaves the Diagram or Portfolio view for Chat, clears the selection, and moves focus to the view toggle for the panel just left. Forward reopens the view without a sheet. Closing with the chevron or pressing Escape from inside the sheet moves focus to the locked bar. Escape order is unchanged: the lightbox first, then deselect, then (phones) back to Chat. See `lib/escapeKey.ts`.
 - **Ask box:** on phones the sheet stops above the pipeline strip, so the ask box stays usable while it is open.
 - **Typography:** title `clamp(18px, …, 24px)`; body 15px on phones, rising to 16px at 1280; line-height 1.6; max line length 70ch; uppercase section labels; wider padding than today's panel.
 
@@ -132,7 +132,7 @@ One component, `frontend/src/components/DetailsSheet.tsx`, used by the portfolio
 
 - A horizontal scroll-snap row at a fixed height (`clamp(9rem, 42vw, 15rem)`); each image's width follows its declared aspect, so phone screenshots (9:19.5) sit beside desktop ones (16:10, 4:3). Optional caption under each.
 - Dots plus a "1 / N" count. Prev/next buttons on desktop only (phones swipe).
-- Tapping an image opens a full-screen lightbox: the image at its largest fit, caption, ✕, prev/next and the arrow keys. It closes on ✕, a backdrop tap, or Escape (which closes only the lightbox). It is a modal dialog with a real focus trap (the mock's was not); focus returns to the thumbnail.
+- Tapping an image opens a full-screen lightbox with the image at its largest fit, a caption, and ✕. Prev/next, the arrow keys, and a horizontal swipe step through the images. The modal dialog traps focus and closes on ✕, a backdrop tap, or Escape (which closes only the lightbox). The row scrolls to the last image viewed, updates its count, and focuses that thumbnail.
 - Images are `loading="lazy"` with explicit width and height from the aspect, so nothing shifts as they load.
 
 ### 5.7 Footer link

@@ -207,7 +207,10 @@ function ArchitecturePanel({ activeNode, nodeCacheStatus, retrievedChunks = [], 
     const box = flowBoxRef.current
     if (!portrait || !box || !flowRef.current) return
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    void flowRef.current.setViewport(viewportFor(box.clientWidth, box.clientHeight), { duration: reduceMotion ? 0 : 260 })
+    void flowRef.current.setViewport(viewportFor(box.clientWidth, box.clientHeight), {
+      duration: reduceMotion ? 0 : 260,
+      interpolate: 'linear', // Keep the fitted zoom throughout the pan.
+    })
   }, [portrait, selectedNode, viewportFor])
   useEffect(() => {
     const box = flowBoxRef.current

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { galleryControlsShown, lightboxKey, nearestIndex } from './gallery.ts'
+import { galleryControlsShown, lightboxKey, lightboxSwipe, nearestIndex } from './gallery.ts'
 
 test('the current visual is the one nearest the scroller\'s left edge', () => {
   assert.equal(nearestIndex([0, 300, 600], 0, false), 0)
@@ -26,4 +26,13 @@ test('dots, count and arrows are shown only for two or more visuals', () => {
   assert.equal(galleryControlsShown(0), false)
   assert.equal(galleryControlsShown(1), false)
   assert.equal(galleryControlsShown(2), true)
+})
+
+test('lightbox swipes step horizontally and stop at the ends', () => {
+  assert.equal(lightboxSwipe(-80, 5, 0, 3), 1)
+  assert.equal(lightboxSwipe(80, -5, 2, 3), 1)
+  assert.equal(lightboxSwipe(80, 5, 0, 3), null)
+  assert.equal(lightboxSwipe(-80, 5, 2, 3), null)
+  assert.equal(lightboxSwipe(-39, 5, 1, 3), null)
+  assert.equal(lightboxSwipe(-80, 100, 1, 3), null)
 })

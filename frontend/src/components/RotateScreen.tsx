@@ -39,10 +39,10 @@ function RotateScreen() {
   }, [])
 
   // Escape must not reach the hidden app (it would deselect a component or
-  // leave the Diagram view): stop it before the document's listeners.
+  // leave the Diagram view): stop it at window capture.
   useEffect(() => {
     function stopEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') event.stopPropagation()
+      if (event.key === 'Escape') event.stopImmediatePropagation()
     }
     window.addEventListener('keydown', stopEscape, true)
     return () => window.removeEventListener('keydown', stopEscape, true)

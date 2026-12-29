@@ -69,18 +69,25 @@ function OpenToWork({ onSeeProjects }: {
     function onPointerDown(event: PointerEvent) {
       if (closesOnPointerDown(event.target, itemRef.current)) setOpen(false)
     }
+    // Observe where focus lands even when it started outside the item.
+    function onFocusIn(event: FocusEvent) {
+      if (!itemRef.current?.closest('[inert]') && closesOnFocusOut(event.target, itemRef.current)) setOpen(false)
+    }
     // Window capture phase, after the footer tooltips' listeners (which
     // register at mount), before the diagram's document listeners.
     function onKeyDown(event: KeyboardEvent) {
-      if (!takesEscape(event)) return
+      // The rotate screen may have registered its window listener after ours.
+      if (itemRef.current?.closest('[inert]') || !takesEscape(event)) return
       event.preventDefault()
       setOpen(false)
       triggerRef.current?.focus()
     }
     document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('focusin', onFocusIn)
     window.addEventListener('keydown', onKeyDown, true)
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('focusin', onFocusIn)
       window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [open])
@@ -89,9 +96,6 @@ function OpenToWork({ onSeeProjects }: {
     <div
       ref={itemRef}
       className="contents max-[299px]:hidden"
-      onBlur={(event) => {
-        if (closesOnFocusOut(event.relatedTarget, itemRef.current)) setOpen(false)
-      }}
     >
       <button
         ref={triggerRef}

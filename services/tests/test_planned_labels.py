@@ -42,7 +42,7 @@ def _chunk_containing(path: str, needle: str) -> str:
     for chunk in chunk_markdown(source.read_text(), path):
         if needle in chunk.text:
             return chunk.text
-    pytest.skip(f"{path} no longer contains {needle!r}; update this case")
+    pytest.fail(f"{path} no longer contains {needle!r}; update this case")
 
 
 # (path, text inside a unit that describes something live today)
@@ -105,7 +105,7 @@ LIVE_UNITS = [
     ("docs/DESIGN-002-followups.md", "### 6.8 Playful daily-budget replies"),
     ("docs/DESIGN-002-followups.md", "- Built: the Cloudflare Cache Rule for `/api/*`"),
     ("docs/DESIGN-003-ingestion.md", "## 1.1 What runs today: the current ingest Job"),
-    ("docs/DESIGN-003-ingestion.md", "- **On by default (report only):**"),
+    ("docs/DESIGN-003-ingestion.md", "- **Production deletes ("),
     ("docs/DESIGN-003-ingestion.md", "## 1.2 Private About Basel repo"),
     ("docs/DESIGN-003-ingestion.md", "- **The public copies are gone.**"),
     ("docs/DESIGN-003-ingestion.md", "- **No GitHub Actions cache for private builds.**"),
@@ -128,7 +128,7 @@ LIVE_UNITS = [
     ("docs/architecture/deep-dive.md", "Phones are portrait-only"),
     ("docs/architecture/deep-dive.md", "## Compressed swap (zram) on the node"),
     ("docs/architecture/deep-dive.md", "## Operations: push-button runbooks"),
-    ("docs/architecture/deep-dive.md", "## Stale documents: report-only sweep"),
+    ("docs/architecture/deep-dive.md", "## Stale documents: the sweep and the --clear command"),
     # The self-healing plan's "what is lost today" section states live facts.
     (
         "docs/superpowers/plans/2026-10-01-self-healing-node.md",
@@ -237,7 +237,7 @@ PLANNED_UNITS = [
     ("project/SNAPSHOT.md", "| M4 — DD3: production ingestion pipeline"),
     (
         "project/SNAPSHOT.md",
-        "footer stats and load-test numbers not started.",
+        "server-side footer stats not started",
     ),
     # 2026-10-01 drift pass: unbuilt parts of the design docs carry their own marker.
     ("docs/DESIGN.md", "Not built yet: citation chips that open a popover"),

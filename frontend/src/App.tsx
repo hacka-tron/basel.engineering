@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Chat from './components/Chat'
 import ArchitecturePanel, { type WorkerPod } from './components/ArchitecturePanel'
 import Collapsible from './components/Collapsible'
@@ -14,28 +14,25 @@ import { DESKTOP_QUERY } from './lib/layout'
 import { useRotateScreen } from './hooks/useRotateScreen'
 import RotateScreen from './components/RotateScreen'
 import { useStressTest } from './hooks/useStressTest'
+import { useChatRequests } from './hooks/useChatRequests'
 import { realTestOver, stressStatus, type StressKind } from './lib/stressMascot'
 import { architectureNodes, questionForComponent, type NodeId } from './architecture'
-import { askQuestion, type RetrievalChunk } from './lib/sse'
+import type { AskCallbacks, RetrievalChunk } from './lib/sse'
 import type { LastStats } from './lib/lastStats'
 import { pickBudgetReply, retrievalOnlyReply } from './lib/budgetReplies'
 import { errorReplyFor } from './lib/errorReplies'
-import { holdSaveDuringRetry, planRetry, withoutFailedAttempt, type RetryPlan } from './lib/chatRetry'
+import type { ChatReply } from './lib/chatRequests'
 import { isCanonicalIdk, pickIdkReply } from './lib/idkReplies'
 import { connectClusterStream, podMapFromSnapshot } from './lib/clusterStream'
 import {
   dropRetiredConversations,
-  historyForRequest,
   latestQuestionAnswered,
   loadConversation,
   MAX_DISPLAY_MESSAGES,
   newMessageId,
-  serializeConversation,
-  storageKey,
-  writeConversation,
   type ChatMessage,
 } from './lib/conversation'
-import { apiCorpus, CORPORA, idkCorpus, initialTopic, panelView, topicForView, topicLabel, TOPICS, type Corpus } from './lib/topics'
+import { idkCorpus, initialTopic, panelView, topicForView, topicLabel, TOPICS, type Corpus } from './lib/topics'
 import projects from 'virtual:portfolio'
 import PortfolioPanel from './components/PortfolioPanel'
 import { questionForProject } from './lib/portfolioView'
@@ -43,6 +40,7 @@ import { selectionAnswer, selectionQuestions } from './lib/selection'
 import { linkSearch, parseDeepLink } from './lib/deepLink'
 
 const NAME_TEXT = 'font-display text-[clamp(1.375rem,1.2rem+0.6vw,1.75rem)] leading-none'
+const REVEAL_TICK_MS = 30
 
 // Component and project questions are sent without history (they stay
 // answer-cache eligible); Retry recognises them by their exact wording.
@@ -69,7 +67,9 @@ function App() {
   const [corpus, setCorpus] = useState<Corpus>(() => initialTopic(DEEP_LINK.corpus, INITIAL_VIEW, HAS_PROJECTS))
   // For callbacks created once (the view nav): the topic shown now.
   const corpusRef = useRef(corpus)
-  corpusRef.current = corpus
+  useLayoutEffect(() => {
+    corpusRef.current = corpus
+  }, [corpus])
   // Below md the topic's panel replaces the conversation in place (no overlay).
   // A reload while in a panel keeps it (its history entry survives).
   const [mobileView, setMobileView] = useState<MobileView>(INITIAL_VIEW)
@@ -104,29 +104,10 @@ function App() {
   const lastErrorReplyRef = useRef<string | null>(null)
   const lastIdkReplyRef = useRef<string | null>(null)
   const lastBudgetReplyRef = useRef<string | null>(null)
-  // Which conversation and assistant message the in-flight request writes to;
-  // it stays fixed even if the visitor switches tabs mid-answer.
-  const streamTargetRef = useRef<{ corpus: Corpus; messageId: string } | null>(null)
-  // Last persisted form per corpus, so writes happen only when the settled
-  // conversation changes (after a user message or a settled answer), never
-  // per streamed token.
-  const savedSignatureRef = useRef<Partial<Record<Corpus, string | null>>>({})
-  const requestInFlightRef = useRef(false)
-  // The question of the request in flight, so re-selecting its component does
-  // not queue the same question again.
-  const inFlightQuestionRef = useRef<string | null>(null)
-  // The in-flight retry's reply: until it settles, the saved conversation keeps
-  // the failure reply it replaces, so a reload mid-retry still offers Retry.
-  const retryTargetRef = useRef<{ corpus: Corpus; messageId: string } | null>(null)
   // A component or project question asked while another answer streams: it
   // is asked (without history) once that answer finishes, unless the visitor
   // moves on first (deselects, types a question, switches topic).
   const pendingSelectionRef = useRef<{ question: string; corpus: Corpus } | null>(null)
-  // A question sent while an answer streams (DESIGN-002 §6.4): the current
-  // answer is stopped first, and this is asked once that stop has rendered, so
-  // its history includes the stopped answer exactly as it was saved.
-  const queuedAskRef = useRef<{ question: string; corpus: Corpus } | null>(null)
-  const abortControllerRef = useRef<AbortController | null>(null)
   // `done.total_ms` (server-measured) spans the entire request, including
   // however long the LLM took to generate and stream the whole answer -
   // display latency should instead reflect just how fast the server started
@@ -180,7 +161,9 @@ function App() {
     }, 850)
   }, [])
   const stressKindRef = useRef(stressKind)
-  stressKindRef.current = stressKind
+  useLayoutEffect(() => {
+    stressKindRef.current = stressKind
+  }, [stressKind])
   const startVisualStressTest = useCallback(() => {
     // The button is back after 9s, often before a real burst has drained. A
     // press then only shakes the screen: the real run stays on show, so the page
@@ -193,7 +176,9 @@ function App() {
   // A real run ends when the cluster stream shows its backlog drained
   // (lib/stressMascot.ts). A ref, so each snapshot doesn't restart the clock.
   const backlogRef = useRef(backlog)
-  backlogRef.current = backlog
+  useLayoutEffect(() => {
+    backlogRef.current = backlog
+  }, [backlog])
   useEffect(() => {
     if (stressKind !== 'real') return
     const startedAt = performance.now()
@@ -255,7 +240,10 @@ function App() {
   // animation as the simulated run so a real click never looks like nothing
   // happened.
   const clusterViewRef = useRef(false)
-  clusterViewRef.current = podsById !== undefined
+  const hasClusterView = podsById !== undefined
+  useLayoutEffect(() => {
+    clusterViewRef.current = hasClusterView
+  }, [hasClusterView])
   const startRealStressTest = useCallback(() => {
     setStressKind('real')
     if (!clusterViewRef.current) playWorkers()
@@ -267,7 +255,7 @@ function App() {
   // later Chat tap while the request is pending wins. A long press only shows
   // details and never taps. Refs: the nav is created further down.
   const isDesktopRef = useRef(false)
-  const revealDiagramRef = useRef<(isDesktop: boolean) => void>(() => {})
+  const viewNavRef = useRef<ReturnType<typeof createViewNav> | null>(null)
   // Opening a view picks its topic and drops the other topic's selection,
   // including a selection question queued behind a streaming answer (#210
   // review: else it was asked on the topic just left). Refs and setters only,
@@ -283,7 +271,7 @@ function App() {
   // 2026-10-09), on desktop too, where the diagram is that topic's pane.
   const onStressTap = useCallback(() => {
     if (isDesktopRef.current) followView('diagram')
-    else revealDiagramRef.current(false)
+    else viewNavRef.current?.revealDiagram(false)
   }, [followView])
   const stressTest = useStressTest(startVisualStressTest, startRealStressTest)
   const shownWorkerPods = simulatedPodCount === null
@@ -301,64 +289,9 @@ function App() {
     void stressTest.trigger()
   }
 
-  // Real per-token SSE events are the source of truth for *content*, but
-  // nothing paces how fast they're *shown*. A short/cached answer (or the
-  // local `fake` provider, which has no artificial latency at all) can have
-  // its entire text arrive within a single network read, which React can
-  // even coalesce into one paint — the answer then appears all at once
-  // instead of reading out like a typewriter. This buffer decouples arrival
-  // from reveal: tokens land here immediately, and a fixed-cadence timer
-  // drains them into the visible message a little at a time. It never
-  // fabricates content — it only paces real text that has already arrived —
-  // and it self-adjusts (revealing a larger fraction of a bigger backlog per
-  // tick) so a genuinely slow, naturally-paced real stream is shown at
-  // essentially the same speed it arrives, while a burst reads out visibly.
-  useEffect(() => {
-    conversationsRef.current = conversations
-    for (const key of CORPORA) {
-      const signature = serializeConversation(conversations[key], 0)
-      if (!(key in savedSignatureRef.current)) {
-        // First run: this is what was just loaded; rewriting it would only
-        // push its expiry forward without any new activity.
-        savedSignatureRef.current[key] = signature
-        continue
-      }
-      if (savedSignatureRef.current[key] === signature) continue
-      // A retry in flight: keep the saved copy (failed question plus its
-      // failure reply) until the new reply settles; then the change is saved.
-      const retry = retryTargetRef.current
-      if (retry?.corpus === key && holdSaveDuringRetry(conversations[key], retry.messageId)) continue
-      savedSignatureRef.current[key] = signature
-      writeConversation(apiCorpus(key), signature === null ? null : serializeConversation(conversations[key]))
-    }
-  }, [conversations])
-
-  // Runs after the effect above has refreshed conversationsRef, so a question
-  // sent mid-answer sees the stopped answer in its history.
-  useEffect(() => {
-    const queued = queuedAskRef.current
-    if (!queued || isStreaming || requestInFlightRef.current) return
-    queuedAskRef.current = null
-    handleAsk(queued.question, queued.corpus)
-  })
-
-  // Multiple browser tabs: last write wins, and a change saved in another
-  // tab refreshes that conversation here unless this tab is streaming into it.
-  useEffect(() => {
-    function handleStorage(event: StorageEvent) {
-      const changed = CORPORA.find((key) => event.key === storageKey(apiCorpus(key)))
-      if (!changed || streamTargetRef.current?.corpus === changed) return
-      const loaded = loadConversation(apiCorpus(changed))
-      savedSignatureRef.current[changed] = serializeConversation(loaded, 0)
-      setConversations((current) => ({ ...current, [changed]: loaded }))
-    }
-    window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
-  }, [])
-
   // A random budget reply (lib/budgetReplies.ts), never the last one shown in
   // this session nor the latest one saved in this conversation.
-  function nextBudgetReply(targetCorpus: Corpus, retrievalOnly = false): string {
+  const nextBudgetReply = useCallback((targetCorpus: Corpus, retrievalOnly = false): string => {
     const saved = conversationsRef.current[targetCorpus]
       .findLast((message) => message.role === 'assistant' && message.budget)?.content
     const avoid = [lastBudgetReplyRef.current, saved]
@@ -366,41 +299,31 @@ function App() {
     const reply = retrievalOnly ? retrievalOnlyReply(targetCorpus, avoid) : pickBudgetReply(avoid)
     lastBudgetReplyRef.current = reply
     return reply
-  }
+  }, [])
 
-  function updateStreamingMessage(update: (message: ChatMessage) => ChatMessage | null) {
-    const target = streamTargetRef.current
-    if (!target) return
-    setConversations((current) => ({
-      ...current,
-      [target.corpus]: current[target.corpus].flatMap((message) => {
-        if (message.id !== target.messageId) return [message]
-        const next = update(message)
-        return next ? [next] : []
-      }),
-    }))
-  }
-
+  // Cached or fast answers can arrive in a single network read and paint all
+  // at once. Buffer the actual SSE text and reveal it on a fixed timer so a
+  // burst still reads out visibly. A bigger backlog reveals more per tick,
+  // while a slow stream can be shown at roughly the pace it arrives.
   const revealBufferRef = useRef('')
   const revealTimerRef = useRef<number | null>(null)
   const revealFinalizeRef = useRef<(() => void) | null>(null)
-  const REVEAL_TICK_MS = 30
 
-  function stopRevealLoop() {
+  const stopRevealLoop = useCallback(() => {
     if (revealTimerRef.current !== null) {
       window.clearInterval(revealTimerRef.current)
       revealTimerRef.current = null
     }
-  }
+  }, [])
 
-  function ensureRevealLoop() {
+  const ensureRevealLoop = useCallback((update: ChatReply['update']) => {
     if (revealTimerRef.current !== null) return
     revealTimerRef.current = window.setInterval(() => {
       const pending = revealBufferRef.current
       if (pending.length > 0) {
         const take = Math.max(2, Math.ceil(pending.length / 12))
         revealBufferRef.current = pending.slice(take)
-        updateStreamingMessage((message) => ({ ...message, content: message.content + pending.slice(0, take) }))
+        update((message) => ({ ...message, content: message.content + pending.slice(0, take) }))
         return
       }
       if (revealFinalizeRef.current) {
@@ -410,71 +333,21 @@ function App() {
         finalize()
       }
     }, REVEAL_TICK_MS)
-  }
+  }, [stopRevealLoop])
 
-  useEffect(() => () => {
-    abortControllerRef.current?.abort()
-    if (revealTimerRef.current !== null) window.clearInterval(revealTimerRef.current)
-  }, [])
-
-  function finishRequest() {
-    setIsStreaming(false)
-    setActiveNode(null)
-    requestInFlightRef.current = false
-    inFlightQuestionRef.current = null
-    abortControllerRef.current = null
-    streamTargetRef.current = null
-    retryTargetRef.current = null
-    const pending = pendingSelectionRef.current
-    pendingSelectionRef.current = null
-    if (pending) handleAsk(pending.question, pending.corpus, { sendHistory: false })
-  }
-
-  function handleAsk(question: string, targetCorpus: Corpus = corpus, { sendHistory = true, retry }: { sendHistory?: boolean; retry?: RetryPlan } = {}) {
-    if (requestInFlightRef.current) return
-    requestInFlightRef.current = true
-    inFlightQuestionRef.current = question
-    const controller = new AbortController()
-    abortControllerRef.current = controller
-    // Recent settled turns of this tab's conversation, read before the new
-    // question is appended. Component questions are self-contained, so they
-    // skip history (and so keep their answer-cache eligibility), but they are
-    // still recorded in About This System's conversation for later follow-ups.
-    // A retry sends what the failed request sent: the turns before its question.
-    const history = sendHistory ? historyForRequest(retry ? retry.before : conversationsRef.current[targetCorpus]) : []
-    const now = Date.now()
-    const assistantId = newMessageId()
-    streamTargetRef.current = { corpus: targetCorpus, messageId: assistantId }
-    retryTargetRef.current = retry ? { corpus: targetCorpus, messageId: assistantId } : null
+  const beginReply = useCallback(({ target, update, finish }: ChatReply): Required<AskCallbacks> => {
+    const targetCorpus = target.corpus
     setNodeCacheStatus({})
     setRetrievedChunks([])
     setActiveNode(null)
-    setConversations((current) => ({
-      ...current,
-      // A retry keeps the failed question in place and replaces its failure
-      // reply with the new answer; otherwise the question is appended.
-      [targetCorpus]: (retry ? [
-        ...withoutFailedAttempt(current[targetCorpus], retry.userMessageId),
-        { id: assistantId, role: 'assistant', content: '', state: 'pending', createdAt: now },
-      ] : [
-        ...current[targetCorpus],
-        { id: newMessageId(), role: 'user', content: question, createdAt: now },
-        { id: assistantId, role: 'assistant', content: '', state: 'pending', createdAt: now },
-      ]).slice(-MAX_DISPLAY_MESSAGES) as ChatMessage[],
-    }))
     setIsStreaming(true)
     revealBufferRef.current = ''
     revealFinalizeRef.current = null
     requestStartRef.current = performance.now()
     firstTokenLatencyRef.current = null
 
-    // Callbacks from a request the visitor already stopped are ignored; the
-    // next request owns the shared refs by then.
-    const isCurrent = () => abortControllerRef.current === controller
-
-    void askQuestion(question, apiCorpus(targetCorpus), {
+    return {
       onStage: (event) => {
-        if (!isCurrent()) return
         setActiveNode((current) => event.status === 'start'
           ? event.node
           : current === event.node ? null : current)
@@ -483,23 +356,20 @@ function App() {
         }
       },
       onRetrieval: (event) => {
-        if (!isCurrent()) return
         setRetrievedChunks(event.chunks)
-        updateStreamingMessage((message) => ({
+        update((message) => ({
           ...message,
           ...(event.rewritten_query ? { rewrittenQuery: event.rewritten_query } : {}),
         }))
       },
       onToken: (event) => {
-        if (!isCurrent()) return
         if (firstTokenLatencyRef.current === null && requestStartRef.current !== null) {
           firstTokenLatencyRef.current = Math.round(performance.now() - requestStartRef.current)
         }
         revealBufferRef.current += event.text
-        ensureRevealLoop()
+        ensureRevealLoop(update)
       },
       onDone: (event) => {
-        if (!isCurrent()) return
         revealFinalizeRef.current = () => {
           // The sources didn't cover the question: swap the plain sentence for a
           // playful one (not the last shown here, nor the latest saved above).
@@ -515,7 +385,7 @@ function App() {
           // Picked only when it will be shown: no answer token ever arrived.
           const noText = firstTokenLatencyRef.current === null
           const budgetReply = event.mode === 'retrieval_only' && noText ? nextBudgetReply(targetCorpus, true) : null
-          updateStreamingMessage((message) => ({
+          update((message) => ({
             ...message,
             // Only the bare canonical sentence is swapped (never a real answer).
             ...(idkReply && isCanonicalIdk(message.content) ? { content: idkReply, idk: true } : {}),
@@ -530,12 +400,11 @@ function App() {
             cacheStatus: event.answer_cache,
           })
           setQueriesServed((current) => current + 1)
-          finishRequest()
+          finish()
         }
-        ensureRevealLoop()
+        ensureRevealLoop(update)
       },
       onError: (event) => {
-        if (!isCurrent()) return
         revealFinalizeRef.current = () => {
           // The technical detail is for developers; visitors get a chat reply.
           console.warn(`Ask request failed (${event.code}): ${event.message}`)
@@ -551,82 +420,55 @@ function App() {
           // The failure becomes an assistant message marked `error`: saved with
           // the conversation, but never sent as history or counted as an answer.
           // Partial text stays visible and is marked `error` too.
-          const target = streamTargetRef.current
-          if (target) {
-            const errorReply: ChatMessage = {
-              id: newMessageId(),
-              role: 'assistant',
-              content: reply,
-              state: 'error',
-              ...(budget ? { budget: true } : {}),
-              // Retry waits out the rate limit instead of hitting it again.
-              ...(event.code === 'rate_limited' && event.retry_after_s && event.retry_after_s > 0
-                ? { retryAt: Date.now() + event.retry_after_s * 1000 }
-                : {}),
-              createdAt: Date.now(),
-            }
-            setConversations((current) => ({
-              ...current,
-              [target.corpus]: current[target.corpus].flatMap((message) => {
-                if (message.id !== target.messageId) return [message]
-                return message.content ? [{ ...message, state: 'error' as const }, errorReply] : [errorReply]
-              }).slice(-MAX_DISPLAY_MESSAGES),
-            }))
+          const errorReply: ChatMessage = {
+            id: newMessageId(),
+            role: 'assistant',
+            content: reply,
+            state: 'error',
+            ...(budget ? { budget: true } : {}),
+            // Retry waits out the rate limit instead of hitting it again.
+            ...(event.code === 'rate_limited' && event.retry_after_s && event.retry_after_s > 0
+              ? { retryAt: Date.now() + event.retry_after_s * 1000 }
+              : {}),
+            createdAt: Date.now(),
           }
-          finishRequest()
+          setConversations((current) => ({
+            ...current,
+            [targetCorpus]: current[targetCorpus].flatMap((message) => {
+              if (message.id !== target.messageId) return [message]
+              return message.content ? [{ ...message, state: 'error' as const }, errorReply] : [errorReply]
+            }).slice(-MAX_DISPLAY_MESSAGES),
+          }))
+          finish()
         }
-        ensureRevealLoop()
+        ensureRevealLoop(update)
       },
-    }, controller.signal, history)
-  }
+    }
+  }, [ensureRevealLoop, nextBudgetReply])
 
-  // Stop button (DESIGN-002 §6.2): aborting the fetch closes the connection,
-  // which makes the server cancel generation. The partial answer is kept,
-  // marked `stopped` (so it is saved and sent as history like any settled
-  // answer), and the chat is immediately free for the next question.
-  function handleStop() {
-    const controller = abortControllerRef.current
-    if (!requestInFlightRef.current || !controller) return
-    const pendingText = revealBufferRef.current
+  const takeUnrevealedReply = useCallback(() => {
+    const text = revealBufferRef.current
     revealBufferRef.current = ''
     const finalize = revealFinalizeRef.current
     revealFinalizeRef.current = null
     stopRevealLoop()
-    if (finalize) {
-      // The answer already finished arriving and is only still being revealed:
-      // show the rest now and settle it normally instead of calling it stopped.
-      if (pendingText) updateStreamingMessage((message) => ({ ...message, content: message.content + pendingText }))
-      finalize()
-      return
-    }
-    controller.abort()
-    updateStreamingMessage((message) => ({ ...message, content: message.content + pendingText, state: 'stopped' }))
-    finishRequest()
-  }
+    return { text, finalize }
+  }, [stopRevealLoop])
 
-  // Sending while an answer streams stops that answer first (DESIGN-002 §6.4),
-  // through the same path as the Stop button. The new question is asked by
-  // the queued-ask effect once the stop has rendered. A component question queued
-  // behind the stopped answer is dropped: the visitor's newer question wins.
+  const onFinish = useCallback(() => {
+    setIsStreaming(false)
+    setActiveNode(null)
+  }, [])
+  const { send, stop, onRetry, isInFlight, askAboutSelection } = useChatRequests({
+    corpus, conversations, conversationsRef, setConversations, isStreaming,
+    selectionQuestions: SELECTION_QUESTIONS, pendingSelectionRef, beginReply,
+    takeUnrevealedReply, onFinish, stopRevealLoop,
+  })
+
   function handleSend(question: string) {
     setSelectedNode(null)
     setSelectedProject(null)
-    if (!requestInFlightRef.current) {
-      handleAsk(question)
-      return
-    }
-    queuedAskRef.current = { question, corpus }
-    pendingSelectionRef.current = null
-    handleStop()
-  }
-
-  // Retry (DESIGN-002 §6.1 `error`): re-ask the failed question in place of its
-  // failure reply. Never while a request is in flight, so it can't stack calls.
-  function handleRetry() {
-    if (requestInFlightRef.current) return
-    const plan = planRetry(conversationsRef.current[corpus])
-    if (!plan) return
-    handleAsk(plan.question, corpus, { sendHistory: !SELECTION_QUESTIONS.has(plan.question), retry: plan })
+    send(question)
   }
 
   // Empty diagram space, Escape, or (phones) the details panel's close
@@ -640,25 +482,12 @@ function App() {
   }, [])
 
   function handleNewChat() {
-    if (requestInFlightRef.current) return
+    if (isInFlight()) return
     setConversations((current) => ({ ...current, [corpus]: [] }))
     setRetrievedChunks([])
     setNodeCacheStatus({})
     if (corpus === 'system') setSelectedNode(null)
     if (corpus === 'basel') setSelectedProject(null)
-  }
-
-  // Asks about a selected component or project, unless its answer is already
-  // streaming (no second request) or is the topic's latest finished answer
-  // (re-selecting shows it again, with no duplicate turn and no rate-limited
-  // request). A failed answer is asked again (Retry also exists). Mid-answer,
-  // it is queued.
-  function askAboutSelection(question: string, target: Corpus) {
-    if (requestInFlightRef.current) {
-      pendingSelectionRef.current = inFlightQuestionRef.current === question ? null : { question, corpus: target }
-    } else if (!latestQuestionAnswered(conversationsRef.current[target], question)) {
-      handleAsk(question, target, { sendHistory: false })
-    }
   }
 
   function handleInspectComponent(id: NodeId) {
@@ -707,36 +536,49 @@ function App() {
   const diagramButtonRef = useRef<HTMLButtonElement | null>(null)
   const projectsButtonRef = useRef<HTMLButtonElement | null>(null)
   const mobileViewRef = useRef(mobileView)
-  mobileViewRef.current = mobileView
-  const [viewNav] = useState(() => createViewNav({
-    history: window.history,
-    views: SHOWN_VIEWS,
-    setView: (view) => {
-      setMobileView(view)
-      if (view !== 'chat') followView(view)
-    },
-    afterRender: (callback) => { requestAnimationFrame(callback) },
-    focusViewToggle: (view) => (view === 'projects' ? projectsButtonRef : diagramButtonRef).current?.focus(),
-    // Leaving a view closes its details sheet (spec §5.5: Back closes the sheet).
-    onReturnToChat: () => { setSelectedNode(null); setSelectedProject(null); pendingSelectionRef.current = null },
-  }))
-  const showMobileView = viewNav.showView
-  isDesktopRef.current = isDesktop
-  revealDiagramRef.current = viewNav.revealDiagram
+  useLayoutEffect(() => {
+    mobileViewRef.current = mobileView
+    isDesktopRef.current = isDesktop
+  }, [mobileView, isDesktop])
+  useLayoutEffect(() => {
+    viewNavRef.current = createViewNav({
+      history: window.history,
+      views: SHOWN_VIEWS,
+      setView: (view) => {
+        setMobileView(view)
+        if (view !== 'chat') followView(view)
+      },
+      afterRender: (callback) => { requestAnimationFrame(callback) },
+      focusViewToggle: (view) => (view === 'projects' ? projectsButtonRef : diagramButtonRef).current?.focus(),
+      // Back can leave a phone history entry after the desktop pane has taken over.
+      onReturnToChat: () => {
+        if (!isDesktopRef.current) {
+          setSelectedNode(null)
+          setSelectedProject(null)
+          pendingSelectionRef.current = null
+        }
+      },
+    })
+  }, [followView])
+  const showMobileView = useCallback((view: MobileView) => {
+    viewNavRef.current?.showView(view)
+  }, [])
   useEffect(() => {
     function handlePopState(event: PopStateEvent) {
-      viewNav.handlePopState(event.state)
+      viewNavRef.current?.handlePopState(event.state)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [viewNav])
+  }, [])
   // The address bar follows the view (owner, 2026-10-08): the open project, else
   // the topic. Replaced in place, so Back doesn't step through every click; a
   // reload or a copied link opens the same view.
   // Back/Forward also re-syncs: a view entry may hold an older URL than what
   // is shown (a topic picked inside the Diagram view, then Back to Chat).
   const shownLinkRef = useRef({ corpus, project: selectedProject })
-  shownLinkRef.current = { corpus, project: selectedProject }
+  useLayoutEffect(() => {
+    shownLinkRef.current = { corpus, project: selectedProject }
+  }, [corpus, selectedProject])
   useEffect(() => {
     function syncAddressBar() {
       const search = linkSearch(window.location.search, shownLinkRef.current)
@@ -755,20 +597,23 @@ function App() {
   // Chat from a panel, and a reload keeps whichever view was shown through its
   // history entry.
   useEffect(() => {
-    if (DEEP_LINK.projects && !isDesktopRef.current) viewNav.showView('projects')
-  }, [viewNav])
+    if (DEEP_LINK.projects && !isDesktopRef.current) showMobileView('projects')
+  }, [showMobileView])
   // Safety net for option A: a phone panel always belongs to the current
   // topic. Every route keeps them together; this catches the rest (say, a topic
   // picked on desktop with a panel's history entry, then the window narrowed)
   // by switching to the topic's panel in place (no extra history entry).
   useEffect(() => {
-    if (!isDesktop && mobileView !== 'chat' && mobileView !== topicPanel) viewNav.showView(topicPanel)
-  }, [isDesktop, mobileView, topicPanel, viewNav])
+    if (!isDesktop && mobileView !== 'chat' && mobileView !== topicPanel) showMobileView(topicPanel)
+  }, [isDesktop, mobileView, topicPanel, showMobileView])
   useEffect(() => {
     if (!showOtherView) return
-    document.addEventListener('keydown', viewNav.handleKeyDown)
-    return () => document.removeEventListener('keydown', viewNav.handleKeyDown)
-  }, [showOtherView, viewNav])
+    function handleKeyDown(event: KeyboardEvent) {
+      viewNavRef.current?.handleKeyDown(event)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [showOtherView])
 
   // Leaving the ask box restores the header and footer. If a tap caused the
   // blur, wait until it is released: restoring mid-tap would slide the button
@@ -955,8 +800,8 @@ function App() {
           messages={messages}
           isStreaming={isStreaming}
           onAsk={handleSend}
-          onStop={handleStop}
-          onRetry={handleRetry}
+          onStop={stop}
+          onRetry={onRetry}
           onNewChat={handleNewChat}
           onInputFocusChange={handleAskFocusChange}
           stage={architectureNodes.find((node) => node.id === activeNode)?.data.label}

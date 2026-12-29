@@ -1,4 +1,4 @@
-# Glassbox Design Doc 002: Follow-up Features
+# Design Doc 002: Follow-up Features
 
 | | |
 |---|---|
@@ -87,7 +87,7 @@ EC2 status checks only catch hardware and OS failures. A machine can pass them w
 | Action | Resource | Why |
 |---|---|---|
 | `ec2:AssociateAddress` | the Elastic IP allocation and instances tagged `project=glassbox` | Reattach the public IP on boot |
-| `autoscaling:SetInstanceHealth` | the Glassbox Auto Scaling group | Self-report unhealthy |
+| `autoscaling:SetInstanceHealth` | this site's Auto Scaling group | Self-report unhealthy |
 | `ssm:GetParameter` | `/glassbox/k3s/*`, `/glassbox/flux/*` (added to existing `/glassbox/*`) | Cluster token and deploy key |
 
 ### 3.6 Documented future path: control plane HA (not built)
@@ -177,7 +177,7 @@ about-me/
   microsoft.md     # one file per role
   youtube.md
   fitbit.md
-  projects.md      # one heading per project, including Glassbox itself
+  projects.md      # one heading per project, including this site itself
   skills.md        # grouped by area, each with where it was used
   bullet-bank.md   # exported from the bullet bank doc
 ```

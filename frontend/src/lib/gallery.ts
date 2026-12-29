@@ -24,3 +24,11 @@ export function lightboxKey(key: string, index: number, count: number): Lightbox
 export function galleryControlsShown(count: number): boolean {
   return count > 1
 }
+
+/** A deliberate horizontal swipe moves one visual in the direction of travel. */
+export function lightboxSwipe(deltaX: number, deltaY: number, index: number, count: number): number | null {
+  const distance = Math.abs(deltaX)
+  if (distance < 40 || distance <= Math.abs(deltaY)) return null
+  const next = index + (deltaX < 0 ? 1 : -1)
+  return next >= 0 && next < count ? next : null
+}
