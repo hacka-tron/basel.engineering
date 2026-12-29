@@ -31,7 +31,7 @@ This site exists for two reasons. First, it is Basel's portfolio: a landing page
 
 Second, this site is a hands-on learning project. Basel built it to learn retrieval-augmented generation, embeddings, language models, and the infrastructure needed to run them, end to end, rather than through another small tutorial. The README says building the whole path from a question to an answer taught him more than a tutorial would have.
 
-The idea that "the machinery is the design" explains why this site looks over-engineered for a portfolio. Next to the chat, a live architecture diagram lights up as each request moves through edge, API, cache, queue, worker, vector search, database and LLM, with real timings and cache hit or miss status. A stress-test button floods the retrieval queue so visitors can watch Kubernetes scale worker pods. The interesting part of a project is often how it works: the decisions, the trade-offs, and the pieces that have to cooperate when someone uses it.
+The idea that "the machinery is the design" explains why this site looks over-engineered for a portfolio. Next to the chat, a live architecture diagram lights up as each request moves through edge, API, cache, queue, worker, vector search, database and LLM, with real timings and cache hit or miss status. A stress-test button floods the retrieval queue so visitors can watch it fill and drain. It was built to show Kubernetes scaling worker pods too, but that autoscaling is switched off right now. The interesting part of a project is often how it works: the decisions, the trade-offs, and the pieces that have to cooperate when someone uses it.
 
 The design goals in `docs/DESIGN.md` make this explicit:
 
