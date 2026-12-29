@@ -215,7 +215,7 @@ FINE = [
     "I haven't used AWS at Microsoft, only in personal projects.",
     "I'm currently learning Terraform, and I used C# at Microsoft.",
     "I currently run this site on AWS, not Azure.",
-    "I still use Kafka concepts from Microsoft.",
+    "I like Kafka, and still think of the queues at Microsoft.",
     "I no longer work at Google.",
     "I'm ready for a new, bigger challenge.",
     "I've worked at Microsoft, Google and Acme.",
