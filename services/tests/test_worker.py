@@ -190,6 +190,22 @@ async def test_enqueue_packs_float32_embedding():
 
 
 @pytest.mark.asyncio
+async def test_enqueue_masks_personal_data_like_the_answer_log():
+    client = RecordingRedis()
+    await enqueue_retrieval_job(
+        client,
+        request_id="test-id",
+        question="I'm jane@example.com, call 614-555-0100. Do you know Redis?",
+        corpus="about_me",
+        embedding=[0.25] * 512,
+        request_start_ts=0,
+    )
+    question = client.enqueued[1]["question"]
+    assert "jane@example.com" not in question and "555-0100" not in question
+    assert question.endswith("Do you know Redis?")
+
+
+@pytest.mark.asyncio
 async def test_malformed_job_does_not_crash_and_is_acked_locally():
     client = RecordingRedis(
         {
@@ -443,7 +459,13 @@ async def test_run_worker_uses_pod_hostname_or_random_consumer(monkeypatch, host
     async def fake_ensure_group(redis_client):
         pass
 
+    trimmed = []
+
+    async def fake_trim(redis_client):
+        trimmed.append(redis_client)
+
     monkeypatch.setattr(worker, "ensure_consumer_group", fake_ensure_group)
+    monkeypatch.setattr(worker, "trim_old_jobs", fake_trim)
     monkeypatch.setattr(worker, "get_session_factory", lambda: None)
     seen = []
 
@@ -454,7 +476,7 @@ async def test_run_worker_uses_pod_hostname_or_random_consumer(monkeypatch, host
     monkeypatch.setattr(worker, "process_one_message", capture_consumer)
     with pytest.raises(asyncio.CancelledError):
         await worker.run_worker()
-    assert len(seen) == 1
+    assert len(seen) == 1 and trimmed == [client]  # at startup, before any job
     if hostname is None:
         assert seen[0].startswith("worker-") and len(seen[0]) == 15
     else:
@@ -629,6 +651,36 @@ async def test_a_question_uses_the_shared_stream_until_a_worker_opens_the_questi
         await ensure_consumer_group(client)
         assert await enqueue()
         assert (await client.xlen(isolated_stream), await client.xlen(questions)) == (1, 1)
+    finally:
+        await client.delete(isolated_stream, questions)
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_old_jobs_are_trimmed_and_the_lag_stays_known(
+    monkeypatch, integration_stack, isolated_stream
+):
+    questions = f"{isolated_stream}:questions"
+    monkeypatch.setattr(worker_module, "QUESTION_STREAM_NAME", questions)
+    client = redis.from_url(os.environ["REDIS_URL"])
+    now = int(time.time() * 1000)
+    old = [now - 7_200_000, now - 3_700_000]
+    try:
+        await ensure_consumer_group(client)
+        for stream in (questions, isolated_stream):
+            for at in (*old, now - 60_000, now - 1_000):
+                await client.xadd(stream, {"question": "Why?"}, id=f"{at}-0")
+            # Three of the four were read and acknowledged, the newest one waits.
+            read = await client.xreadgroup("workers", "test", {stream: ">"}, count=3)
+            for message_id, _ in read[0][1]:
+                await client.xack(stream, "workers", message_id)
+        await worker_module.trim_old_jobs(client)
+        for stream in (questions, isolated_stream):
+            kept = [message_id.decode() for message_id, _ in await client.xrange(stream)]
+            assert kept == [f"{now - 60_000}-0", f"{now - 1_000}-0"]
+            assert (await client.xinfo_groups(stream))[0]["lag"] == 1
+            waiting = await client.xreadgroup("workers", "test", {stream: ">"})
+            assert [message_id.decode() for message_id, _ in waiting[0][1]] == [f"{now - 1_000}-0"]
     finally:
         await client.delete(isolated_stream, questions)
         await client.aclose()
