@@ -353,8 +353,8 @@ Privacy: questions and answers are logged without IP addresses or any client ide
 | `chunktxt:{id}` | hash | Chunk text/metadata cache (avoids MySQL round trip) | 1 day |
 | `idx:answers:v2` over `ans2:{corpus}:{id}` | Vector index + hashes | Semantic answer cache (question vector, answer, citations, and `sources`: each source chunk id with its `content_sha`); corpus and model identity are TAG filters. Not keyed by corpus version: each read checks every source chunk still holds the same `content_sha` (7.3) | 24 hours |
 | `corpus:ver:{corpus}` | integer | Corpus version; invalidates the retrieval cache | none |
-| `retrieval:questions` (group `workers`) | Stream | Visitors' questions, read first | trimmed with `MAXLEN ~ 10000` |
-| `retrieval:jobs` (group `workers`) | Stream | Stress-test jobs; also questions until a worker has created `retrieval:questions` | trimmed with `MAXLEN ~ 10000` |
+| `retrieval:questions` (group `workers`) | Stream | Visitors' questions, read first | trimmed with `MAXLEN ~ 10000`, and to the last hour every ten minutes while no job waits |
+| `retrieval:jobs` (group `workers`) | Stream | Stress-test jobs; also questions until a worker has created `retrieval:questions` | trimmed with `MAXLEN ~ 10000`, and to the last hour every ten minutes while no job waits |
 | `trace:{request_id}` | pub/sub channel | Trace events worker to API | n/a |
 | `seq:{request_id}` | counter | Shared event sequence for API and worker | refreshed to 5 minutes on each event |
 | `rl:{ip_hash}` | token bucket | 20 questions per 10 minutes per IP | 10 minutes |
