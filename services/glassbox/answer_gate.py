@@ -3,11 +3,11 @@
 A streamed claim can't be taken back, so text is held until its sentence is complete:
 
 * a false claim about who is answering or who made this chatbot (``identity.py``) becomes
-  ``IDENTITY_REPLY`` and ends the answer, in every corpus;
+  ``PLAIN_IDENTITY_REPLY`` and ends the answer, in every corpus;
 * a claim that the visitor's messages are not kept (``chat_privacy.py``) becomes
   ``PRIVACY_REPLY``, in every corpus;
 * a claim that the latest role is still on, or over (``recent_role.py``), becomes the owner's
-  approved line, in every corpus;
+  approved line or gets a tense that stays true, in every corpus;
 * on About Basel, a claim that a personal-only technology was used at work is corrected
   (``tech_facts.py``), a skill told at a place where the fact sheet doesn't have it is put right,
   a line of the sheet itself ends the answer (prompt v28), and a technology of the question
@@ -19,7 +19,7 @@ import re
 
 from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy
 from services.glassbox.fact_sheet import recites_sheet, with_sheet
-from services.glassbox.identity import IDENTITY_REPLY, false_identity
+from services.glassbox.identity import PLAIN_IDENTITY_REPLY, false_identity
 from services.glassbox.providers.base import ABSTENTION_ANSWER, is_exact_abstention
 from services.glassbox.recent_role import checked_role, recent_role_reply
 from services.glassbox.tech_facts import corrected, placed, skipped
@@ -76,7 +76,7 @@ class AnswerGate:
         role = checked_role(self._question, self._sent, body)
         if false_identity(sentence):
             self.ended = "identity_replaced"
-            sentence = IDENTITY_REPLY
+            sentence = PLAIN_IDENTITY_REPLY
         elif false_privacy(sentence):
             self.corrections += 1
             sentence = "" if PRIVACY_REPLY in self._sent else PRIVACY_REPLY + space

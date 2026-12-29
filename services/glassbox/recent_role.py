@@ -57,6 +57,7 @@ _STATUS = re.compile(
     rf"|(?:when )?(?:did|does|has|is|will) {_WHOSE} (?:{_OLD} )?(?:{_JOB}|time|stint|contract)"
     rf"(?: (?:at|with) (?:{_LATEST}|there))? (?:{_NOW} )*(?:end|ended|ending|over|ongoing|finish|"
     rf"finished|active|stop)"
+    rf"|do {_WHO} (?:{_NOW} )*have a job"
     rf"|(?:is|are) (?:{_LATEST}|that|this|it) (?:{_NOW} )*(?:{_WHOSE} )?(?:{_OLD} )?"
     rf"(?:{_JOB}|where {_WHO} (?:{_NOW} )*work)"
     rf"|(?:until|till) when (?:did|do|were|are) {_WHO} (?:work |working )?{_AT})"
@@ -109,10 +110,25 @@ _DONE = {
     "working": "worked",
     "operate": "operated",
     "maintain": "maintained",
+    "manage": "managed",
+    "design": "designed",
+    "write": "written",
 }
 _DOING = re.compile(
     rf"\bI(?:['’]m| am)?(?: (?:currently|still|now|also|mainly))* "
     rf"({'|'.join(_DONE)})\b(?: and ({'|'.join(_DONE)})\b)?"
+)
+_CURRENT = re.compile(
+    r"\b(my) (?:current|present) (job|role|position|employer|company|team)\b", re.IGNORECASE
+)
+_HELD = {
+    "is": "has been",
+    "are": "have been",
+    "includes": "has included",
+    "include": "have included",
+}
+_MY_STACK = re.compile(
+    rf"\b(my (?:[\w#+./-]+ ){{1,5}}at {_LATEST}) ({'|'.join(_HELD)})\b", re.IGNORECASE
 )
 _IS_MY = re.compile(r"(?<=\S)(?: is|['’]s) (?=my (?:primary|main)\b)")
 
@@ -134,8 +150,6 @@ def _claims(there: bool) -> re.Pattern:
         r"these days|to this day|as of today|currently)\b"
         rf"|{_I}(?:['’]ve| have|['’]s| has) (?:been|worked) {near}\b{at}\b[^.!?;]{{0,40}}?\bsince\b"
         rf"|\bsince (?:\w+ )?\d{{4}},? {_I}(?:['’]ve| have) [^.!?;]{{0,60}}?\b{at}\b"
-        rf"|\bmy (?:current|present) (?:job|role|position|employer|company|team)\b{near}\b{place}\b"
-        rf"|\b{place}\b{near}\bmy (?:current|present) (?:job|role|position|employer|company)\b"
         # Over.
         rf"|{_I}(?:['’]ve| have|['’]m| am|['’]s| has| is| had)?"
         rf"(?: (?:already|just|recently|now|since))* {_GONE}"
@@ -165,7 +179,10 @@ _BARE = re.compile(
     re.IGNORECASE,
 )
 _MY_JOB = re.compile(
-    rf"{_I}(?:['’]m| am| is|['’]s) (?:leaving|quitting|(?:still|currently) (?:at|in|with|on)) my (?:[\w-]+ ){{0,2}}{_JOB}\b",
+    rf"{_I}(?:['’]m| am| is|['’]s) (?:leaving|quitting|(?:still|currently) "
+    rf"(?:at|in|with|on)) my (?:[\w-]+ ){{0,2}}{_JOB}\b"
+    rf"|{_I}(?:['’]ve| have)? (?:already |just |recently )?(?:left|quit|resigned from) "
+    rf"my (?:current|present|last|latest|most recent) {_JOB}\b",
     re.IGNORECASE,
 )
 
@@ -199,8 +216,10 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
     reply = recent_role_reply()
     if not reply:
         return sentence
-    worded = _TITLED.sub("Most recently I've been", sentence)
-    if worded != sentence:
+    worded = _CURRENT.sub(r"\1 most recent \2", sentence)
+    worded = _MY_STACK.sub(lambda mine: f"{mine[1]} {_HELD[mine[2].lower()]}", worded)
+    worded = _TITLED.sub("Most recently I've been", worded)
+    if "Most recently" in worded:
         worded = _SINCE.sub(r", where I started in \1", worded)
     if _EMPLOYER.search(sentence):
         worded = _WORK_ON.sub("I've worked on", worded)

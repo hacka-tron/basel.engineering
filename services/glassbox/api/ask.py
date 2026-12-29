@@ -37,7 +37,7 @@ from services.glassbox.corpora import Corpus
 from services.glassbox.db.session import get_session_factory
 from services.glassbox.fact_sheet import get_sheet, sheet_version, with_sheet
 from services.glassbox.fewshot import get_examples
-from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
+from services.glassbox.identity import identity_reply, is_identity_question
 from services.glassbox.killswitch import get_kill_switch
 from services.glassbox.limits import (
     REWRITE_BUDGET_UNITS,
@@ -161,12 +161,14 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # default, more for About This System, a list or "in detail". It asks for no numbers, no "own
 # words" and no most impressive fact, because each made the model invent. A question about
 # one technology starts with the sentence on its use at work (tech_facts.used_for), and "what
-# do you do?" searches for the most recent job (question_parts.search_query). A question about
+# do you do?" searches for the latest job (question_parts.search_query). A question about
 # what happens to the visitor's messages gets a fixed reply (chat_privacy.py). Gone: the sentence
 # count, and "every fact, number, name [...] must still be in the answer, exactly as the
 # sources give it". Kept after ablation, because without them the model credited one
 # employer's work to another or refused a job-fit question: "Give the details from the
-# sources" and "the technologies involved".
+# sources" and "the technologies involved". The owner's voice (2026-12-29, card #241): his
+# approved answer is read last for the question it answers (fewshot.VOICE_EXAMPLES), the
+# fixed lines are his words, and the latest job is never given as today's (recent_role.py).
 # v28 (owner, 2026-12-29): a short private fact sheet (services/glassbox/fact_sheet.py) stands
 # in every strict About Basel prompt: my part in each piece of work, and where I used each
 # skill. The retrieved chunks are never complete, so the model called work I contributed to
@@ -826,9 +828,8 @@ _STRICT_FIXED_EXAMPLES = (
 # answers (second: "Kubernetes in production?" claimed production use, 0/4; later:
 # a planned system feature abstained or copied the production answer, 0/4).
 _REAL_ME_EXAMPLE = (
-    "Q: Am I really talking to <Name>? A: In a sense! I'm an AI version of <Name>, uploaded "
-    "into this site, and I answer only from my memory. The flesh-and-blood me "
-    f"is at {PUBLIC_CONTACT_EMAIL}."
+    "Q: Am I really talking to <Name>? A: No, I'm an AI version of <Name>, living on a very "
+    f"small server. The real one is human and has an inbox, {PUBLIC_CONTACT_EMAIL}."
 )
 # Who-am-I-talking-to questions only (review r1: not "Are you really using Redis?").
 _REAL_ME_QUESTION = re.compile(
@@ -842,6 +843,14 @@ _REAL_ME_QUESTION = re.compile(
 _EXAMPLES_INTRO = (
     "Examples of voice and format only (not sources; never copy their content). Every "
     'answer about me is in my voice like these: "I", "my", never "Basel" or "he".\n'
+)
+
+
+# Card #241: read last, so nothing after it asks for another shape. An example alone was
+# reworded, or lost to the hint on how to answer.
+_OWN_ANSWER = (
+    "\nI have written my answer to this very question myself. Reply with exactly these words "
+    "and nothing else: {}\n"
 )
 
 
@@ -862,6 +871,7 @@ def _example_lines(route: str, playful: bool = False, question: str = "") -> str
         approved = [e.line() for e in examples.strict if e.fits(question)] or list(
             _STRICT_PLACEHOLDER_EXAMPLES
         )
+        approved += [e.line() for e in examples.voice.values() if e.topic and e.fits(question)]
         # The absent-tech example goes first (fix round, 2026-10-05): placed after the
         # approved examples, Nova Lite answered "Do you write Go?" with the bare
         # abstention instead of "I don't have Go in my memory", and invented a work
@@ -898,10 +908,13 @@ def _prompt(
     fitting a job gets its own lines instead (v26). ``parts`` (prompt v23) lists a
     multi-part question's parts at the very end, where Nova Lite reads it last.
     """
+    own = get_examples().own_answer(standalone or question, corpus)
     if corpus == "about_me":
         question = without_employer(question)
         parts = [without_employer(part) for part in parts or ()]
     asked = without_employer(standalone) if standalone else question
+    if own and len(parts or ()) < 2:
+        return _route_prompt(question, chunks, history, route) + _OWN_ANSWER.format(own.answer)
     known = with_sheet(chunks, corpus)
     facts = fit = ""
     if corpus == "about_me":
@@ -1421,7 +1434,7 @@ async def _stream(
             return
         fixed_reply = None
         if is_identity_question(request.question, follow_up=bool(request.history)):
-            fixed_reply, reply_kind = IDENTITY_REPLY, "identity_reply"
+            fixed_reply, reply_kind = identity_reply(request.question), "identity_reply"
         elif is_privacy_question(request.question):
             fixed_reply, reply_kind = PRIVACY_REPLY, "privacy_reply"
         elif is_role_status_question(

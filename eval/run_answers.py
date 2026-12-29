@@ -50,7 +50,7 @@ from services.glassbox.api.ask import (
 from services.glassbox.cache.embedding import normalize_question
 from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
 from services.glassbox.fact_sheet import get_sheet, with_sheet
-from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
+from services.glassbox.identity import PLAIN_IDENTITY_REPLY, identity_reply, is_identity_question
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
     ContentFilteredError,
@@ -203,7 +203,7 @@ async def run_case(
         intent, intent_tokens, small_talk = None, (0, 0), None
         if is_identity_question(case["question"], follow_up=bool(history)):
             # Same as the API (prompt v24): a fixed reply, no LLM call.
-            answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
+            answer, tokens_in, tokens_out = identity_reply(case["question"]), 0, 0
         elif is_privacy_question(case["question"]):
             answer, tokens_in, tokens_out = PRIVACY_REPLY, 0, 0
         elif recent_role_reply() and is_role_status_question(
@@ -253,7 +253,7 @@ async def run_case(
             # answer instead of beside it.
             query = rewrite or case["question"]
             early = far_fetched(chunks, query)
-            if not answer.startswith(IDENTITY_REPLY) and (
+            if not answer.startswith(PLAIN_IDENTITY_REPLY) and (
                 early or (is_exact_abstention(answer) and not names_project(query))
             ):
                 intent_started = time.monotonic()
