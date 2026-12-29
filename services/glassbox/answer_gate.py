@@ -3,19 +3,21 @@
 A streamed claim can't be taken back, so text is held until its sentence is complete:
 
 * a false claim about who is answering or who made this chatbot (``identity.py``) becomes
-  ``IDENTITY_REPLY`` and ends the answer, in every corpus;
+  ``PLAIN_IDENTITY_REPLY`` and ends the answer, in every corpus;
 * a claim that the visitor's messages are not kept (``chat_privacy.py``) becomes
   ``PRIVACY_REPLY``, in every corpus;
 * on About Basel, a claim that a personal-only technology was used at work is corrected
   (``tech_facts.py``), and a technology of the question that the answer never named is
-  added at the end. Every other sentence is sent as the model wrote it.
+  added at the end. A sentence that gives my latest job as today's is put as the most recent
+  one (``role_status.py``). Every other sentence is sent as the model wrote it.
 """
 
 import re
 
 from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy
-from services.glassbox.identity import IDENTITY_REPLY, false_identity
+from services.glassbox.identity import PLAIN_IDENTITY_REPLY, false_identity
 from services.glassbox.providers.base import is_exact_abstention
+from services.glassbox.role_status import timeless
 from services.glassbox.tech_facts import corrected, skipped
 
 _SENTENCE_END = re.compile(
@@ -66,7 +68,7 @@ class AnswerGate:
             return ""
         if false_identity(sentence):
             self.identity_replaced = True
-            sentence = IDENTITY_REPLY
+            sentence = PLAIN_IDENTITY_REPLY
         elif false_privacy(sentence):
             self.corrections += 1
             space = sentence[len(sentence.rstrip()) :]
@@ -74,6 +76,7 @@ class AnswerGate:
         elif self._about_me:
             body = sentence.rstrip()
             fixed = corrected(self._question, self._chunks, body, first=not self._sent.strip())
+            fixed = timeless(fixed)
             if self._after_fact and _POINTS_BACK.search(body):
                 fixed = ""
             self._after_fact = fixed != body and "never for an employer" in fixed

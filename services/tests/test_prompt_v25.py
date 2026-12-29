@@ -17,7 +17,7 @@ from eval.visitor import NUDGE_MAX_WORDS, load_questions, nudges, score_rows
 from services.glassbox import small_talk
 from services.glassbox.answer_checks import third_person_hits
 from services.glassbox.api import ask
-from services.glassbox.identity import IDENTITY_REPLY, false_identity
+from services.glassbox.identity import IDENTITY_REPLY, PLAIN_IDENTITY_REPLY, false_identity
 from services.glassbox.portfolio import names_project
 from services.glassbox.privacy import PUBLIC_CONTACT_EMAIL
 from services.glassbox.providers.base import ABSTENTION_ANSWER, is_abstention
@@ -236,7 +236,7 @@ def test_identity_replies_are_never_replaced(harness):  # noqa: F811
     llm = IntentLLM("greeting", answer="I was built by a big company far away.")
     assert _ask(harness, "are you a real person?", llm, score=FAR)[0] == IDENTITY_REPLY
     assert llm.calls == []
-    assert _ask(harness, "blorp", llm, score=FAR)[0] == IDENTITY_REPLY
+    assert _ask(harness, "blorp", llm, score=FAR)[0] == PLAIN_IDENTITY_REPLY
 
 
 # --- budget and log --------------------------------------------------------------------

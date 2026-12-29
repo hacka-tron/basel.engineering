@@ -363,7 +363,7 @@ def test_the_real_me_example_joins_only_questions_asking_whether_it_is_me(questi
     assert ("Q: Am I really talking to <Name>?" in strict) is included
     if included:
         # Not a production question: the real-me example is the last one.
-        assert strict.rstrip().endswith(f"is at {PUBLIC_CONTACT_EMAIL}.")
+        assert strict.rstrip().endswith(f"has an inbox, {PUBLIC_CONTACT_EMAIL}.")
 
 
 @pytest.mark.parametrize(
@@ -384,5 +384,5 @@ def test_the_real_me_example_joins_only_questions_asking_whether_it_is_me(questi
     ],
 )
 def test_the_pay_example_joins_pay_questions_only(question, included):
-    pattern = fewshot.STRICT_EXAMPLE_TOPICS["rec-adv-salary"]
+    pattern = fewshot.VOICE_EXAMPLES["rec-what-are-your-salary-expectations"].near
     assert fewshot.Example("Q", "A", pattern).fits(question) is included

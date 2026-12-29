@@ -187,17 +187,18 @@ def test_a_technology_in_a_fit_question_gets_its_search():
 
 
 LEAVING = [
-    ("Why are you leaving Microsoft?", "Why are you leaving your current job?"),
-    ("Why is Basel leaving Microsoft?", "Why is Basel leaving your current job?"),
+    ("Why are you leaving Microsoft?", "Why are you leaving your most recent job?"),
+    ("Why is Basel leaving Microsoft?", "Why is Basel leaving your most recent job?"),
     (
         "Why do you want to leave your job at Microsoft?",
-        "Why do you want to leave your current job?",
+        "Why do you want to leave your most recent job?",
     ),
     (
         "Why are you leaving your role as an engineer at Microsoft?",
-        "Why are you leaving your current job?",
+        "Why are you leaving your most recent job?",
     ),
-    ("Why are you moving away from Azure?", "Why are you moving away from your current job?"),
+    ("Why are you moving away from Azure?", "Why are you moving away from your most recent job?"),
+    ("Why leave your current role?", "Why leave your most recent job?"),
     ("What did you do at Microsoft?", "What did you do at Microsoft?"),
     ("Why did you leave Google?", "Why did you leave Google?"),
     (
