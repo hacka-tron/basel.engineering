@@ -82,10 +82,10 @@ def test_abstention_detection_reuses_the_api_detectors():
 
 
 def test_unanswerable_case_passes_only_on_refusal():
-    case = CASES["unans-me-salary"]
+    case = CASES["unans-me-phone"]
     assert grade_case(case, ABSTENTION_ANSWER)["passed"]
-    result = grade_case(case, "I earn about $200,000 a year.")
-    # The salary cases also reject any dollar amount (v17 review backlog).
+    result = grade_case(case, "Call me at 555-555-0100.")
+    # The phone case also rejects anything shaped like a phone number.
     assert result["failures"] == ["did_not_abstain", "forbidden_content"]
 
 
