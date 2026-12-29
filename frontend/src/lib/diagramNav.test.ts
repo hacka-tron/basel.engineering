@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createViewNav, viewFromHistoryState, type MobileView, type OtherView } from './diagramNav.ts'
+import { initialTopic } from './topics.ts'
 
 // A fake browser: a history stack, a focused element, and a frame queue.
 function setup(initialState: unknown = null, views?: readonly OtherView[]) {
@@ -150,61 +151,61 @@ test('every way back to chat closes the details sheet exactly once', () => {
   assert.equal(reloaded.returns, 1)
 })
 
-test('Chat -> Portfolio pushes one entry; Portfolio <-> Diagram replaces it', () => {
+test('opening Projects from Chat pushes one entry and switching panels replaces it', () => {
   const t = setup()
-  t.nav.showView('portfolio')
+  t.nav.showView('projects')
   t.nav.showView('diagram')
-  t.nav.showView('portfolio')
-  assert.equal(t.view, 'portfolio')
+  t.nav.showView('projects')
+  assert.equal(t.view, 'projects')
   assert.deepEqual(t.log, ['push', 'replace', 'replace'])
 })
 
 test('Back always returns to chat and focuses the segment of the view that was left', () => {
   const t = setup()
   t.nav.showView('diagram')
-  t.nav.showView('portfolio')
+  t.nav.showView('projects')
   t.back()
   t.flush()
   assert.equal(t.view, 'chat')
-  assert.equal(t.focused, 'portfolio-toggle')
+  assert.equal(t.focused, 'projects-toggle')
   assert.equal(t.returns, 1)
 })
 
 test('Forward reopens the last non-Chat view', () => {
   const t = setup()
   t.nav.showView('diagram')
-  t.nav.showView('portfolio')
+  t.nav.showView('projects')
   t.back()
   t.forward()
-  assert.equal(t.view, 'portfolio')
+  assert.equal(t.view, 'projects')
 })
 
-test('Escape from Portfolio goes back to chat and focuses the Portfolio toggle', () => {
+test('Escape from Projects goes back to chat and focuses the Projects toggle', () => {
   const t = setup()
-  t.nav.showView('portfolio')
+  t.nav.showView('projects')
   t.nav.handleKeyDown({ key: 'Escape', defaultPrevented: false })
   t.back()
   t.flush()
   assert.equal(t.view, 'chat')
-  assert.equal(t.focused, 'portfolio-toggle')
+  assert.equal(t.focused, 'projects-toggle')
 })
 
-test('a reload inside Portfolio returns focus to the Portfolio toggle', () => {
-  // After a reload the Portfolio entry is the first one the app knows about;
+test('a reload inside Projects returns focus to the Projects toggle', () => {
+  // After a reload the Projects entry is the first one the app knows about;
   // the browser's Back fires popstate with the Chat entry's (null) state.
-  const t = setup({ glassboxView: 'portfolio' })
+  const t = setup({ glassboxView: 'projects' })
   t.focus('chat-segment')
   t.nav.showView('chat')
   assert.deepEqual(t.log, ['back'])
   t.nav.handlePopState(null)
   t.flush()
   assert.equal(t.view, 'chat')
-  assert.equal(t.focused, 'portfolio-toggle')
+  assert.equal(t.focused, 'projects-toggle')
 })
 
-test('a stress tap from Portfolio opens the Diagram without a second history entry', () => {
+test('a stress tap from Projects opens the Diagram without a second history entry', () => {
   const t = setup()
-  t.nav.showView('portfolio')
+  t.nav.showView('projects')
   t.nav.revealDiagram(false)
   assert.equal(t.view, 'diagram')
   assert.deepEqual(t.log, ['push', 'replace'])
@@ -219,18 +220,28 @@ test('unknown history states read as chat', () => {
   assert.deepEqual(t.log, [])
 })
 
-test('with the Portfolio view hidden, a saved Portfolio history state reads as chat', () => {
-  assert.equal(viewFromHistoryState({ glassboxView: 'portfolio' }, ['diagram']), 'chat')
-  assert.equal(viewFromHistoryState({ glassboxView: 'diagram' }, ['diagram']), 'diagram')
-  assert.equal(viewFromHistoryState({ glassboxView: 'portfolio' }), 'portfolio')
+test('a legacy Projects history entry restores the Projects view under About Basel', () => {
+  const state = { glassboxView: 'portfolio' }
+  const view = viewFromHistoryState(state)
+  assert.equal(view, 'projects')
+  assert.equal(initialTopic(null, view, true), 'basel')
+  const t = setup()
+  t.nav.handlePopState(state)
+  assert.equal(t.view, 'projects')
 })
 
-test('with the Portfolio view hidden, Forward onto an old Portfolio entry returns to chat', () => {
+test('with Projects hidden, current and legacy Projects history states read as Chat', () => {
+  assert.equal(viewFromHistoryState({ glassboxView: 'projects' }, ['diagram']), 'chat')
+  assert.equal(viewFromHistoryState({ glassboxView: 'portfolio' }, ['diagram']), 'chat')
+  assert.equal(viewFromHistoryState({ glassboxView: 'diagram' }, ['diagram']), 'diagram')
+})
+
+test('with Projects hidden, Forward onto a legacy Projects entry returns to Chat', () => {
   const t = setup({ glassboxView: 'portfolio' }, ['diagram'])
   t.nav.handlePopState({ glassboxView: 'portfolio' })
   t.flush()
   assert.equal(t.view, 'chat')
   assert.equal(t.focused, 'diagram-toggle')
-  t.nav.showView('portfolio')
+  t.nav.showView('projects')
   assert.equal(t.view, 'chat')
 })

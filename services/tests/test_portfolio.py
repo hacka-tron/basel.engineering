@@ -153,6 +153,22 @@ def test_schema_errors(change, message):
     assert message in errors_for(doc({**BASE, **change}))
 
 
+@pytest.mark.parametrize("path", ["notes.txt", ".board.png", "images/.private/board.png"])
+def test_picture_paths_require_visible_images(path):
+    src = f"jobpilot/{path}"
+    visual = {"src": src, "alt": "Board", "aspect": "16/10"}
+    message = errors_for(doc({**BASE, "cover": src, "visuals": [visual]}))
+    assert "cover must be an image file" in message
+    assert "visuals[0].src must be an image file" in message
+
+
+@pytest.mark.parametrize("extension", ["png", "jpg", "JPEG", "webp", "avif", "gif", "svg"])
+def test_picture_extensions_match_the_site(extension):
+    src = f"jobpilot/images/board.{extension}"
+    visual = {"src": src, "alt": "Board", "aspect": "16/10"}
+    parse_project(doc({**BASE, "cover": src, "visuals": [visual]}), "jobpilot")
+
+
 def test_yaml_type_gotchas_are_errors():
     # Review Focus 2: hand-written YAML that parses, but not as the owner meant.
     text = (
@@ -263,6 +279,22 @@ def test_index_text_is_a_preface_then_the_body():
     )
 
 
+@pytest.mark.parametrize(
+    ("link", "shown"),
+    [
+        ("[play.example.com/x](https://play.example.com/x)", "play.example.com/x"),
+        ("[play.example.com](https://play.example.com/)", "play.example.com"),
+        ("[the notes](https://notes.example.com)", "the notes (https://notes.example.com)"),
+        ("[play](https://play.example.com/x)", "play (https://play.example.com/x)"),
+        ("[example.com](https://example.com/x)", "example.com (https://example.com/x)"),
+        ("[the\nnotes](https://notes.example.com)", "the notes (https://notes.example.com)"),
+    ],
+)
+def test_index_text_shows_body_links_as_plain_text(link, shown):
+    text = index_text(parse_project(doc(BASE, body=f"## Play\n\nSee {link}."), "jobpilot"))
+    assert text.endswith(f"See {shown}.\n")
+
+
 def test_index_text_without_links_or_body():
     text = index_text(parse_project(doc({**BASE, "kind": "freelance"}, body=""), "jobpilot"))
     assert text.endswith("- Kind: Freelance project\n- Year: 2026\n- Stack: React\n")
@@ -320,7 +352,7 @@ def test_missing_cover_file_fails_the_check(tmp_path):
     _tree(tmp_path, {"corpus/portfolio/jobpilot.md": doc({**BASE, "cover": "jobpilot/cover.png"})})
     assert validate_tree(tmp_path) == {
         "corpus/portfolio/jobpilot.md": [
-            "visual jobpilot/cover.png is not in frontend/public/portfolio/"
+            "cover jobpilot/cover.png is not in frontend/public/portfolio/"
         ]
     }
     _tree(tmp_path, {"frontend/public/portfolio/jobpilot/cover.png": "png bytes"})

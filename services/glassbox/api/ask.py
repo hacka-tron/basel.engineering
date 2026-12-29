@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from services.glassbox import answer_log
 from services.glassbox.answer_checks import answer_check_failures
+from services.glassbox.answer_gate import AnswerGate
 from services.glassbox.api.sse import frame, with_heartbeat
 from services.glassbox.cache.answer import AnswerCache, RedisAnswerCache
 from services.glassbox.cache.cacheability import uncacheable_reason
@@ -33,6 +34,7 @@ from services.glassbox.codename import rewrite as rewrite_codename
 from services.glassbox.corpora import Corpus
 from services.glassbox.db.session import get_session_factory
 from services.glassbox.fewshot import get_examples
+from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
 from services.glassbox.killswitch import get_kill_switch
 from services.glassbox.limits import (
     REWRITE_BUDGET_UNITS,
@@ -65,6 +67,10 @@ from services.glassbox.retrieval.search import (
     tech_question_terms,
 )
 from services.glassbox.sources_line import SourcesLineFilter
+from services.glassbox.tech_facts import (
+    PRODUCTION_QUESTION,
+    tech_hint,
+)
 from services.glassbox.trace import elapsed_ms, next_seq
 from services.glassbox.worker.main import enqueue_retrieval_job
 
@@ -118,7 +124,12 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v23 (owner, 2026-10-15): a message that looks multi-part gets its parts listed after
 # the question ("This message asks 2 things: ... Answer each one"), from a short split
 # call that runs alongside retrieval (services/glassbox/question_parts.py).
-_PROMPT_VERSION = "v23"
+# v24 (owner, 2026-12-28): nothing false about who answers or where a technology was used.
+# Identity questions ("are you a real person?") get a fixed reply without an LLM call
+# (services/glassbox/identity.py). Each sentence of any other answer is checked before it
+# is sent (services/glassbox/answer_gate.py): a false identity becomes that reply, and work
+# use of a personal-only technology becomes the settled fact (services/glassbox/tech_facts.py).
+_PROMPT_VERSION = "v24"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
@@ -342,13 +353,28 @@ PERSONA_RULES = (
     "and anything they don't contain is not in your memory. Never invent employers, "
     "projects, dates, numbers or capacities."
 )
-_ANSWER_SYSTEM = f"{PERSONA_RULES}\n\nGrounding rules: {GROUNDING_RULES}"
-_FOLLOW_UP_SYSTEM = f"{_ANSWER_SYSTEM} {_HISTORY_RULES}"
+# v24: added only to a question that touches who or what is answering. In every prompt it
+# made Nova Lite copy a whole source for an unrelated question (6 of 6 replays).
+_HONEST_PERSONA_RULES = (
+    PERSONA_RULES.replace("an assistant or an AI", "an assistant")
+    + " Be honest when a visitor asks whether you are real, a person, a bot or an AI, or who "
+    "made you: you are an AI version of Basel, and Basel built you. Never claim to be human "
+    "and never name another person, company or product as your maker."
+)
+_IDENTITY_CUE = re.compile(
+    r"\b(?:bot|chat ?bot|robot|human|real person|chat ?gpt|openai|claude|gemini|llm"
+    r"|which ai|an ai|this ai)\b"
+    r"|\b(?:made|built|created|developed|trained|powers|runs) (?:you|u)\b"
+    r"|\byou (?:made|built|created|developed|trained|powered|running) (?:by|on)\b",
+    re.IGNORECASE,
+)
 
 
-def answer_system(history: list | None) -> str:
+def answer_system(history: list | None, question: str = "") -> str:
     """The answer's system prompt: persona and grounding rules, plus history rules."""
-    return _FOLLOW_UP_SYSTEM if history else _ANSWER_SYSTEM
+    persona = _HONEST_PERSONA_RULES if _IDENTITY_CUE.search(question) else PERSONA_RULES
+    system = f"{persona}\n\nGrounding rules: {GROUNDING_RULES}"
+    return f"{system} {_HISTORY_RULES}" if history else system
 
 
 class HistoryMessage(BaseModel):
@@ -697,10 +723,6 @@ _PRODUCTION_EXAMPLE = (
     "Q: <Tech> in production? A: No, but I've used it extensively in my personal project "
     "<Project>, where <what it does>."
 )
-_PRODUCTION_QUESTION = re.compile(
-    r"\b(production|in prod|at work|professionally|on the job|for an employer)\b",
-    re.IGNORECASE,
-)
 # Examples every strict prompt keeps, approved set or not: they teach behaviors the
 # approved set has no example for (absent tech, a partial answer, system answers).
 _STRICT_FIXED_EXAMPLES = (
@@ -719,8 +741,8 @@ _STRICT_FIXED_EXAMPLES = (
 # answers (second: "Kubernetes in production?" claimed production use, 0/4; later:
 # a planned system feature abstained or copied the production answer, 0/4).
 _REAL_ME_EXAMPLE = (
-    "Q: Am I really talking to <Name>? A: In a sense! I uploaded my consciousness into "
-    "this site, so it's me answering, but only from my memory. The flesh-and-blood me "
+    "Q: Am I really talking to <Name>? A: In a sense! I'm an AI version of <Name>, uploaded "
+    "into this site, and I answer only from my memory. The flesh-and-blood me "
     f"is at {PUBLIC_CONTACT_EMAIL}."
 )
 # Who-am-I-talking-to questions only (review r1: not "Are you really using Redis?").
@@ -767,7 +789,7 @@ def _example_lines(route: str, playful: bool = False, question: str = "") -> str
         # it made "How much AWS experience do you have?" present Azure work as AWS work
         # (v19 round-3 review: 4/6 replays, 0/6 with it first).
         real_me = [_REAL_ME_EXAMPLE] if _REAL_ME_QUESTION.search(question) else []
-        if _PRODUCTION_QUESTION.search(question):
+        if PRODUCTION_QUESTION.search(question):
             lines = [absent, *approved, *rest, *real_me, _PRODUCTION_EXAMPLE]
         else:
             lines = [absent, _PRODUCTION_EXAMPLE, *approved, *rest, *real_me]
@@ -781,15 +803,18 @@ def _prompt(
     route: str = STRICT_ROUTE,
     corpus: str | None = None,
     parts: list[str] | None = None,
+    standalone: str | None = None,
 ) -> str:
     """The answer prompt for a route: strict (work, skills, this system) or casual.
 
     ``corpus`` sets the length rule (owner, 2026-10-05): About This System answers
     may use up to three sentences, every other corpus one or two. ``parts`` (prompt
     v23) lists a multi-part question's parts at the very end, where Nova Lite reads
-    it last.
+    it last. Just before them, for About Basel, come the settled facts about the
+    technologies named in ``standalone`` (a follow-up's rewrite), else in ``question``.
     """
-    return _route_prompt(question, chunks, history, route, corpus) + parts_hint(parts)
+    facts = tech_hint(standalone or question, chunks) if corpus == "about_me" else ""
+    return _route_prompt(question, chunks, history, route, corpus) + facts + parts_hint(parts)
 
 
 def _route_prompt(
@@ -1135,6 +1160,7 @@ async def _stream(
     cache_status = "miss"
     llm_prompt: str | None = None
     response_parts: list[str] = []
+    gate: AnswerGate | None = None
     llm_usage: dict = {}
     # Time to first token (DESIGN-002 §7.5, §9.3): ms from request receipt
     # (request_start_ts, the same origin as total_ms) to the first non-empty
@@ -1225,6 +1251,32 @@ async def _stream(
                     "code": "rate_limited",
                     "message": "Too many questions. Please try again soon.",
                     "retry_after_s": retry_after_s,
+                },
+            )
+            return
+        if is_identity_question(request.question, follow_up=bool(request.history)):
+            # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
+            turn_index = sum(message.role == "user" for message in request.history)
+            timings["identity_reply"] = 1
+            yield frame("retrieval", {"chunks": []})
+            yield token_frame(IDENTITY_REPLY)
+            total_ms = elapsed_ms(request_start_ts)
+            await save(
+                total_ms=total_ms,
+                tokens_in=0,
+                tokens_out=0,
+                answer=IDENTITY_REPLY,
+                abstained=False,
+            )
+            yield frame(
+                "done",
+                {
+                    "total_ms": total_ms,
+                    "mode": "full",
+                    "answer_cache": "miss",
+                    "abstained": False,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
                 },
             )
             return
@@ -1498,11 +1550,19 @@ async def _stream(
             if question_parts and len(question_parts) > 1:
                 timings["question_parts"] = len(question_parts)
         prompt = llm_prompt = _prompt(
-            request.question, chunks, history, route, request.corpus, question_parts
+            request.question,
+            chunks,
+            history,
+            route,
+            request.corpus,
+            question_parts,
+            retrieval_query,
         )
+        # Prompt v24: each sentence is checked before it is sent (answer_gate.py).
+        gate = AnswerGate(retrieval_query, chunks, request.corpus)
         # Persona plus grounding rules; follow-ups add the history rules (v17). Both
         # routes share it, so the persona, grounding and injection rules are the same.
-        system_kwargs = {"system": answer_system(history)}
+        system_kwargs = {"system": answer_system(history, request.question)}
         # Providers that can report real token usage fill this dict in place.
         usage_kwargs = {"usage": llm_usage} if getattr(llm_provider, "reports_usage", False) else {}
         llm_started = time.monotonic()
@@ -1537,10 +1597,12 @@ async def _stream(
             try:
                 async for part in parts:
                     received_output = True
-                    safe = masker.push(codename.push(sources_lines.push(part)))
+                    safe = gate.push(masker.push(codename.push(sources_lines.push(part))))
                     if safe:
                         response_parts.append(safe)
                         yield token_frame(safe)
+                    if gate.identity_replaced:
+                        break
             except ContentFilteredError:
                 # The provider's own filter stopped the answer (seen on injection
                 # attempts). Answer with the polite abstention instead of an error;
@@ -1580,11 +1642,16 @@ async def _stream(
                 },
             )
             return
-        tail = masker.push(codename.push(sources_lines.flush()) + codename.flush()) + masker.flush()
+        tail = gate.push(
+            masker.push(codename.push(sources_lines.flush()) + codename.flush()) + masker.flush()
+        )
+        tail += gate.flush()
         if sources_lines.dropped:
             timings["sources_line_dropped"] = sources_lines.dropped
         if codename.rewritten:
             timings["codename_rewritten"] = codename.rewritten
+        if gate.corrections:
+            timings["tech_answer_corrected"] = gate.corrections
         if tail:
             response_parts.append(tail)
             yield token_frame(tail)
@@ -1606,6 +1673,9 @@ async def _stream(
             LOGGER.warning(
                 "Answer for %s: masked %d personal-data span(s)", request_id, masker.masked
             )
+        if gate.identity_replaced:
+            timings["identity_replaced"] = 1
+            cache_skip = cache_skip or "identity"
         if content_filtered:
             timings["content_filtered"] = 1
             cache_skip = cache_skip or "content_filtered"
@@ -1679,16 +1749,16 @@ async def _stream(
         # write after the loop.
         if not settled:
             try:
+                # With the sentence the gate still held: it was generated and billed.
+                generated = "".join(response_parts) + (gate.held if gate else "")
                 tokens_in, tokens_out = (
-                    _token_counts(llm_prompt, "".join(response_parts), llm_usage)
-                    if llm_prompt
-                    else (0, 0)
+                    _token_counts(llm_prompt, generated, llm_usage) if llm_prompt else (0, 0)
                 )
                 await save(
                     tokens_in=tokens_in,
                     tokens_out=tokens_out,
                     mode="stopped",
-                    answer="".join(response_parts) or None,
+                    answer=generated or None,
                 )
             except BaseException:
                 LOGGER.warning("Stopped query log failed for %s", request_id, exc_info=True)

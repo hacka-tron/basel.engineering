@@ -56,7 +56,7 @@ const SELECTION_QUESTIONS = selectionQuestions(projects.map((project) => project
 // project, About Basel falls back to the diagram and "See projects →" is left
 // out (owner, 2026-10-02); a saved Projects history entry then reads as Chat.
 const HAS_PROJECTS = projects.length > 0
-const SHOWN_VIEWS = HAS_PROJECTS ? OTHER_VIEWS : OTHER_VIEWS.filter((view) => view !== 'portfolio')
+const SHOWN_VIEWS = HAS_PROJECTS ? OTHER_VIEWS : OTHER_VIEWS.filter((view) => view !== 'projects')
 // A shareable link (?project=<slug> or ?topic=...), read at load; the address bar then follows the view (lib/deepLink.ts).
 const DEEP_LINK = parseDeepLink(window.location.search, projects.map((project) => project.slug))
 // A reload inside a phone view restores it from its history entry; the topic
@@ -696,16 +696,16 @@ function App() {
   // streaming answer, the conversation and the selection survive the turn.
   const showRotateScreen = useRotateScreen()
   const showDiagramView = !isDesktop && mobileView === 'diagram'
-  const showPortfolioView = !isDesktop && mobileView === 'portfolio'
+  const showProjectsView = !isDesktop && mobileView === 'projects'
   // The topic's own panel: the desktop right pane and the phone switch's second segment.
   const topicPanel = panelView(corpus, HAS_PROJECTS)
-  const showOtherView = showDiagramView || showPortfolioView
+  const showOtherView = showDiagramView || showProjectsView
   const focusMode = !isDesktop && askFocused
 
   // Each phone view is a history entry, so the browser's Back button (and
   // Escape, "Chat", or "Continue in chat") returns to the conversation.
   const diagramButtonRef = useRef<HTMLButtonElement | null>(null)
-  const portfolioButtonRef = useRef<HTMLButtonElement | null>(null)
+  const projectsButtonRef = useRef<HTMLButtonElement | null>(null)
   const mobileViewRef = useRef(mobileView)
   mobileViewRef.current = mobileView
   const [viewNav] = useState(() => createViewNav({
@@ -716,7 +716,7 @@ function App() {
       if (view !== 'chat') followView(view)
     },
     afterRender: (callback) => { requestAnimationFrame(callback) },
-    focusViewToggle: (view) => (view === 'portfolio' ? portfolioButtonRef : diagramButtonRef).current?.focus(),
+    focusViewToggle: (view) => (view === 'projects' ? projectsButtonRef : diagramButtonRef).current?.focus(),
     // Leaving a view closes its details sheet (spec §5.5: Back closes the sheet).
     onReturnToChat: () => { setSelectedNode(null); setSelectedProject(null); pendingSelectionRef.current = null },
   }))
@@ -755,7 +755,7 @@ function App() {
   // Chat from a panel, and a reload keeps whichever view was shown through its
   // history entry.
   useEffect(() => {
-    if (DEEP_LINK.projects && !isDesktopRef.current) viewNav.showView('portfolio')
+    if (DEEP_LINK.projects && !isDesktopRef.current) viewNav.showView('projects')
   }, [viewNav])
   // Safety net for option A: a phone panel always belongs to the current
   // topic. Every route keeps them together; this catches the rest (say, a topic
@@ -815,7 +815,7 @@ function App() {
   const rescueChipFocus = () => {
     const target = isDesktopRef.current
       ? navRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
-      : (mobileViewRef.current === 'portfolio' ? portfolioButtonRef : diagramButtonRef).current
+      : (mobileViewRef.current === 'projects' ? projectsButtonRef : diagramButtonRef).current
     target?.focus()
   }
 
@@ -859,7 +859,7 @@ function App() {
     selectTopic('basel')
     setSelectedProject(null)
     pendingSelectionRef.current = null
-    if (!isDesktopRef.current) showMobileView('portfolio')
+    if (!isDesktopRef.current) showMobileView('projects')
     requestAnimationFrame(() => portfolioFocusRef.current?.focus())
   }
   const showFullName = useFullNameFits(headerRef, nameMeasureRef, isDesktop ? [actionsRef, navRef] : [actionsRef])
@@ -943,7 +943,7 @@ function App() {
       <ViewSwitch
         view={mobileView}
         onViewChange={showMobileView}
-        toggleRefs={{ diagram: diagramButtonRef, portfolio: portfolioButtonRef }}
+        toggleRefs={{ diagram: diagramButtonRef, projects: projectsButtonRef }}
         panel={topicPanel}
       />
       </div>
@@ -963,7 +963,7 @@ function App() {
           stressTesting={stressKind !== null}
           replacement={showOtherView ? (
             <div className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--ground-panel)] ${selectedNode || selectedProject ? '' : 'rounded-b-[1.75rem]'} pt-[var(--chrome-top,0rem)] transition-[padding-top] duration-200 ease-out motion-reduce:transition-none [&>section]:flex-1`}>
-              {showPortfolioView ? portfolioPanel(true) : (
+              {showProjectsView ? portfolioPanel(true) : (
                 <ArchitecturePanel
                   portrait
                   fitMinZoom={0.75}
@@ -998,7 +998,7 @@ function App() {
             This System; no tabs. Only one ArchitecturePanel is ever mounted, and
             it unmounts while the grid shows (a stress test switches to About
             This System, so its workers show). */}
-        {isDesktop && (topicPanel === 'portfolio'
+        {isDesktop && (topicPanel === 'projects'
           ? portfolioPanel(false)
           : <ArchitecturePanel fitMinZoom={0.65} activeNode={activeNode} nodeCacheStatus={nodeCacheStatus} retrievedChunks={retrievedChunks} selectedNode={selectedNode} onInspect={handleInspectComponent} onDeselect={handleDeselectComponent} workerPods={shownWorkerPods} backlog={shownBacklog} stressStatus={stressText} />)}
       </main>

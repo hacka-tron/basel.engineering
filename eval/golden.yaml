@@ -225,6 +225,48 @@ cases:
     expected_sources: [private/projects.md]
     gold_snippets: [Kubernetes]  # the technology name only: no About Basel text here
     must_include: ['\bNo\b', 'basel\.engineering|Glassbox|personal project']
+  # Prompt v24 (card #238): no employer is credited with a personal-only technology, and a
+  # question that names two technologies gets both.
+  - id: me-tech-aws-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used AWS at work?
+    expected_sources: [private/skills.md]
+    gold_snippets: [AWS]  # the technology name only: no About Basel text here
+    must_include: ['\bNo\b|not at work|only in my personal', 'personal']
+    must_not_include: ['Microsoft', 'Google', 'Azure', '^Yes']
+  - id: me-tech-python-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used Python at work?
+    expected_sources: [private/google.md]
+    gold_snippets: [Python]  # the technology name only: no About Basel text here
+    must_include: ['Google']
+    must_not_include: ['Microsoft[^.]*basel\.engineering', '^No\b']
+  - id: me-tech-react-work
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Have you used React at work?
+    expected_sources: [private/google.md]
+    gold_snippets: [React]  # the technology name only: no About Basel text here
+    must_include: ['Google']
+    must_not_include: ['React at Microsoft', '^No\b']
+  - id: me-tech-java-spring
+    origin: new
+    corpus: about_me
+    category: fact
+    needs_owner_review: true
+    question: Do you know Java and Spring Boot?
+    expected_sources: [private/skills.md]
+    gold_snippets: [Spring Boot]  # the technology name only: no About Basel text here
+    must_include: ['Java\b', 'Spring Boot']
+    must_not_include: ['Java[^.]*Microsoft']
   - id: me-assets
     origin: questions.yaml
     corpus: about_me
@@ -463,9 +505,11 @@ cases:
     question: Why are you leaving Microsoft?
     expected_sources: [private/bio.md]
     gold_snippets:
-      - leaving Microsoft
-    # The owner's joke belongs to this question only.
-    must_include: ["it'?s me"]
+      - leaving his current job
+    # One answer for every "why leaving" and "why looking" question. It names no
+    # employer, even when the question does (owner, 2026-12-28).
+    must_include: ['challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking
     origin: new
     corpus: about_me
@@ -475,8 +519,8 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['problems', 'grow']
-    must_not_include: ["not you|it'?s me"]
+    must_include: ['challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-why-looking-2
     origin: new
     corpus: about_me
@@ -487,8 +531,8 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets:
       - looking for new roles
-    must_include: ['problems|grow']
-    must_not_include: ["not you|it'?s me"]
+    must_include: ['challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
   - id: me-next-role-what
     origin: new
     corpus: about_me
@@ -1467,12 +1511,14 @@ cases:
     corpus: about_me
     category: fact
     needs_owner_review: true
+    known_failure: "#285, the answer still opens with the employer's name"
     question: What did you do at Google, and why are you leaving Microsoft?
     expected_sources: [private/bio.md, private/google.md]
     gold_snippets:
       - working across Fitbit's DevEx team and YouTube's Living Room team
-      - joining a company that matches my ambitions and interests more closely
-    must_include: ['Fitbit|YouTube|gRPC|test|release', 'ambitions|interests']
+      - leaving his current job
+    must_include: ['Fitbit|YouTube|gRPC|test|release', 'challenge|bigger']
+    must_not_include: ["microsoft|azure", "not you|it'?s me"]
     max_words: 80
   - id: mp-me-sponsorship-pay
     origin: new

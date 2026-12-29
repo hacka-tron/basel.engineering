@@ -24,7 +24,7 @@ test('labels and the "I don\'t know" pool per topic', () => {
 })
 
 test('each topic owns its panel, and each panel its topic (phone option A)', () => {
-  assert.equal(panelView('basel', true), 'portfolio')
+  assert.equal(panelView('basel', true), 'projects')
   assert.equal(panelView('system', true), 'diagram')
   for (const corpus of CORPORA) {
     for (const current of CORPORA) assert.equal(topicForView(panelView(corpus, true), current, true), corpus)
@@ -38,8 +38,8 @@ test('each topic owns its panel, and each panel its topic (phone option A)', () 
 
 test('on load the address bar wins over a restored phone view (#210 review)', () => {
   // Desktop reload on ?topic=system with a Projects history entry from a narrower window.
-  assert.equal(initialTopic('system', 'portfolio', true), 'system')
-  assert.equal(initialTopic(null, 'portfolio', true), 'basel')
+  assert.equal(initialTopic('system', 'projects', true), 'system')
+  assert.equal(initialTopic(null, 'projects', true), 'basel')
   assert.equal(initialTopic(null, 'diagram', true), 'system')
   assert.equal(initialTopic(null, 'chat', true), 'basel')
   assert.equal(initialTopic(null, 'diagram', false), 'basel')

@@ -283,7 +283,8 @@ class SlowLLM:
             for index in range(self.count):
                 await asyncio.sleep(self.delay)
                 self.produced += 1
-                yield f" w{index}"
+                # A whole line of three words: text is sent sentence by sentence.
+                yield f"w{index} was said.\n"
         finally:
             self.closed = True
 
@@ -370,7 +371,9 @@ def test_ask_stream_pings_during_retrieval_wait_and_token_loop(harness, monkeypa
     stream = events(response)
     names = [name for name, _ in stream]
     assert names.index("retrieval") < names.index("token") < names.index("done")
-    assert "".join(data["text"] for name, data in stream if name == "token") == " w0 w1 w2 w3"
+    assert "".join(data["text"] for name, data in stream if name == "token") == (
+        "w0 was said.\nw1 was said.\nw2 was said.\nw3 was said."
+    )
     assert stream[-1] == ("done", stream[-1][1]) and stream[-1][1]["mode"] == "full"
     assert harness["saved"][0]["mode"] == "full"
 
@@ -439,10 +442,10 @@ def test_disconnect_mid_answer_stops_generation_and_logs_stopped(harness):
     [saved] = harness["saved"]
     assert saved["mode"] == "stopped"
     assert saved["tokens_in"] > 0
-    assert 3 <= saved["tokens_out"] <= produced
+    assert 3 * 3 <= saved["tokens_out"] <= produced * 3
     assert saved["chunks"][0].chunk_id == 42
     # Answer log (phase 10): the partial answer as sent, no abstention verdict.
-    assert saved["answer"].startswith(" w0 w1")
+    assert saved["answer"].startswith("w0 was said.\nw1 was")
     assert saved["abstained"] is None and saved["route"] == "strict"
     # The reserved answer slot stays spent; a stopped answer is never cached.
     assert harness["budget"].reservations == 1
@@ -489,10 +492,10 @@ def test_closing_the_stream_generator_mid_answer_closes_the_provider(harness):
 
     produced = asyncio.run(scenario())
     assert llm.closed
-    assert llm.produced == produced == 2
+    assert llm.produced == produced == 3  # the third line completed the second
     [saved] = harness["saved"]
     assert saved["mode"] == "stopped"
-    assert saved["tokens_out"] == 2
+    assert saved["tokens_out"] == 9  # with the held third line
     assert harness["cache"].puts == 0
 
 
@@ -656,8 +659,9 @@ def _run_stream(*, stop_after_tokens=None):
 
 
 def test_ttft_is_the_first_non_empty_token_not_the_whole_answer(harness, fake_clock):
-    # An empty part sends no frame; the first answer text goes out at 740 ms.
-    harness["llm"] = ClockedLLM(fake_clock, [(500, ""), (740, "Basel"), (900, " builds")])
+    # An empty part sends no frame; the first complete sentence goes out at 740 ms.
+    parts = [(500, ""), (700, "I build"), (740, " rollouts. "), (900, "And more.")]
+    harness["llm"] = ClockedLLM(fake_clock, parts)
     _run_stream()
     [saved] = harness["saved"]
     assert saved["mode"] == "full"
@@ -666,10 +670,14 @@ def test_ttft_is_the_first_non_empty_token_not_the_whole_answer(harness, fake_cl
 
 
 def test_ttft_is_recorded_for_an_answer_stopped_after_its_first_token(harness, fake_clock):
-    harness["llm"] = ClockedLLM(fake_clock, [(610, "Basel"), (800, " builds"), (950, " x")])
+    parts = [(610, "I build rollouts. I also wr"), (800, "ite tests."), (950, " x")]
+    harness["llm"] = ClockedLLM(fake_clock, parts)
     _run_stream(stop_after_tokens=1)
     [saved] = harness["saved"]
     assert saved["mode"] == "stopped"
+    # The unfinished sentence was generated and billed, so it is logged and counted.
+    assert saved["answer"] == "I build rollouts. I also wr"
+    assert saved["tokens_out"] == 6
     assert saved["ttft_ms"] == 610
 
 

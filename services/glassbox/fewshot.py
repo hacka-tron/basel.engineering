@@ -41,8 +41,8 @@ APPROVED_EXAMPLES_ENV = "GLASSBOX_APPROVED_EXAMPLES_PATH"
 
 # The strict prompt (work, skills, this system) gets four of the owner's answer
 # shapes: a work-only tech answer, a production "No, but..." answer, an impact
-# answer, and a light, honest deflection (why leaving), which keeps the owner's
-# joke that v18's first cut dropped. Left out on purpose:
+# answer, and a light, honest deflection (why leaving), which since 2026-12-28 names
+# no employer (#280). Left out on purpose:
 # - the two-sided tech answer (work and a personal project): on the v18 fresh index
 #   any two-sided example made Nova Lite invent a work side for a personal project
 #   and misattribute a metric, in both runs (the v17 Gotcha); two-sided answers come
@@ -76,6 +76,12 @@ STRICT_EXAMPLE_IDS = (
 # for every question it changed nothing for pay and cost the production "No".
 STRICT_EXAMPLE_TOPICS = {
     "rec-tech-kubernetes": r"\b(kubernetes|k8s|k3s)\b",
+    # v24: "AWS in production?" copied this answer's purpose, which is true of Kubernetes
+    # only (9 of 10 model runs), so a work question about anything else goes without it.
+    "rec-tech-k8s-prod": (
+        r"\b(kubernetes|k8s|k3s)\b"
+        r"|^(?!.*\b(?:production|in prod|at work|professionally|on the job|for an employer)\b)"
+    ),
     # Review r1: not "rate limit(er)" or "make ... in your free time"; also "What's your
     # pay?" and "How much are you paid?".
     "rec-adv-salary": (
