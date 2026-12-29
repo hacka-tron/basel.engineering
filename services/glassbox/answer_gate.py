@@ -21,7 +21,7 @@ from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy
 from services.glassbox.fact_sheet import recites_sheet, with_sheet
 from services.glassbox.identity import IDENTITY_REPLY, false_identity
 from services.glassbox.providers.base import ABSTENTION_ANSWER, is_exact_abstention
-from services.glassbox.recent_role import checked_role
+from services.glassbox.recent_role import checked_role, recent_role_reply
 from services.glassbox.tech_facts import corrected, placed, skipped
 
 _SENTENCE_END = re.compile(
@@ -80,17 +80,20 @@ class AnswerGate:
         elif false_privacy(sentence):
             self.corrections += 1
             sentence = "" if PRIVACY_REPLY in self._sent else PRIVACY_REPLY + space
-        elif role != body:
-            self.corrections += 1
+        elif role and role == recent_role_reply():
+            self.corrections += role != body
             sentence = "" if role in self._sent else role + space
-        elif self._about_me and recites_sheet(sentence):
+        elif not self._about_me:
+            self.corrections += role != body
+            sentence = role + space
+        elif recites_sheet(sentence):
             # The sheet is for answers, not a page to read out (prompt v28).
             self.ended = "sheet_recited"
             sentence = ABSTENTION_ANSWER
-        elif self._about_me:
-            fixed = corrected(self._question, self._chunks, body, first=not self._sent.strip())
-            if fixed == body:
-                fixed = placed(self._chunks, body)
+        else:
+            fixed = corrected(self._question, self._chunks, role, first=not self._sent.strip())
+            if fixed == role:
+                fixed = placed(self._chunks, role)
             if self._after_fact and _POINTS_BACK.search(body):
                 fixed = ""
             self._after_fact = fixed != body and "never for an employer" in fixed

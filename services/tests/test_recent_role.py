@@ -10,6 +10,7 @@ from services.glassbox.answer_gate import AnswerGate, check_answer
 from services.glassbox.recent_role import is_role_status_question, recent_role_reply
 from services.tests.test_ask_endpoint import events
 from services.tests.test_ask_history import harness  # noqa: F401
+from services.tests.test_prompt_v18 import _chunk
 from services.tests.test_prompt_v27 import ScriptedLLM
 
 LINE = "That is the newest entry in my notes. Ask me directly for more."
@@ -263,6 +264,10 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "At Microsoft, I work on core Azure services.",
             "At Microsoft, I've worked on core Azure services.",
         ),
+        (
+            "At Microsoft I build and operate services.",
+            "At Microsoft I've built and operated services.",
+        ),
         ("Yes, I use C# at Microsoft.", "Yes, I've used C# at Microsoft."),
         (
             "At Microsoft, I use Redis, and I'm currently leading a redesign.",
@@ -285,3 +290,12 @@ def test_the_line_comes_once_and_the_rest_of_the_answer_stays(line):
     said = gate.push("I'm currently at Microsoft. I still work at Microsoft. I like cats a lot.")
     assert said + gate.flush() == f"{LINE} I like cats a lot."
     assert gate.corrections == 2
+
+
+def test_the_technology_check_still_reads_a_sentence_with_a_new_tense(line):
+    skills = "AWS experience comes from my personal projects rather than from an employer."
+    chunks = [_chunk(1, skills, "private/skills.md")]
+    said = "At Microsoft, I use Azure, AWS, and Kusto."
+    assert check_answer("Your stack?", chunks, "about_me", said) == (
+        "At Microsoft, I've used Azure, and Kusto."
+    )
