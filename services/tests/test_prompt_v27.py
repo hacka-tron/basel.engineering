@@ -87,6 +87,8 @@ def test_a_casual_answer_keeps_to_the_point_of_a_story():
 def test_a_favorite_that_no_source_names_is_not_invented():
     question = "What's your favorite database?"
     assert "No source names a favorite database" in shape_hint(question, "about_me", CHUNKS)
+    strongest = shape_hint("What's your strongest language?", "about_me", CHUNKS)
+    assert "No source names a strongest language" in strongest
     named = [_chunk("## Favorite databases\n\nI like the small ones.")]
     assert "No source names" not in shape_hint(question, "about_me", named)
     assert "No source names" not in shape_hint("Have you used Redis?", "about_me", CHUNKS)

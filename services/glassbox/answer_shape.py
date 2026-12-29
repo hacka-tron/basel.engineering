@@ -36,8 +36,8 @@ _HOW = re.compile(
     r"\bhow (?:is|are|does|do|can)\b|\bwhat happens\b|\bwhat (?:does|is) \S*_", re.IGNORECASE
 )
 
-# "What's your favorite <thing>?"; the last letter is ignored later ("library", "libraries").
-_FAVORITE = re.compile(r"\bfavou?rite (\w{3,})", re.IGNORECASE)
+# "What's your favorite <thing>?", "your strongest <thing>?"
+_FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
 
 _CALL = "the way I would say it out loud to a recruiter on a quick call"
 _OWN_WORDS = "in my own everyday words, never a sentence copied from a source"
@@ -84,14 +84,15 @@ def answer_shape(question: str, corpus: str | None = None, standalone: str | Non
     return TECH if tech_question_terms(asked) and named_technologies(asked) else PLAIN
 
 
-def _unnamed_favorite(question: str, chunks: list) -> str:
-    """The thing whose favorite is asked for when no source names one, else ""."""
+def _unnamed_favorite(question: str, chunks: list | tuple) -> str:
+    """ "favorite <thing>" or "strongest <thing>" when asked for and no source names one."""
     match = _FAVORITE.search(question)
     if not match:
         return ""
-    thing = match.group(1)
-    named = re.compile(rf"\bfavou?rite\b[^.\n]{{0,40}}\b{re.escape(thing[:-1])}", re.IGNORECASE)
-    return "" if any(named.search(chunk.text) for chunk in chunks) else thing
+    kind, thing = match.groups()
+    # Without its last letter a word matches its plural ("library", "libraries").
+    named = re.compile(rf"\b{kind}\b[^.\n]{{0,40}}\b{re.escape(thing[:-1])}", re.IGNORECASE)
+    return "" if any(named.search(chunk.text) for chunk in chunks) else f"{kind} {thing}"
 
 
 def shape_hint(
@@ -102,7 +103,7 @@ def shape_hint(
 ) -> str:
     """The line near the end of the strict prompt that sets length and detail."""
     hint = _HINTS[answer_shape(question, corpus, standalone)]
-    if thing := _unnamed_favorite(standalone or question, chunks):
+    if missing := _unnamed_favorite(standalone or question, chunks):
         # A short, direct answer was "Redis is my favorite <thing>", which no source says.
-        hint += f" No source names a favorite {thing}, so name none: say what I have used or done."
+        hint += f" No source names a {missing}, so name none: say what I have used or done."
     return f"\n{hint}\n"
