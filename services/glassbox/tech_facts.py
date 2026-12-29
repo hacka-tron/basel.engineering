@@ -361,7 +361,14 @@ def tech_hint(question: str, chunks: list) -> str:
         shown = [settled[name] for name in only]
         lines.append(f"Facts from the sources: {_only_fact(shown)}")
         lines.append(f"Never connect {_and(shown)} to an employer.")
-        if others := [_shown(name, question) for name in names if name not in settled]:
+        # With the sheet, only what it has at a job: a project's technology is personal too.
+        sheet = any(chunk.source_path == SHEET_SOURCE for chunk in chunks)
+        if others := [
+            _shown(name, question)
+            for name in names
+            if name not in settled
+            and (not sheet or _split_places(_on_sheet(name, question, chunks) or "")[0])
+        ]:
             lines.append(f"That is not true of {_and(others)}: say what the sources say about it.")
         lines += [
             f"I used {spelled} {_spoken(places)}."

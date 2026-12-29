@@ -161,6 +161,12 @@ def test_two_technologies_each_get_their_own_place(sheet):
     assert "I used AWS in my personal project Foo." in _ending("Do you know Java and AWS?")
 
 
+def test_only_a_technology_of_a_job_is_set_against_a_personal_one(sheet):
+    assert "That is not true of Kafka" in _ending("Have you used AWS and Kafka?")
+    for other in ("MongoDB", "Rust"):  # not on the sheet: nothing says it was at work
+        assert "not true of" not in _ending(f"Have you used AWS and {other}?")
+
+
 def test_a_list_for_one_place_holds_only_what_the_sheet_puts_there(sheet):
     ending = _ending("What technologies did you use at Google?")
     assert "At Google I used these: Kafka, Java, Redis" in ending
