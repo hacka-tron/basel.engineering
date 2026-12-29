@@ -41,6 +41,8 @@ _ROLE = re.compile(
     r"|freelance|part-time|relocat|leav|your\b)[\w-]+){0,5} (?:roles?|positions?|jobs?)\b",
     re.IGNORECASE,
 )
+# "Did you take a lead role at <Company>?" asks about the past, not about what I want.
+_PAST = re.compile(r"\b(?:did|took|why)\b", re.IGNORECASE)
 _WANTED = re.compile(r"\b(?:looking for|open to)\b.*\broles\b|\broles work for me\b", re.IGNORECASE)
 # "What's your favorite <thing>?", "your strongest <thing>?"
 _FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
@@ -139,9 +141,13 @@ def shape_hint(
             " Start with my current job title and employer, then say in a few words where I "
             "worked before, then one single result with its number, and stop."
         )
-    if corpus == "about_me" and _ROLE.search(standalone or question):
+    asked = standalone or question
+    if corpus == "about_me" and _ROLE.search(asked) and not _PAST.search(asked):
         hint += _wanted_roles(chunks)
-    if missing := _unnamed_favorite(standalone or question, chunks):
+    if missing := _unnamed_favorite(asked, chunks):
         # A short, direct answer was "Redis is my favorite <thing>", which no source says.
-        hint += f" No source names a {missing}, so claim none: say which ones I like or have used."
+        hint += (
+            f" No source names a {missing}, so claim none: list the ones I have used in one "
+            "sentence, and name no employer or project."
+        )
     return f"\n{hint}\n"

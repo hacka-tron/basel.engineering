@@ -21,6 +21,7 @@ from services.glassbox.api.ask import CASUAL_ROUTE, STRICT_ROUTE, WorkerChunk, _
 from services.glassbox.cache.answer import RedisAnswerCache, chunk_content_sha
 from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy, is_privacy_question
 from services.glassbox.db.models import Query
+from services.glassbox.limits import RATE_WINDOW_MS
 from services.glassbox.question_parts import parts_hint, search_query
 from services.glassbox.role_fit import role_fit_hint
 from services.tests.test_answer_cache import SearchRedis
@@ -106,7 +107,9 @@ def test_a_casual_answer_keeps_to_the_point_of_a_story():
 
 def test_a_favorite_that_no_source_names_is_not_invented():
     question = "What's your favorite database?"
-    assert "No source names a favorite database" in shape_hint(question, "about_me", CHUNKS)
+    hint = shape_hint(question, "about_me", CHUNKS)
+    assert "No source names a favorite database" in hint
+    assert "name no employer or project" in hint
     strongest = shape_hint("What's your strongest language?", "about_me", CHUNKS)
     assert "No source names a strongest language" in strongest
     named = [_chunk("## Favorite databases\n\nI like the small ones.")]
@@ -216,7 +219,13 @@ def test_a_kind_of_role_is_answered_only_with_the_roles_i_want(question):
 
 @pytest.mark.parametrize(
     "question",
-    ["Are you open to remote roles?", "Do you want to leave your job?", "What was your last role?"],
+    [
+        "Are you open to remote roles?",
+        "Do you want to leave your job?",
+        "What was your last role?",
+        "Did you take a lead role at Acme?",
+        "Why did you take the job at Acme?",
+    ],
 )
 def test_where_and_how_i_work_is_another_question(question):
     assert "gardening" not in shape_hint(question, "about_me", [WANTED])
@@ -298,6 +307,8 @@ def test_other_questions_are_searched_as_asked(question):
         "Do you send my questions to OpenAI?",
         "Do you use my messages to train AI?",
         "Do you collect my IP address?",
+        "What data do you collect about me?",
+        "What information does this site store on visitors?",
         "Do you collect any personal data about me?",
         "Can Amazon see my questions?",
     ],
@@ -325,6 +336,9 @@ def test_a_privacy_question_gets_the_fixed_reply(harness, corpus, question):  # 
         "What did you say about our conversation tool?",
         "Where is this chat hosted?",
         "Do you use the data in MySQL?",
+        "What data did you collect at Acme?",
+        "What data do you store in Redis?",
+        "What do you know about Kafka?",
         "Do you train models?",
         "Do you store what I type here? And what did you build at Acme?",
     ],
@@ -388,6 +402,9 @@ def test_the_privacy_reply_is_what_the_code_does():
     )
     config = (REPO / "k8s/base/configmap-app.yaml").read_text()
     assert "GLASSBOX_PROVIDER: bedrock" in config and "Amazon Web Services" in PRIVACY_REPLY
+    # The rate limit's key: PEXPIRE with this window after every question.
+    assert RATE_WINDOW_MS == 10 * 60 * 1000 and "until 10 minutes after" in PRIVACY_REPLY
+    assert not any(false_privacy(part) for part in PRIVACY_REPLY.split(". "))
     names = {part for column in Query.__table__.columns for part in column.name.split("_")}
     assert not names & {"ip", "client", "hash"}
 

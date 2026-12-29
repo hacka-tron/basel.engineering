@@ -12,15 +12,17 @@ import re
 
 from services.glassbox.answer_log import DEFAULT_RETENTION_DAYS
 from services.glassbox.identity import every_sentence_matches
+from services.glassbox.limits import RATE_WINDOW_MS
 
 # Seven days from the last message, per topic: EXPIRY_MS in frontend/src/lib/conversation.ts.
 # "AI models on Amazon Web Services" covers any model Bedrock serves (configmap-app.yaml).
 PRIVACY_REPLY = (
     f"Questions and answers are logged for {DEFAULT_RETENTION_DAYS} days, with emails, phone "
-    "numbers and government IDs masked and no IP address. Basel can read that log. Questions "
-    "also go to AI models on Amazon Web Services to write the answer. Each topic's chat is "
-    "saved in your browser, and expires 7 days after its last message or when you press New "
-    "chat there."
+    "numbers and government IDs masked and no IP address. Basel can read that log. Your IP "
+    "address is used only to limit how many questions you can ask, and a scrambled form of it "
+    f"is kept until {RATE_WINDOW_MS // 60_000} minutes after your last one. Questions also go to "
+    "AI models on Amazon Web Services to write the answer. Each topic's chat is saved in your "
+    "browser, and expires 7 days after its last message or when you press New chat there."
 )
 
 _CHAT = (
@@ -54,6 +56,8 @@ _PRIVACY = re.compile(
     rf"(?: (?:an?|any) (?:record|log|copy|history) of)? {_CHAT}"
     rf"|(?:is|are|will|does|do) {_CHAT}{_WHERE} (?:(?:be|being|get|stay) )?{_STATE}"
     rf"|what (?:happens to|do you do with) {_CHAT}"
+    rf"|what(?: (?:kind of |sort of |personal |private )*(?:data|info|information))? (?:do|does) "
+    rf"{_YOU} {_KEEP} (?:about|on|from) (?:me|us|visitors)"
     rf"|(?:how long|where) (?:do|does|will|is|are) (?:{_YOU} {_KEEP} )?{_CHAT}"
     rf"(?: (?:be )?(?:{_KEPT}|go))?"
     rf"|(?:who|(?:can|could|does|will) (?:anyone|anybody|someone|somebody|people|other people|"
