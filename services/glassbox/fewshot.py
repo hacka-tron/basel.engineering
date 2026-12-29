@@ -148,6 +148,9 @@ VOICE_EXAMPLES = {
         r"(?:job|role|position|title|job title|occupation|profession)(?: at microsoft)?"
         r"|what (?:do|does) (?:you|u|basel) (?:currently )?do(?: for (?:a living|work))?"
         r"|where (?:do|does) (?:you|u|basel) (?:currently )?work(?: right)?"
+        r"|who(?:s| is) (?:your|ur|basels) (?:(?:current|latest|most recent|present) )?employer"
+        r"|(?:who|(?:what|which) (?:company|employer)) (?:do|does) (?:you|u|he|basel) "
+        r"(?:currently )?work (?:for|at)"
     ),
     "rec-why-should-we-hire-you": Voice(
         r"why should (?:we|i|anyone|someone|a company) (?:hire|pick|choose) (?:you|u|basel)"

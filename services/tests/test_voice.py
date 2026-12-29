@@ -52,6 +52,10 @@ SAME = {
         "Where do you work now?",
         "What is Basel's current job title?",
         "Tell me about your last job",
+        "Who is your employer?",
+        "who's your current employer",
+        "Who do you work for?",
+        "What company do you work for?",
     ],
     "rec-why-should-we-hire-you": ["Why should we hire you?", "so why should I hire you"],
     "rec-do-you-have-experience-with-ai": [

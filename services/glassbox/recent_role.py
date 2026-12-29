@@ -77,11 +77,15 @@ _ASIDE = r"(?:,? (?:in|based in) [A-Z]\w+(?:, WA)?,?| \([^)]*\)|,)?"
 _NEAR = r"[^.!?,;]{0,60}?"
 _AWAY = (
     r"(?:leav(?:e|ing)|left|quit(?:ting)?|resign(?:ed|ing)?|depart(?:ed|ing)|parted ways|"
+    r"ended|concluded|wrapped up|"
     r"mov(?:ed|ing) on|laid off|let go|fired|stopped working|finished(?: up)?|"
     r"(?:no longer|not|do(?:es)?n['’]t|used to)(?: currently| still)? works?)"
 )
 _YEARS = r"(?:\d[\d.]*\+?|two|three|several|a few|half) years?"
-_DATE = r"(?:[a-z]+ )?\d{4}"
+_DATE = (
+    r"(?:(?:early|mid|late)[ -])?"
+    r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* )?\d{4}"
+)
 _TODAY = r"(?:the )?(?:present|now|today)"
 
 # "I'm a <title> at <latest>" only needs another tense, so it keeps its content.
@@ -131,7 +135,7 @@ def _claims(there: bool) -> re.Pattern:
         rf"|\b{_STILL}(?: {_TITLE}| works?)? (?:at|for|with|on|in) {_LATEST}\b"
         rf"|\b{_STILL}(?:,? {_I}{_NEAR}| works?) {at}\b"
         rf"|\ban? {_LATEST} (?:software )?(?:engineer|developer|employee)\b"
-        rf"|{_I} (?:also )?(?:works?(?! on core)|holds?) (?:(?:as )?{_TITLE} )?{at}\b"
+        rf"|{_I} (?:also )?(?:works?(?! on core)|holds?|remains?) (?:(?:as )?{_TITLE} )?{at}\b"
         rf"|{_I} (?!worked|was|started|joined){_NEAR} {at}\b{_NEAR} {_STILL}\b"
         rf"|\b{_LATEST} is (?:my employer|where I (?:{_STILL} )?work)|\bmy employer is {_LATEST}\b"
         rf"{'|been there since' if there else ''}"
@@ -145,8 +149,8 @@ def _claims(there: bool) -> re.Pattern:
         rf"(?:{at}|{place})\b"
         rf"|{_I} (?:worked|was) {_NEAR}\b{at}\b{_NEAR} (?:until|till|up to)\b"
         rf"|\b(?:last day|final day|end date|departure) (?:at|with|from) {place}\b"
-        rf"|\bmy (?:time|job|role|tenure) (?:at|with) {place}\b{_NEAR} "
-        r"(?:was (?:in|on)|ended|has been|is)\b"
+        rf"|\bmy (?:time|job|role|tenure|employment) (?:at|with) {place}\b{_NEAR} "
+        r"(?:was (?:in|on)|ended|continues|has been|is)\b"
         rf"|\b(?:ex-|(?:former|previous)(?:ly)?\b{_NEAR}\b){_LATEST}\b"
         rf"|\b{place}\b[^.!?;\d]{{0,25}}(?:\w+ )?2024 ?(?:to|until|through|–|—|-) ?"
         rf"(?:{_TODAY}|{_DATE})\b"
