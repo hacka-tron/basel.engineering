@@ -53,6 +53,7 @@ _PERSONAL = re.compile(
 _NEGATED = re.compile(r"\b(?:not(?! only)|never|no|rather than|outside)\b|n['’]t\b")
 # "At <Company>, I used Python to power the backend of basel.engineering" puts a personal
 # project in a job. It is dropped: the rest of the answer stands without it.
+_PROJECT_NAME = re.compile(r"basel\.engineering|goal buddy|cryptoking", re.IGNORECASE)
 _PROJECT_AT_WORK = re.compile(
     r"\bat (?:microsoft|google)\b(?:(?!\b(?:personal|side|own|while|but|and I)\b).)*"
     r"\bto (?:power|build|run) (?:\w+ ){0,4}(?:basel\.engineering|goal buddy|cryptoking)",
@@ -126,9 +127,23 @@ def _project_use(name: str, chunks: list) -> str | None:
     )
 
 
+def _project_name(name: str, chunks: list) -> str | None:
+    """The personal project, by its heading, whose own text names a technology."""
+    return next(
+        (
+            match.group(0)
+            for chunk in chunks
+            if experience_of(chunk.source_path) == PERSONAL_PROJECT
+            and _project_use(name, [chunk])
+            and (match := _PROJECT_NAME.search(chunk.text))
+        ),
+        None,
+    )
+
+
 def used_for(question: str, chunks: list) -> str:
     """Where to start and end an answer about the one technology a question names: my use of
-    it at work, then in a personal project, each only from one sentence of its own source.
+    it at work, from one sentence of its source, then the name of a personal project.
     "" when no retrieved employer file names it (``tech_hint`` covers personal use only)."""
     names = _names(question)
     if len(names) != 1:
@@ -147,12 +162,11 @@ def used_for(question: str, chunks: list) -> str:
     if not work:
         return ""
     hint = f" Start with my use at work, only from this: {work}"
-    project = _project_use(names[0], chunks)
+    # Only the name: with the project's sentence, which names other technologies too, the
+    # answer tied those to work and answer_gate.py replaced it.
+    project = _project_name(names[0], chunks)
     if project and not PRODUCTION_QUESTION.search(question):
-        hint += (
-            " Then add only that I also use it in a personal project, and name the project this "
-            f"is from: {project}"
-        )
+        hint += f" Then add only that I also use it in my personal project {project}."
     return hint
 
 

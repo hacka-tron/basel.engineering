@@ -47,6 +47,7 @@ from services.glassbox.api.ask import (
     route_temperature,
 )
 from services.glassbox.cache.embedding import normalize_question
+from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
 from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
@@ -200,6 +201,8 @@ async def run_case(
         if is_identity_question(case["question"], follow_up=bool(history)):
             # Same as the API (prompt v24): a fixed reply, no LLM call.
             answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
+        elif is_privacy_question(case["question"]):
+            answer, tokens_in, tokens_out = PRIVACY_REPLY, 0, 0
         elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0

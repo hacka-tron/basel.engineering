@@ -62,7 +62,11 @@ def is_identity_question(question: str, *, follow_up: bool = False) -> bool:
     "who made the diagram?" are ordinary questions. In a ``follow_up``, "is this real?" is
     about the conversation, so only the forms that say "you" (or "who am I talking to") count.
     """
-    pattern = _IDENTITY if follow_up else _FIRST_IDENTITY
+    return every_sentence_matches(_IDENTITY if follow_up else _FIRST_IDENTITY, question)
+
+
+def every_sentence_matches(pattern: re.Pattern, question: str) -> bool:
+    """True when each sentence, without its opening and closing words, matches in full."""
     text = re.sub(r"['’`]", "", question.casefold()).replace("a.i", "ai")
     found = False
     for sentence in re.split(r"[?!.\n]+", text):

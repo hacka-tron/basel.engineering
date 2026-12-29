@@ -285,7 +285,7 @@ A rewrite counts as 0.25 of a generated answer against the daily cap (DD1 7.2), 
 
 ### 5.5 Persistence in localStorage
 
-Conversations are saved in the browser's `localStorage`, so a refresh or a return visit restores the chat. Nothing about conversations is stored server-side beyond the anonymous query log (DD1 7.1).
+Conversations are saved in the browser's `localStorage`, so a refresh or a return visit restores the chat. The server also logs every question and its answer, with emails, phone numbers and government IDs masked and without an IP address, and deletes them after 90 days (DD5 §5.6).
 
 **Storage shape** (one key per corpus):
 
@@ -313,7 +313,7 @@ type StoredConversation = {
 - **Fail safe.** Every read and write is wrapped in `try/catch`. If storage is unavailable, full, blocked (some private browsing modes), or holds data that fails validation, the app falls back to in-memory only and works normally.
 - **New chat.** A "New chat" button clears the current corpus's key and resets the view. Suggested-question chips reappear when a conversation is empty.
 - **Multiple tabs.** Last write wins, and a change saved in another tab refreshes that conversation here through the `storage` event, unless this tab is streaming into it (`App.tsx`).
-- **Privacy note.** Data stays in the visitor's own browser. On desktop a small line under the input ("Chats are saved in this browser. New chat clears it.") keeps that transparent, which matters on shared computers. Below 768px New chat sits in the footer instead (DD1 §4.2): its tooltip carries the note, and a line under the suggested questions repeats it.
+- **Privacy note.** The saved chat stays in the visitor's own browser. Questions and answers are also logged on the server for 90 days, masked (DD5 §5.6). On desktop a small line under the input ("Chats are saved in this browser. New chat clears it.") keeps that transparent, which matters on shared computers. Below 768px New chat sits in the footer instead (DD1 §4.2): its tooltip carries the note, and a line under the suggested questions repeats it.
 
 **Restored-state behavior:** restored assistant messages render without a sources line (none is shown under answers; older saves drop theirs on load), and the architecture panel starts idle (traces are not persisted; they describe a past request, and replaying them would be misleading).
 

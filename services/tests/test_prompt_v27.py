@@ -2,9 +2,11 @@
 The texts are invented."""
 
 import time
+from pathlib import Path
 
 import pytest
 
+from services.glassbox import answer_log
 from services.glassbox.answer_shape import (
     DEEP,
     LIST,
@@ -15,8 +17,15 @@ from services.glassbox.answer_shape import (
     shape_hint,
 )
 from services.glassbox.api.ask import CASUAL_ROUTE, STRICT_ROUTE, WorkerChunk, _prompt
+from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
+from services.glassbox.db.models import Query
 from services.glassbox.question_parts import parts_hint, search_query
 from services.glassbox.role_fit import role_fit_hint
+from services.tests.test_ask_endpoint import events
+from services.tests.test_ask_history import harness  # noqa: F401
+from services.tests.test_prompt_v24 import ScriptedLLM
+
+REPO = Path(__file__).resolve().parents[2]
 
 
 def _chunk(text: str, source: str = "private/acme.md") -> WorkerChunk:
@@ -116,17 +125,16 @@ def test_a_list_about_one_employer_holds_only_what_is_tied_to_it():
 
 def test_a_technology_answer_starts_with_the_use_at_work():
     chunks = [
-        _chunk("## Toy site\n\nI cache pages in Redis.", "private/projects.md"),
+        _chunk("## CryptoKing\n\nI cache pages in Redis on Kubernetes.", "private/projects.md"),
         _chunk("## Widgets\n\nI limited calls with Redis. It ran well.", "private/google.md"),
     ]
     hint = shape_hint("Have you used Redis?", "about_me", chunks)
     assert "Start with my use at work, only from this: I limited calls with Redis." in hint
-    assert hint.index("I limited calls") < hint.index("I cache pages in Redis.")
-    assert "It ran well" not in hint
+    # Only the project's name: its sentence would bring in another technology.
+    assert hint.rstrip().endswith("I also use it in my personal project CryptoKing.")
+    assert "Kubernetes" not in hint and "It ran well" not in hint
     # Asked about work only, or used at work only, the project is not mentioned.
-    assert "Toy" not in hint and "I cache" not in shape_hint(
-        "Have you used Redis at work?", "about_me", chunks
-    )
+    assert "CryptoKing" not in shape_hint("Have you used Redis at work?", "about_me", chunks)
     assert "personal project" not in shape_hint("Have you used Redis?", "about_me", chunks[1:])
     # Without a use at work there is nothing to start with.
     assert "Start with" not in shape_hint("Have you used Redis?", "about_me", chunks[:1])
@@ -167,11 +175,75 @@ def test_other_questions_are_searched_as_asked(question):
 
 
 @pytest.mark.parametrize(
-    "words", ["which a b ", "what kind of ", "how ", "favorite ab ", "deep ", "hi "]
+    "question",
+    [
+        "Do you store what I type here?",
+        "Are my messages saved anywhere?",
+        "Is this chat private?",
+        "What happens to the questions I ask you?",
+        "Do you keep a record of our conversation?",
+        "Can anyone read what I write in this chat?",
+        "how long do you keep my data",
+        "Hey, are you logging my questions?",
+        "Who can see my messages?",
+        "What happens to my chat when I close the tab?",
+    ],
+)
+@pytest.mark.parametrize("corpus", ["about_me", "about_system"])
+def test_a_privacy_question_gets_the_fixed_reply(harness, corpus, question):  # noqa: F811
+    harness["llm"] = llm = ScriptedLLM("I don't store what you type.")
+    stream = events(harness["post"](question=question, history=None, corpus=corpus))
+    assert [data["text"] for name, data in stream if name == "token"] == [PRIVACY_REPLY]
+    assert not llm.answer_calls and harness["cache"].puts == 0
+    (row,) = harness["saved"]
+    assert row["answer"] == PRIVACY_REPLY and row["timings"]["privacy_reply"] == 1
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Do you store embeddings in Redis?",
+        "What happens to my question after I press send?",
+        "How does the answer log work?",
+        "Is this chat fast?",
+        "How long do you keep cached answers?",
+        "Have you worked on data privacy?",
+        "Do you keep a record of outages at Acme?",
+        "What did you say about our conversation tool?",
+        "Where is this chat hosted?",
+        "Do you store what I type here? And what did you build at Acme?",
+    ],
+)
+def test_other_questions_are_not_privacy_questions(question):
+    assert not is_privacy_question(question)
+
+
+def test_the_privacy_reply_is_what_the_code_does():
+    assert f"{answer_log.DEFAULT_RETENTION_DAYS} days" in PRIVACY_REPLY
+    for private in ("a@example.com", "614-555-0100"):
+        assert private not in answer_log.mask_text(f"write to {private} please")
+    store = (REPO / "frontend/src/lib/conversation.ts").read_text()
+    assert "EXPIRY_MS = 7 * 24 * 60 * 60 * 1000" in store and "up to 7 days" in PRIVACY_REPLY
+    names = {part for column in Query.__table__.columns for part in column.name.split("_")}
+    assert not names & {"ip", "client", "hash"}
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "which a b ",
+        "what kind of ",
+        "how ",
+        "favorite ab ",
+        "deep ",
+        "hi ",
+        "do you store what i type in the ",
+    ],
 )
 def test_a_crafted_long_message_is_checked_quickly(words):
     question = (words * 1000)[:999] + "x"
     start = time.perf_counter()
     shape_hint(question, "about_system", CHUNKS)
     search_query(question, "about_me")
+    is_privacy_question(question)
     assert time.perf_counter() - start < 0.05

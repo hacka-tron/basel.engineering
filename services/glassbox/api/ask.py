@@ -30,6 +30,7 @@ from services.glassbox.cache.embedding import (
     embedding_cache_key,
     normalize_question,
 )
+from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
 from services.glassbox.codename import CodenameFilter
 from services.glassbox.codename import rewrite as rewrite_codename
 from services.glassbox.corpora import Corpus
@@ -158,7 +159,8 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # default, more for About This System, a list or "in detail". It asks for no numbers, no "own
 # words" and no most impressive fact, because each made the model invent. A question about
 # one technology starts with the sentence on its use at work (tech_facts.used_for), and "what
-# do you do?" searches for the current job (question_parts.search_query). Gone: the sentence
+# do you do?" searches for the current job (question_parts.search_query). A question about
+# what happens to the visitor's messages gets a fixed reply (chat_privacy.py). Gone: the sentence
 # count, and "every fact, number, name [...] must still be in the answer, exactly as the
 # sources give it". Kept after ablation, because without them the model credited one
 # employer's work to another or refused a job-fit question: "Give the details from the
@@ -1386,18 +1388,23 @@ async def _stream(
                 },
             )
             return
+        fixed_reply = None
         if is_identity_question(request.question, follow_up=bool(request.history)):
+            fixed_reply, reply_kind = IDENTITY_REPLY, "identity_reply"
+        elif is_privacy_question(request.question):
+            fixed_reply, reply_kind = PRIVACY_REPLY, "privacy_reply"
+        if fixed_reply:
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)
-            timings["identity_reply"] = 1
+            timings[reply_kind] = 1
             yield frame("retrieval", {"chunks": []})
-            yield token_frame(IDENTITY_REPLY)
+            yield token_frame(fixed_reply)
             total_ms = elapsed_ms(request_start_ts)
             await save(
                 total_ms=total_ms,
                 tokens_in=0,
                 tokens_out=0,
-                answer=IDENTITY_REPLY,
+                answer=fixed_reply,
                 abstained=False,
             )
             yield frame(
