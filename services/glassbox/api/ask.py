@@ -662,7 +662,7 @@ def strip_source_pointers(text: str) -> str:
     text = _POINTER_SEE.sub("", text)
     text = _POINTER_PER_DESIGN.sub(r"\1 the design doc", text)
     text = _POINTER_TOKEN.sub(_bare_name, text)
-    text = re.sub(r"[ \t]+([.,;)])", r"\1", text)
+    text = re.sub(r"[ \t]+([,;)]|\.(?!\w))", r"\1", text)  # keeps the space of " .NET"
     text = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", text)
     return _POINTER_DOUBLE_STOP.sub(".", text)
 
