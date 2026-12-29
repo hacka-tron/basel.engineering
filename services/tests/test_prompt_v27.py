@@ -131,19 +131,22 @@ def test_a_list_about_one_employer_holds_only_what_is_tied_to_it():
 def test_a_technology_answer_starts_with_the_use_at_work():
     chunks = [
         _chunk("## CryptoKing\n\nI cache pages in Redis on Kubernetes.", "private/projects.md"),
-        _chunk("## Widgets\n\nI limited calls with Redis. It ran well.", "private/google.md"),
+        _chunk(
+            "## Widgets\n\nI limited calls with Redis. It ran well. I also tuned Redis.",
+            "private/google.md",
+        ),
     ]
     hint = shape_hint("Have you used Redis?", "about_me", chunks)
     assert "Start with my use at work, only from this: I limited calls with Redis." in hint
     # Only the project's name: its sentence would bring in another technology.
     assert hint.rstrip().endswith("I also use it in my personal project CryptoKing.")
-    assert "Kubernetes" not in hint and "It ran well" not in hint
+    assert "Kubernetes" not in hint and "It ran well" not in hint and "tuned" not in hint
     # Asked about work only, or used at work only, the project is not mentioned.
     assert "CryptoKing" not in shape_hint("Have you used Redis at work?", "about_me", chunks)
     assert "personal project" not in shape_hint("Have you used Redis?", "about_me", chunks[1:])
     only_project = shape_hint("Have you used Redis?", "about_me", chunks[:1])
     assert "Start with" not in only_project
-    assert "in my personal project CryptoKing, only from this, and name no employer" in only_project
+    assert "it is in my personal project CryptoKing and what for, only from this" in only_project
 
 
 LISTED = _chunk(
@@ -186,6 +189,8 @@ def test_a_technology_answer_never_brings_in_a_personal_only_one():
     hint = shape_hint("Have you used Redis?", "about_me", [skills, project])
     assert "Say only that I use it in my personal project CryptoKing." in hint
     assert "Kubernetes" not in hint
+    pronoun = _chunk("## CryptoKing\n\nIt keeps prices in Redis.", "private/projects.md")
+    assert "prices" not in shape_hint("Have you used Redis?", "about_me", [pronoun])
 
 
 def test_a_technology_no_source_names_is_not_claimed():

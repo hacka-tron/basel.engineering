@@ -166,11 +166,16 @@ def used_for(question: str, chunks: list) -> str:
         return ""
     name, at_work = names[0], PRODUCTION_QUESTION.search(question)
     uses = _uses(name, question, chunks)
-    # Retrieval puts the best employer chunk for a named technology last.
     # A sentence that also names a personal-only technology made the answer tie that to work,
     # and answer_gate.py then replaced the answer.
     clean = [use for use in uses if not any(find_technology(other, use[1]) for other in settled)]
-    work = [text for path, text in reversed(clean) if experience_of(path) == PROFESSIONAL]
+    # Retrieval puts the best employer chunk for a named technology last.
+    work = [
+        use[1]
+        for chunk in reversed(chunks)
+        for use in _uses(name, question, [chunk])
+        if use in clean and experience_of(use[0]) == PROFESSIONAL
+    ]
     # The skills file ties some to an employer in a sentence of their own.
     work += [t for path, t in clean if path == SKILLS_SOURCE and _WORK.search(t.casefold())]
     project = next(
@@ -190,11 +195,12 @@ def used_for(question: str, chunks: list) -> str:
         return hint
     if project:
         first = "Say first that I have not used it at work. " if at_work else ""
-        if project[1] not in [text for _, text in clean]:
+        # "It answers questions ..." was copied without saying what "it" is.
+        if project[1].startswith("It ") or project[1] not in [text for _, text in clean]:
             return f" {first}Say only that I use it in my personal project {project[0]}."
         return (
-            f" {first}Say how I used it in my personal project {project[0]}, only from this, and "
-            f"name no employer: {project[1]}"
+            f" {first}Say that it is in my personal project {project[0]} and what for, only from "
+            f"this, and name no employer: {project[1]}"
         )
     if uses:
         return (
