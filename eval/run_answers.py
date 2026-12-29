@@ -22,6 +22,7 @@ from eval.approved import load_approved_cases
 from eval.graders import ANSWERABLE_CATEGORIES, CATEGORIES, grade_case
 from eval.judge import Judge, get_judge_llm, source_dicts
 from eval.schema import load_golden
+from services.glassbox.answer_gate import check_answer
 from services.glassbox.api.ask import (
     _ANSWER_MAX_TOKENS,
     _PROMPT_VERSION,
@@ -40,6 +41,7 @@ from services.glassbox.api.ask import (
     route_temperature,
 )
 from services.glassbox.cache.embedding import normalize_question
+from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
     ContentFilteredError,
@@ -185,12 +187,17 @@ async def run_case(
             # Like the API: a follow-up splits its standalone rewrite.
             parts = await _split_question(llm, case["id"], rewrite or case["question"])
         row["question_parts"] = parts
-        if not chunks:
+        if is_identity_question(case["question"], follow_up=bool(history)):
+            # Same as the API (prompt v24): a fixed reply, no LLM call.
+            answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
+        elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0
         else:
-            prompt = _prompt(case["question"], chunks, history, route, case["corpus"], parts)
-            system_kwargs = {"system": answer_system(history)}
+            prompt = _prompt(
+                case["question"], chunks, history, route, case["corpus"], parts, rewrite
+            )
+            system_kwargs = {"system": answer_system(history, case["question"])}
             usage_kwargs = {"usage": usage} if getattr(llm, "reports_usage", False) else {}
             answer_parts = []
             llm_started = time.monotonic()
@@ -217,6 +224,10 @@ async def run_case(
             row["sources_line_dropped"] = answer != raw_answer
             if row["sources_line_dropped"] and not answer.strip():
                 answer = ABSTENTION_ANSWER  # same as the API
+            # Same as the API (prompt v24): false claims are corrected before they are sent.
+            checked = check_answer(rewrite or case["question"], chunks, case["corpus"], answer)
+            row["uncorrected_answer"] = answer if checked != answer else None
+            answer = checked
             tokens_in, tokens_out = _token_counts(prompt, raw_answer, usage)
         row.update(
             {

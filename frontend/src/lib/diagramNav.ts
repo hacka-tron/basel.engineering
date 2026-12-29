@@ -1,5 +1,5 @@
 // History and focus for the phone views (spec 2026-10-02 §5.3): Chat and
-// the two panels, Diagram and Projects (internal id `portfolio`), each shown
+// the two panels, Diagram and Projects, each shown
 // under its own topic since 2026-10-09 (App.tsx). Each non-Chat view is one
 // history entry above Chat: opening one from Chat pushes it, switching
 // between the panels (say, a stress tap from Projects) replaces it, so Back always returns to Chat and Forward reopens the last
@@ -10,10 +10,10 @@
 // the view, and closes that view's details sheet (onReturnToChat; no extra
 // history entry is used for a sheet).
 
-export type MobileView = 'chat' | 'diagram' | 'portfolio'
+export type MobileView = 'chat' | 'diagram' | 'projects'
 export type OtherView = Exclude<MobileView, 'chat'>
 
-export const OTHER_VIEWS: readonly OtherView[] = ['diagram', 'portfolio']
+export const OTHER_VIEWS: readonly OtherView[] = ['diagram', 'projects']
 
 export interface ViewNavDeps {
   history: Pick<History, 'state' | 'pushState' | 'replaceState' | 'back'>
@@ -30,8 +30,9 @@ export interface ViewNavDeps {
 
 /** The view a history entry holds; an unknown or hidden view (say, Projects with no published project) reads as Chat. */
 export function viewFromHistoryState(state: unknown, views: readonly OtherView[] = OTHER_VIEWS): MobileView {
-  const view = (state as { glassboxView?: unknown } | null)?.glassboxView
-  return views.includes(view as OtherView) ? view as OtherView : 'chat'
+  const saved = (state as { glassboxView?: unknown } | null)?.glassboxView
+  const view = saved === 'portfolio' ? 'projects' : saved
+  return views.find((candidate) => candidate === view) ?? 'chat'
 }
 
 export function createViewNav(deps: ViewNavDeps) {

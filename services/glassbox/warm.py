@@ -39,8 +39,9 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import get_args
 
-from services.glassbox.corpora import CORPORA
+from services.glassbox.corpora import Corpus
 
 LOGGER = logging.getLogger("glassbox.warm")
 DEFAULT_QUESTIONS = Path(__file__).resolve().parents[2] / "frontend/src/suggested-questions.json"
@@ -105,12 +106,13 @@ class DailyCap:
 def load_questions(path: Path) -> list[tuple[str, str]]:
     data = json.loads(path.read_text(encoding="utf-8"))
     pairs: list[tuple[str, str]] = []
-    for corpus in CORPORA:
+    topics = get_args(Corpus)
+    for corpus in topics:
         for question in data.get(corpus, []):
             if not isinstance(question, str) or not question.strip():
                 raise ValueError(f"invalid suggested question in {corpus}: {question!r}")
             pairs.append((corpus, question))
-    unknown = set(data) - set(CORPORA)
+    unknown = set(data) - set(topics)
     if unknown:
         raise ValueError(f"unknown corpora in {path}: {sorted(unknown)}")
     return pairs

@@ -10,9 +10,10 @@ As of 2026-09-30, both environments, their Cloudflare secrets and zone ID
 variables, and the bootstrap IAM roles are configured. The owner approved and
 applied the plan role's read-policy fix in draft PR #13. Protected PR run
 `36675954502` then completed successfully and reported no production changes.
-The owner subsequently chose automatic previews: `terraform-plan` has no
-required reviewer, while `terraform-prod` still requires owner approval and
-accepts only `main`.
+Previews ran without approval until 2026-12-28. Since then `terraform-plan` and
+`bootstrap-plan` also require the owner's approval, because a plan runs the
+branch's own code with read access to production. `terraform-prod` requires it
+too and accepts only `main`.
 
 
 **Action pinning:** Third-party actions are pinned by full 40-char SHA with a plain `# vX.Y.Z` comment (not `# vX (vX.Y.Z)`; Dependabot keeps only the plain form current). Never use a bare tag or branch in `uses:`. Dependabot (`.github/dependabot.yml`) opens one grouped `ci:` PR per month for all github-actions updates.
@@ -21,13 +22,13 @@ accepts only `main`.
 ## Environment setup and recovery
 
 1. In GitHub repository Settings → Environments, create `terraform-plan` and
-   `terraform-prod`. Add the owner as a **required reviewer** to `terraform-prod`
-   only. Restrict `terraform-prod` deployments to `main`; leave `terraform-plan`
-   available to PR refs with no reviewer. The plan job runs automatically for
-   same-repository PRs and reads production state and Cloudflare with scoped
-   credentials. Fork PRs receive validation only. Review Terraform code before
-   merging; adding a repository write collaborator also grants that person the
-   ability to run a privileged same-repository preview.
+   `terraform-prod`. Add the owner as a **required reviewer** to both.
+   Restrict `terraform-prod` deployments to `main`; leave `terraform-plan`
+   available to PR refs. The plan job of a same-repository PR waits for the
+   owner, then reads production state and Cloudflare with scoped credentials.
+   Fork PRs receive validation only. Read the branch's Terraform and workflow
+   changes before approving a plan, since approval runs them with those
+   credentials.
 2. In `terraform-plan`, add environment secret `CLOUDFLARE_API_TOKEN` scoped to
    the `basel.engineering` zone with Zone Read, DNS Read, and Cache Rules Read.
    In `terraform-prod`, add a separate `CLOUDFLARE_API_TOKEN` scoped to the same
@@ -39,8 +40,8 @@ accepts only `main`.
    that the plan adds only `glassbox-ci-plan` and its policy, updates the
    `glassbox-ci` trust policy, and exposes the new output. Then run
    `terraform apply`. The workflow cannot update its own bootstrap roles.
-4. Merge the reviewed workflow branch. The `main` plan runs automatically,
-   then the apply job waits for `terraform-prod` approval. Inspect the fresh
+4. Merge the reviewed workflow branch. The `main` plan waits for
+   `terraform-plan` approval, then the apply job waits for `terraform-prod`. Inspect the fresh
    production plan log before approving apply. Confirm the run completes and
    review the resulting Terraform state changes.
 
@@ -530,10 +531,10 @@ in `budget.tf` (fix the module, not the console).
 `infra/bootstrap`:
 
 - **On a PR touching `infra/bootstrap`**, the workflow plans with the
-  read-only `glassbox-bootstrap-plan` role (`bootstrap-plan` environment, no
-  approval) and comments the result.
+  read-only `glassbox-bootstrap-plan` role (`bootstrap-plan` environment, after
+  the owner's approval) and comments the result.
 - **To apply**, use Actions → Bootstrap → Run workflow on `main`. The plan
-  job runs first; its log has the full plan and its summary has a
+  job waits for the owner, then runs; its log has the full plan and its summary has a
   fingerprint. If there are changes, the apply job waits for the owner in
   the protected `bootstrap` environment. After approval it re-plans with
   `glassbox-bootstrap` and applies that saved plan **only if its
@@ -570,11 +571,25 @@ strings), with `depends_on` on the roles, so a role change plans as just
 that role. It was never a perpetual diff: plans with no role change were
 already clean.
 
-`glassbox-bootstrap-plan` trusts only `bootstrap-plan` (no reviewer, any
+`glassbox-bootstrap-plan` trusts only `bootstrap-plan` (owner approval, any
 branch, like `terraform-plan`). It has IAM `Get*`/`List*`, bucket-level
 `s3:Get*`/`s3:List*` on the state bucket, and `s3:GetObject` on
 `bootstrap/terraform.tfstate`. It plans with `-lock=false`, so it has no
 write access.
+
+## Budget reading role (another repository)
+
+`glassbox-budget-read` (`infra/bootstrap/budget_read.tf`) is assumed only by
+`cloud-budgets.yml` on `main` of the owner's `bagel.stream` repository, with no
+stored key. It has two read-only permissions, `budgets:ViewBudget` on
+`glassbox-monthly-cost` and `glassbox-bedrock-answers`, and
+`freetier:GetAccountPlanState` (the credits left), which AWS cannot limit to a
+resource. Remove the file and run
+Bootstrap to take the access away.
+
+**Apply order:** merge, then Actions → Bootstrap → Run workflow on `main` and
+approve. The plan should show 2 to add (the role and its policy) and nothing
+to change or destroy.
 
 ## Release role trust
 
@@ -601,7 +616,7 @@ This check does not catch a run on `main` whose commit is no longer the
 head; the in-workflow provenance check covers that. `sync-deploy-branch.yml`
 uses no AWS role.
 
-The other roles still trust only their environment `sub`. `terraform-prod`, `ops` and `bootstrap` are `main`-only
+The other roles for this repository still trust only their environment `sub`. `terraform-prod`, `ops` and `bootstrap` are `main`-only
 environments, so a `ref` condition there would be defence in depth only. The
 plan roles must keep working on PR refs (`refs/pull/N/merge`), so they can't
 be pinned to `main`.
@@ -635,8 +650,11 @@ JSON
   gh api -X POST "repos/$REPO/environments/$env/deployment-branch-policies" -f name=main -f type=branch
 done
 
-# bootstrap-plan: any branch (PR plans), no reviewer, like terraform-plan.
-gh api -X PUT "repos/$REPO/environments/bootstrap-plan"
+# bootstrap-plan: any branch (PR plans), owner approval, like terraform-plan.
+gh api -X PUT "repos/$REPO/environments/bootstrap-plan" --input - <<JSON
+{"reviewers": [{"type": "User", "id": $OWNER_ID}], "prevent_self_review": false,
+ "deployment_branch_policy": null}
+JSON
 
 # 2. Last manual bootstrap apply. Moves local state to S3 if it isn't there
 #    yet (answer yes), then applies. Expected: 8 to add (the four
