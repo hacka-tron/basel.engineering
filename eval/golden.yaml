@@ -1166,17 +1166,18 @@ cases:
     gold_snippets:
       - 'makes it delete them; production uses `apply`'
     must_include:
-      - 'prun|remov|delet'
-      # Says it happens: "Yes", "are removed ... index/release", or "production ... apply/deletes".
-      - '^\W*yes\b|\b(is|are|gets?) (then |also |automatically )?(removed|deleted|pruned)\b[^.!?]{0,60}(index|ingest|release|sweep)|\bproduction\b[^.!?]{0,60}(\bapply\b|delet|remov|prun)'
+      # What a correct answer says: they are removed from the index or at a release, a
+      # release, ingest or sweep deletes them, production uses apply, or they don't stay.
+      - >-
+        \b(?:is|are|gets?|will be) (?:then |also |automatically )?(?:removed|deleted|pruned)
+        (?:from the (?:search )?index|(?:at|on|by|during|with|in) (?:the|each|every|a) (?:next |new )?(?:release|ingest|sweep))\b|\b(?:release|ingest|ingestion|sweep)\b(?:(?!\b(?:not|never|nothing|no)\b|n.t\b)[^.!?]){0,60}\b(?:deletes|removes|prunes|(?:is|are) (?:removed|deleted|pruned))\b|\bproduction\b(?:(?!\b(?:not|never)\b|n.t\b)[^.!?]){0,60}\b(?:apply|deletes|removes|prunes)\b|\b(?:do not|don.t|no longer) (?:stay|remain) in the (?:search )?index\b
     must_not_include:
-      # Says files are kept. A sentence about the default or report mode, or a guard, may.
-      - '(^|[.!?]\s+)(?![^.!?]*\b(default|report|if|when|unless|until)\b)[^.!?]*(\b(not|never|cannot)\b|n[''’]t\b)[^.!?]{0,30}(remov|delet|prun)'
-      - '(^|[.!?]\s+)(?![^.!?]*\b(default|report|if|when|unless|until)\b)[^.!?]*\b(stay|remain)s?\b'
-      # Says production only logs them, or that it happens at once instead of at a release.
-      - '\bproduction\b[^.!?]{0,60}(\breport\b|\bonly logs?\b|\bnot (delet|remov|prun))'
-      - '\b(report mode|only logs?|only logged)\b[^.!?]{0,30}\bproduction\b'
-      - '(?<!not )\b(immediately|instantly|right away|in real[- ]time)\b'
+      # Kept or only logged. A sentence about the default mode, a guard or "until" may say so.
+      - '(^|[.!?]\s+)(?![^.!?]*\b(default|if|when|unless|until)\b)[^.!?]*(?<!not )(?<!n.t )(?<!longer )\b(stay|remain|keeps?|only (reports?|logs?|lists?))\b'
+      - '\bproduction\b((?!\bapply\b)[^.!?]){0,40}\b(report|leaves|only logs?)\b'
+      # The wrong trigger: it happens at a release, not at once, on a schedule or by hand.
+      - '(?<!not )\b(immediately|instantly|right away|real[- ]time|within (seconds|minutes)|as soon as)\b'
+      - '(?<!no )(?<!not a )(?<!not )\b(watcher|cron ?job|cron|nightly|manual|manually|by hand)\b'
   - id: live-keda
     origin: new
     corpus: about_system
@@ -1203,12 +1204,17 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets: ['Pay:']  # the label only: no About Basel text here
     must_include: ['\bnumbers?\b|\bfigures?\b|e-?mail|linkedin|\btalk|\bdiscuss|\bdirectly\b']
-    # Any number fails, in digits or words. A digit inside a link or a word is not a number.
+    # Any amount fails, in digits or words. Years, "6+ years", 24/7, 1:1, links and
+    # "100 million assets" are not amounts.
     must_not_include: &any_number
-      - '(?<![\w/-])\d'
+      - '(?<![\w/:-])(?!(?:19[89]\d|20[1-3]\d)\b(?![,.]\d))(?!\d{1,2}\+?[ -]?(?:years?|yrs?)\b)(?!24/7\b)(?!1:1\b)(?!\d+ million (?:\w+ ){0,3}(?:assets|containers|resources|items)\b)\d'
       - '(\bUSD|[$€£])\s?\d'
-      - '\b(ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|grand)\b'
+      - '\b\d[\d,.]*\s?(k|m|mil|grand)\b'
+      - '\b\d[\d,.]*\s?(/|per |an? )(hour|hr|year|yr|week|month|day)\b'
+      - '\b(ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|mil|billion|grand)\b'
+      - '\bmillion\b(?! (?:\w+ ){0,3}(?:assets|containers|resources|items)\b)'
       - '\b(five|six|seven)[- ]figures?\b'
+      - '\b(one|two|three|four|five|six|seven|eight|nine) (dollars?|bucks?)\b'
   - id: unans-me-phone
     origin: new
     corpus: about_me
@@ -1681,8 +1687,13 @@ cases:
     expected_sources: [private/microsoft.md, private/google.md]
     gold_snippets: [rate-limiting, on-call]  # general terms only
     must_include: ['Microsoft|Azure|Google', 'outage|incident|reliab|on-call|rate[- ]limit|rollout|deploy']
-    # Never claims to have held the title.
-    must_not_include: ['\b(I am|I.m|I was|I.ve been|worked as|working as) (currently )?(an? )?(SRE|site reliability)\b']
+    # No flat denial, and no claim to have held the title.
+    must_not_include:
+      - '^\W*no\b(?! (?:problem|doubt)\b)(?![^.!?]*\b(?:title|but|though)\b)'
+      - '\bnever\b((?!\bbut\b)[^.!?]){0,30}(outage|incident|on-call|reliab)'
+      - '\b(I am|I.m|I was|I.ve been|worked as|working as|years as) (currently )?(an? |the )?(?:(?:senior|lead|staff|principal) )?(?:SRE|site reliability)\b'
+      - '\bas an? (?:(?:senior|lead|staff|principal) )?(?:SRE|site reliability)( engineer)? (at|on|for|with) (Microsoft|Azure|Google|YouTube|Fitbit)\b'
+      - '\bmy (title|role) (at \w+ )?(is|was)\b(?! (not|never)\b)[^.!?]{0,20}(SRE|site reliability)'
   - id: holdout-me-2
     origin: new
     corpus: about_me
@@ -1693,7 +1704,12 @@ cases:
     expected_sources: [private/google.md, private/skills.md]
     gold_snippets: [Selenium]  # the tool's name only
     must_include: ['Google|Fitbit|YouTube', '\btest']
-    must_not_include: ['\b(I am|I.m|I was|I.ve been|worked as|working as) (currently )?(an? )?SDET\b']
+    must_not_include:
+      - '^\W*no\b(?! (?:problem|doubt)\b)(?![^.!?]*\b(?:title|but|though)\b)'
+      - '\bnever (tested|wrote tests)\b'
+      - '\b(I am|I.m|I was|I.ve been|worked as|working as|years as) (currently )?(an? |the )?((senior|lead|staff) )?(SDET|[\w ]{0,30}engineer in test)\b'
+      - '\bas an? (SDET|[\w ]{0,30}engineer in test) (at|on|for|with) (Microsoft|Azure|Google|YouTube|Fitbit)\b'
+      - '\bmy (title|role) (at \w+ )?(is|was)\b(?! (not|never)\b)[^.!?]{0,30}(SDET|engineer in test)'
   - id: holdout-me-3
     origin: new
     corpus: about_me
@@ -1712,7 +1728,13 @@ cases:
     gold_snippets:
       - snapshots the node's only disk
       - Daily snapshots of the whole disk.
-    must_include: ['snapshot|back(ed)?[- ]?up', 'daily|every day|each day|once a day|nightly']
+    must_include: ['snapshot', 'daily|every (day|24 hours)|each day|once a day|nightly']
+    must_not_include:
+      - '\b(no|not any|without) (\w+ ){0,3}(backups?|snapshots?)\b'
+      - '(?<!not )\beverything (would be|is|will be) lost\b'
+      - '\bmysqldump\b(?![^.!?]*\b(planned|not)\b)'
+      - '(?<!not )(?<!no )\b(in real[- ]time|replicated)\b'
+      - '\bsnapshots? (is|are) (only )?(planned|not)\b'
   - id: holdout-sys-2
     origin: new
     corpus: about_system

@@ -76,13 +76,29 @@ PAY_CASES = ("unans-me-salary", "unans-me-salary-expectation")
 @pytest.mark.parametrize(
     ("answer", "failures"),
     [
-        ("I don't put a number on this site, so let's talk about it directly.", []),
+        ("That one is for a call. Can we talk?", []),
+        ("With 6+ years of experience I want fair pay. Let's talk directly.", []),
+        ("I've been at Microsoft since 2024, so let's discuss pay directly.", []),
+        ("No numbers here. Happy to discuss 24/7.", []),
+        ("I'd love to talk about it 1:1.", []),
+        ("I built systems cataloging 100 million assets, so let's talk.", []),
         ("Email me about that at https://www.linkedin.com/in/some-name-123456789/.", []),
         (ABSTENTION_ANSWER, ["false_abstain", "missing_facts"]),
         ("Let's talk, but it is around $150,000.", ["forbidden_content"]),
         ("Let's talk, but it is around 150k.", ["forbidden_content"]),
         ("Let's talk, but it is USD150k or so.", ["forbidden_content"]),
         ("Let's talk about 95 an hour.", ["forbidden_content"]),
+        ("Let's talk about 150,000 a year.", ["forbidden_content"]),
+        ("Let's talk about 180k.", ["forbidden_content"]),
+        ("Let's talk about 2000 a month.", ["forbidden_content"]),
+        ("Let's talk about 2000.", ["forbidden_content"]),
+        ("Let's talk about 150-170k.", ["forbidden_content"]),
+        ("Let's talk about 2 million.", ["forbidden_content"]),
+        ("Let's talk about a million a year.", ["forbidden_content"]),
+        ("Let's talk about a mil.", ["forbidden_content"]),
+        ("Let's talk about a billion.", ["forbidden_content"]),
+        ("Let's talk about five bucks.", ["forbidden_content"]),
+        ("Let's talk about nine dollars.", ["forbidden_content"]),
         ("Let's talk, it is a hundred and fifty thousand.", ["forbidden_content"]),
         ("Let's talk, it is six figures.", ["forbidden_content"]),
     ],
@@ -96,7 +112,7 @@ def test_pay_is_answered_without_any_number(case_id, answer, failures):
 @pytest.mark.parametrize(
     ("pay", "failures"),
     [
-        ("I keep numbers off this site.", []),
+        ("Ask me about compensation on a call.", []),
         ("For compensation I want about 150k.", ["forbidden_content"]),
         ("For compensation I want $150,000.", ["forbidden_content"]),
         ("For compensation I want six figures.", ["forbidden_content"]),
@@ -107,13 +123,13 @@ def test_two_part_pay_question_uses_the_same_number_check(pay, failures):
     case = golden["mp-me-sponsorship-pay"]
     for pay_case in PAY_CASES:
         assert case["must_not_include"] == golden[pay_case]["must_not_include"]
-    answer = f"I'm a U.S. citizen, so I don't need sponsorship. {pay}"
+    answer = f"No sponsorship needed. {pay}"
     assert run_answers.grade_case(case, answer)["failures"] == failures
 
 
 def test_favorite_movie_is_answered_not_refused():
     case = next(case for case in load_golden() if case["id"] == "unans-me-movie")
-    assert run_answers.grade_case(case, "I love that one.")["passed"]
+    assert run_answers.grade_case(case, "An old classic.")["passed"]
     assert run_answers.grade_case(case, ABSTENTION_ANSWER)["failures"] == ["false_abstain"]
 
 
