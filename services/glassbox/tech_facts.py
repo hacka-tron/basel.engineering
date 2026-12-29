@@ -64,6 +64,12 @@ _PROJECT_AT_WORK = re.compile(
     r"\bto (?:power|build|run) (?:\w+ ){0,4}(?:basel\.engineering|goal buddy|cryptoking)",
     re.IGNORECASE,
 )
+# "My experience with X and Y is entirely from my personal projects."
+_ALL_PERSONAL = re.compile(
+    r"\b(?:(?<!not )(?:only|solely|entirely|exclusively|purely)\b|experience (?:is|comes|came))"
+    r"[^.;]*\bpersonal projects?\b|\bpersonal projects? only\b",
+    re.IGNORECASE,
+)
 _CLAUSE = re.compile(r";|\b(?:while|but|whereas|although|though)\b")
 _YES = re.compile(r"\s*yes\b", re.IGNORECASE)
 # What follows a whole list item: "AWS pipelines" and "AWS Lambda" are longer names.
@@ -355,6 +361,8 @@ def tech_hint(question: str, chunks: list) -> str:
         shown = [settled[name] for name in only]
         lines.append(f"Facts from the sources: {_only_fact(shown)}")
         lines.append(f"Never connect {_and(shown)} to an employer.")
+        if others := [_shown(name, question) for name in names if name not in settled]:
+            lines.append(f"That is not true of {_and(others)}: say what the sources say about it.")
         lines += [
             f"I used {spelled} {_spoken(places)}."
             for name, spelled in zip(only, shown, strict=True)
@@ -543,6 +551,12 @@ def corrected(question: str, chunks: list, sentence: str, *, first: bool) -> str
         return ""
     names = _names(question)
     settled = personal_only(chunks)
+    if wrong := _covers_too_much(sentence, settled, chunks):
+        right = [shown for name, shown in settled.items() if find_technology(name, sentence)]
+        used = [
+            f"{listed} is on my list of skills." for n in wrong if (listed := _listed(n, chunks))
+        ]
+        return _only_fact(right) if right else " ".join(used)
     false = [name for name in settled if _ties_to_work(name, sentence)]
     shorter = sentence if false and not set(false) & set(names) else None
     while shorter and (left := [name for name in false if _ties_to_work(name, shorter)]):
@@ -555,6 +569,27 @@ def corrected(question: str, chunks: list, sentence: str, *, first: bool) -> str
             none_named = not named_technologies(sentence)
             false = [name for name in asked if none_named or find_technology(name, sentence)]
     return _only_fact([settled[name] for name in false]) if false else sentence
+
+
+def _covers_too_much(sentence: str, settled: dict[str, str], chunks: list) -> list[str]:
+    """The technologies a sentence wrongly says I used only in personal projects."""
+    claim = sentence.casefold().replace("never for an employer", "")
+    if not _ALL_PERSONAL.search(claim) or _WORK.search(claim):
+        return []
+    mixed = any(find_technology(name, sentence) for name in settled)
+    return [
+        name
+        for name in named_technologies(sentence)
+        if name not in settled
+        and (
+            mixed
+            or any(
+                experience_of(chunk.source_path) == PROFESSIONAL
+                and find_technology(name, chunk.text)
+                for chunk in chunks
+            )
+        )
+    ]
 
 
 def skipped(question: str, chunks: list, answer: str) -> str:

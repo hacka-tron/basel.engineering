@@ -814,8 +814,7 @@ _PRODUCTION_EXAMPLE = (
 # approved set has no example for (absent tech, a partial answer, system answers).
 _STRICT_FIXED_EXAMPLES = (
     "Q: Does Basel write <Language>? (not in the sources) A: I don't have <Language> in my memory.",
-    "Q: When did Basel start at <Company>? A: I don't have that in my memory, but at "
-    "<Company> I built <system>.",
+    "Q: When did Basel start at <Company>? A: I don't have that in my memory.",
     "Q: How long does <cache> keep entries? A: <Cache> keeps entries for <duration>, "
     "then they expire.",
     "Q: How much does <service> cost to run? A: About <$A> a month today and about <$B> "
@@ -1438,7 +1437,9 @@ async def _stream(
         elif is_privacy_question(request.question):
             fixed_reply, reply_kind = PRIVACY_REPLY, "privacy_reply"
         elif is_role_status_question(
-            request.question, [message.content for message in request.history]
+            request.question,
+            [message.content for message in request.history],
+            request.corpus,
         ):
             fixed_reply, reply_kind = recent_role_reply(), "recent_role_reply"
         if fixed_reply:
@@ -1477,9 +1478,6 @@ async def _stream(
         # "Tell me about X" and "tell me more about X" are close enough to share an entry.
         if answer_shape(request.question, request.corpus) == DEEP:
             answer_model_id += "|deep"
-        if recent_role_reply():
-            # Answers cached before the check on the latest role are not replayed.
-            answer_model_id += "|role"
         history = bounded_history(request.history)
         # DESIGN-002 §9.3: 0 = first question. Counts every prior user turn the client
         # sent (not just the retained window); the raw cap keeps it within TINYINT.

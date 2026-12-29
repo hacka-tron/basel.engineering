@@ -8,6 +8,8 @@ A streamed claim can't be taken back, so text is held until its sentence is comp
   ``PRIVACY_REPLY``, in every corpus;
 * a claim that the latest role is still on, or over (``recent_role.py``), becomes the owner's
   approved line or gets a tense that stays true, in every corpus;
+* a placeholder copied from the prompt's examples ("I built <system>") is left out, in every
+  corpus;
 * on About Basel, a claim that a personal-only technology was used at work is corrected
   (``tech_facts.py``), a skill told at a place where the fact sheet doesn't have it is put right,
   a line of the sheet itself ends the answer (prompt v28), and a technology of the question
@@ -29,6 +31,9 @@ _SENTENCE_END = re.compile(
 )
 # After a sentence became the fact, "these technologies" would mean the personal ones.
 _POINTS_BACK = re.compile(r"\b(?:these|those) (?:technologies|tools|services|platforms)\b", re.I)
+# "<system>", unless the sources have it. The clause goes, or else the whole sentence.
+_PLACEHOLDER = re.compile(r"<\$?[A-Za-z][^<>\n]{0,80}>")
+_LAST_CLAUSE = re.compile(r",? (?:but|and) (?:(?!\b(?:but|and)\b)[^<])*<.*?([.!?]?)$", re.DOTALL)
 # "Yes!" or "No." alone is judged with the sentence it introduces.
 _MIN_WORDS = 3
 
@@ -60,6 +65,8 @@ class AnswerGate:
     def flush(self) -> str:
         out, self.held = self._check(self.held), ""
         answer = self._sent
+        if self.corrections and not answer.strip():
+            return ABSTENTION_ANSWER  # nothing was left to say
         if not self._about_me or not answer.strip() or self.ended:
             return out
         added = "" if is_exact_abstention(answer) else skipped(self._question, self._chunks, answer)
@@ -73,6 +80,12 @@ class AnswerGate:
             return ""
         body = sentence.rstrip()
         space = sentence[len(body) :]
+        if self._has_placeholder(body):
+            self.corrections += 1
+            body = _LAST_CLAUSE.sub(r"\1", body)
+            if self._has_placeholder(body):
+                return ""
+            sentence = body + space
         role = checked_role(self._question, self._sent, body)
         if false_identity(sentence):
             self.ended = "identity_replaced"
@@ -103,6 +116,12 @@ class AnswerGate:
                 sentence = "" if fixed in self._sent else fixed + sentence[len(body) :]
         self._sent += sentence
         return sentence
+
+    def _has_placeholder(self, text: str) -> bool:
+        return any(
+            not any(found in chunk.text for chunk in self._chunks)
+            for found in _PLACEHOLDER.findall(text)
+        )
 
 
 def check_answer(question: str, chunks: list, corpus: str, answer: str) -> str:
