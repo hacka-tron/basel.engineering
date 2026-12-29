@@ -6,6 +6,8 @@ A streamed claim can't be taken back, so text is held until its sentence is comp
   ``IDENTITY_REPLY`` and ends the answer, in every corpus;
 * a claim that the visitor's messages are not kept (``chat_privacy.py``) becomes
   ``PRIVACY_REPLY``, in every corpus;
+* a claim that the latest role is still on, or over (``recent_role.py``), becomes the owner's
+  approved line, in every corpus;
 * on About Basel, a claim that a personal-only technology was used at work is corrected
   (``tech_facts.py``), and a technology of the question that the answer never named is
   added at the end. Every other sentence is sent as the model wrote it.
@@ -16,6 +18,7 @@ import re
 from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy
 from services.glassbox.identity import IDENTITY_REPLY, false_identity
 from services.glassbox.providers.base import is_exact_abstention
+from services.glassbox.recent_role import checked_role
 from services.glassbox.tech_facts import corrected, skipped
 
 _SENTENCE_END = re.compile(
@@ -64,15 +67,19 @@ class AnswerGate:
     def _check(self, sentence: str) -> str:
         if self.identity_replaced or not sentence:
             return ""
+        body = sentence.rstrip()
+        space = sentence[len(body) :]
+        role = checked_role(self._question, self._sent, body)
         if false_identity(sentence):
             self.identity_replaced = True
             sentence = IDENTITY_REPLY
         elif false_privacy(sentence):
             self.corrections += 1
-            space = sentence[len(sentence.rstrip()) :]
             sentence = "" if PRIVACY_REPLY in self._sent else PRIVACY_REPLY + space
+        elif role != body:
+            self.corrections += 1
+            sentence = "" if role in self._sent else role + space
         elif self._about_me:
-            body = sentence.rstrip()
             fixed = corrected(self._question, self._chunks, body, first=not self._sent.strip())
             if self._after_fact and _POINTS_BACK.search(body):
                 fixed = ""

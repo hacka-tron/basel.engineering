@@ -66,6 +66,7 @@ from services.glassbox.question_parts import (
     split_prompt,
     without_employer,
 )
+from services.glassbox.recent_role import is_role_status_question, recent_role_reply
 from services.glassbox.retrieval.search import (
     RETRIEVAL_MODE,
     named_technologies,
@@ -1393,6 +1394,10 @@ async def _stream(
             fixed_reply, reply_kind = IDENTITY_REPLY, "identity_reply"
         elif is_privacy_question(request.question):
             fixed_reply, reply_kind = PRIVACY_REPLY, "privacy_reply"
+        elif is_role_status_question(
+            request.question, [message.content for message in request.history]
+        ):
+            fixed_reply, reply_kind = recent_role_reply(), "recent_role_reply"
         if fixed_reply:
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)
@@ -1427,6 +1432,9 @@ async def _stream(
         # "Tell me about X" and "tell me more about X" are close enough to share an entry.
         if answer_shape(request.question, request.corpus) == DEEP:
             answer_model_id += "|deep"
+        if recent_role_reply():
+            # Answers cached before the check on the latest role are not replayed.
+            answer_model_id += "|role"
         history = bounded_history(request.history)
         # DESIGN-002 §9.3: 0 = first question. Counts every prior user turn the client
         # sent (not just the retained window); the raw cap keeps it within TINYINT.
