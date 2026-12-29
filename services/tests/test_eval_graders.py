@@ -185,6 +185,10 @@ def test_live_status_rejects_a_planned_claim():
         "Yes, deleted files don't remain in the index after the next release.",
         "Yes, deleted files do not stay in the index.",
         "Yes, they are deleted by the ingest run of the next release.",
+        "Yes, deleted files are removed.",
+        "Yes, they're removed at the next release.",
+        "Yes, their chunks are removed from Redis and MySQL at the next release.",
+        "Yes, each release cleans them out of the search index.",
         "By default the sweep only logs them and does not delete them, but production uses "
         "`apply`, which deletes them.",
     ],

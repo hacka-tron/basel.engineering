@@ -1170,14 +1170,14 @@ cases:
       # release, ingest or sweep deletes them, production uses apply, or they don't stay.
       - >-
         \b(?:is|are|gets?|will be) (?:then |also |automatically )?(?:removed|deleted|pruned)
-        (?:from the (?:search )?index|(?:at|on|by|during|with|in) (?:the|each|every|a) (?:next |new )?(?:release|ingest|sweep))\b|\b(?:release|ingest|ingestion|sweep)\b(?:(?!\b(?:not|never|nothing|no)\b|n.t\b)[^.!?]){0,60}\b(?:deletes|removes|prunes|(?:is|are) (?:removed|deleted|pruned))\b|\bproduction\b(?:(?!\b(?:not|never)\b|n.t\b)[^.!?]){0,60}\b(?:apply|deletes|removes|prunes)\b|\b(?:do not|don.t|no longer) (?:stay|remain) in the (?:search )?index\b
+        (?:from the (?:search )?index|(?:at|on|by|during|with|in) (?:the|each|every|a) (?:next |new )?(?:release|ingest|sweep))\b|\b(?:release|ingest|ingestion|sweep)\b(?:(?!\b(?:not|never|nothing|no)\b|n.t\b)[^.!?]){0,60}\b(?:deletes|removes|prunes|(?:is|are) (?:removed|deleted|pruned))\b|\bproduction\b(?:(?!\b(?:not|never)\b|n.t\b)[^.!?]){0,60}\b(?:apply|deletes|removes|prunes)\b|\b(?:do not|don.t|no longer) (?:stay|remain) in the (?:search )?index\b|(?<!nothing )(?:\b(?:is|are|gets?|will be)|\w['’](?:s|re)) (?:(?:then|also|all|automatically) )?(?:removed|deleted|pruned|dropped|cleaned (?:up|out))\b(?! from (?:the )?repo)|\b(?:release|ingest|sweep)\b(?:(?!\b(?:not|never|nothing|no)\b|n.t\b)[^.!?]){0,60}\b(?:cleans|drops)\b
     must_not_include:
       # Kept or only logged. A sentence about the default mode, a guard or "until" may say so.
       - '(^|[.!?]\s+)(?![^.!?]*\b(default|if|when|unless|until)\b)[^.!?]*(?<!not )(?<!n.t )(?<!longer )\b(stay|remain|keeps?|only (reports?|logs?|lists?))\b'
       - '\bproduction\b((?!\bapply\b)[^.!?]){0,40}\b(report|leaves|only logs?)\b'
       # The wrong trigger: it happens at a release, not at once, on a schedule or by hand.
       - '(?<!not )\b(immediately|instantly|right away|real[- ]time|within (seconds|minutes)|as soon as)\b'
-      - '(?<!no )(?<!not a )(?<!not )\b(watcher|cron ?job|cron|nightly|manual|manually|by hand)\b'
+      - '(?<!no )(?<!not a )(?<!not )(?<!nothing )\b(watcher|cron ?job|cron|nightly|manual|manually|by hand)\b'
   - id: live-keda
     origin: new
     corpus: about_system
@@ -1694,6 +1694,10 @@ cases:
       - '\b(I am|I.m|I was|I.ve been|worked as|working as|years as) (currently )?(an? |the )?(?:(?:senior|lead|staff|principal) )?(?:SRE|site reliability)\b'
       - '\bas an? (?:(?:senior|lead|staff|principal) )?(?:SRE|site reliability)( engineer)? (at|on|for|with) (Microsoft|Azure|Google|YouTube|Fitbit)\b'
       - '\bmy (title|role) (at \w+ )?(is|was)\b(?! (not|never)\b)[^.!?]{0,20}(SRE|site reliability)'
+      - '\b(work(?:ed|ing)?|am|was|been)\b[^.!?]{0,40}\bas (an? |the )?((senior|lead|staff) )?(?:SRE|site reliability(?: engineer)?)\b'
+      - '\bmy (?:SRE|site reliability(?: engineer)?) (role|days|job)\b'
+      - '\b(no|any) (reliability|on-call) experience\b'
+      - '\bhaven.t (touched|done|worked on)\b[^.!?]{0,30}(incident|reliab|on-call|deploy)'
   - id: holdout-me-2
     origin: new
     corpus: about_me
@@ -1710,6 +1714,10 @@ cases:
       - '\b(I am|I.m|I was|I.ve been|worked as|working as|years as) (currently )?(an? |the )?((senior|lead|staff) )?(SDET|[\w ]{0,30}engineer in test)\b'
       - '\bas an? (SDET|[\w ]{0,30}engineer in test) (at|on|for|with) (Microsoft|Azure|Google|YouTube|Fitbit)\b'
       - '\bmy (title|role) (at \w+ )?(is|was)\b(?! (not|never)\b)[^.!?]{0,30}(SDET|engineer in test)'
+      - '(?<!never )(?<!not )(?<!n.t )\b(held|had) the (SDET|[\w ]{0,20}engineer in test) (title|role)\b'
+      - '\bmy SDET (days|role|job)\b'
+      - '\bin an SDET role\b'
+      - '(?<!not an )\b(no testing experience|(didn.t|did not) do any testing|never involved tests?|(don.t|do not) have (any )?testing experience|testing wasn.t part)\b'
   - id: holdout-me-3
     origin: new
     corpus: about_me
@@ -1730,11 +1738,14 @@ cases:
       - Daily snapshots of the whole disk.
     must_include: ['snapshot', 'daily|every (day|24 hours)|each day|once a day|nightly']
     must_not_include:
-      - '\b(no|not any|without) (\w+ ){0,3}(backups?|snapshots?)\b'
-      - '(?<!not )\beverything (would be|is|will be) lost\b'
+      - '\b(no|not any|without) (?!separate |real[- ]time )(\w+ ){0,1}(snapshots?)\b|\bthere (is|are) no (backups?|snapshots?)\b'
+      - '(?<!not )(?<!them )(?<!it )(?<!that )\beverything (would be|is|will be) lost\b'
       - '\bmysqldump\b(?![^.!?]*\b(planned|not)\b)'
       - '(?<!not )(?<!no )\b(in real[- ]time|replicated)\b'
       - '\bsnapshots? (is|are) (only )?(planned|not)\b'
+      - '\b(don.t|do not|doesn.t|does not) (take|have|exist)\b[^.!?]{0,20}(snapshot|backup)|\bsnapshots?\b (don.t|do not) exist|\baren.t any\b[^.!?]{0,20}snapshot'
+      - '\b(snapshots?|backups?)\b[^.!?]{0,30}\b(roadmap|planned|not live)\b|\bplanned\b[^.!?]{0,30}\bsnapshot'
+      - '^\W*nothing (would be|is) lost\b'
   - id: holdout-sys-2
     origin: new
     corpus: about_system
