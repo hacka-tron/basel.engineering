@@ -12,7 +12,7 @@ import re
 
 from services.glassbox.question_parts import asks_for_intro
 from services.glassbox.retrieval.search import named_technologies, tech_question_terms
-from services.glassbox.tech_facts import used_for
+from services.glassbox.tech_facts import listed_skills, used_at, used_for
 
 PLAIN = "plain"
 TECH = "tech"
@@ -133,9 +133,13 @@ def shape_hint(
 ) -> str:
     """The line near the end of the strict prompt that sets length and detail."""
     shape = answer_shape(question, corpus, standalone)
+    if shape == PLAIN and listed_skills(standalone or question, chunks):
+        shape = TECH
     hint = _HINTS[shape]
     if shape == TECH:
         hint += used_for(standalone or question, chunks)
+    elif shape == LIST:
+        hint += used_at(standalone or question, chunks)
     elif corpus == "about_me" and asks_for_intro(question):
         hint += (
             " Start with my current job title and employer, then say in a few words where I "

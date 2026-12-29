@@ -29,6 +29,7 @@ from services.glassbox.api.ask import (
     _PROMPT_VERSION,
     _REWRITE_MAX_TOKENS,
     _REWRITE_SYSTEM,
+    STRICT_ROUTE,
     HistoryMessage,
     WorkerChunk,
     _clean_rewrite,
@@ -48,6 +49,7 @@ from services.glassbox.api.ask import (
 )
 from services.glassbox.cache.embedding import normalize_question
 from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
+from services.glassbox.fact_sheet import get_sheet, with_sheet
 from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
@@ -273,6 +275,10 @@ async def run_case(
                 ],
                 # Raw chunk text, so a stored run can be judged or labelled later.
                 "sources": source_dicts(chunks),
+                # What the prompt had besides them (prompt v28).
+                "fact_sheet": get_sheet()
+                if case["corpus"] == "about_me" and route == STRICT_ROUTE
+                else "",
                 "answer": answer,
                 "answer_words": len(answer.split()),
                 "intent": intent,
@@ -291,7 +297,9 @@ async def run_case(
             # A multi_turn follow-up alone ("and the second one?") is meaningless to the
             # judge: it gets the standalone rewrite when there is one.
             judge_question = rewrite or case["question"]
-            verdicts = await judge.evaluate(judge_question, source_dicts(chunks), answer)
+            verdicts = await judge.evaluate(
+                judge_question, source_dicts(with_sheet(chunks, case["corpus"])), answer
+            )
             row["judge"] = {
                 "model": judge.model_id,
                 "question": judge_question,

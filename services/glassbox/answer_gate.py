@@ -7,16 +7,18 @@ A streamed claim can't be taken back, so text is held until its sentence is comp
 * a claim that the visitor's messages are not kept (``chat_privacy.py``) becomes
   ``PRIVACY_REPLY``, in every corpus;
 * on About Basel, a claim that a personal-only technology was used at work is corrected
-  (``tech_facts.py``), and a technology of the question that the answer never named is
+  (``tech_facts.py``), a skill that the fact sheet places elsewhere leaves a list about one
+  employer (prompt v28), and a technology of the question that the answer never named is
   added at the end. Every other sentence is sent as the model wrote it.
 """
 
 import re
 
 from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy
+from services.glassbox.fact_sheet import with_sheet
 from services.glassbox.identity import IDENTITY_REPLY, false_identity
 from services.glassbox.providers.base import is_exact_abstention
-from services.glassbox.tech_facts import corrected, skipped
+from services.glassbox.tech_facts import corrected, placed, skipped
 
 _SENTENCE_END = re.compile(
     r"[.!?](?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bU\.S\.)[\"'”’)\]*]*\s+|\n+", re.IGNORECASE
@@ -31,7 +33,7 @@ class AnswerGate:
     """``push`` returns what may be sent now, ``flush`` the rest at the end."""
 
     def __init__(self, question: str, chunks: list, corpus: str) -> None:
-        self._question, self._chunks = question, chunks
+        self._question, self._chunks = question, with_sheet(chunks, corpus)
         self._about_me = corpus == "about_me"
         self._sent = ""
         # Text of the unfinished sentence (the API logs it when the visitor stops).
@@ -74,6 +76,8 @@ class AnswerGate:
         elif self._about_me:
             body = sentence.rstrip()
             fixed = corrected(self._question, self._chunks, body, first=not self._sent.strip())
+            if fixed == body:
+                fixed = placed(self._chunks, body)
             if self._after_fact and _POINTS_BACK.search(body):
                 fixed = ""
             self._after_fact = fixed != body and "never for an employer" in fixed
