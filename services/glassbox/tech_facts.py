@@ -126,6 +126,36 @@ def _project_use(name: str, chunks: list) -> str | None:
     )
 
 
+def used_for(question: str, chunks: list) -> str:
+    """Where to start and end an answer about the one technology a question names: my use of
+    it at work, then in a personal project, each only from one sentence of its own source.
+    "" when no retrieved employer file names it (``tech_hint`` covers personal use only)."""
+    names = _names(question)
+    if len(names) != 1:
+        return ""
+    work = next(
+        (
+            sentence
+            # Retrieval puts the best employer chunk for a named technology last.
+            for chunk in reversed(chunks)
+            if experience_of(chunk.source_path) == PROFESSIONAL
+            for sentence in _SENTENCE.split(chunk.text)
+            if find_technology(names[0], sentence) and not sentence.startswith("#")
+        ),
+        None,
+    )
+    if not work:
+        return ""
+    hint = f" Start with my use at work, only from this: {work}"
+    project = _project_use(names[0], chunks)
+    if project and not PRODUCTION_QUESTION.search(question):
+        hint += (
+            " Then add only that I also use it in a personal project, and name the project this "
+            f"is from: {project}"
+        )
+    return hint
+
+
 def _listed(name: str, chunks: list) -> str | None:
     """How the skills file spells a technology, or None when no retrieved part names it."""
     return next(

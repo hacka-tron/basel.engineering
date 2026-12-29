@@ -55,7 +55,7 @@ from services.glassbox.providers.base import (
     LLMProvider,
     is_exact_abstention,
 )
-from services.glassbox.question_parts import looks_multi_part
+from services.glassbox.question_parts import looks_multi_part, search_query
 from services.glassbox.small_talk import pick_line
 from services.glassbox.sources_line import strip_sources_lines
 
@@ -183,8 +183,9 @@ async def run_case(
             chunks = replay_chunks(replay)
             row["replayed_from"] = replay.get("prompt_version")
         else:
-            vector = (await embedder.embed([normalize_question(retrieval_query)]))[0]
-            chunks = await retrieve(vector, retrieval_query, case["corpus"], embedder.model_id)
+            searched = search_query(retrieval_query, case["corpus"])
+            vector = (await embedder.embed([normalize_question(searched)]))[0]
+            chunks = await retrieve(vector, searched, case["corpus"], embedder.model_id)
         usage: dict = {}
         first_token_ms = None
         route = answer_route(chunks, case["corpus"], case["question"])

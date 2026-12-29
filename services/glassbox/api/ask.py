@@ -61,6 +61,7 @@ from services.glassbox.question_parts import (
     looks_multi_part,
     parse_parts,
     parts_hint,
+    search_query,
     split_prompt,
     without_employer,
 )
@@ -154,11 +155,14 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v27 (owner, 2026-12-28: "overly verbose", "too technical when it doesn't need to be"): the
 # long answers were source paragraphs copied whole. The last lines of the strict prompt now
 # say what kind of answer the question wants (services/glassbox/answer_shape.py): plain by
-# default, more for "how does it work", a list or "in detail". Two lines that asked for the
-# opposite are gone: the sentence count, and "every fact, number, name [...] must still be in
-# the answer, exactly as the sources give it". Kept after ablation, because without them the
-# model credited one employer's work to another or refused a job-fit question: "Give the
-# details from the sources" and "the technologies involved".
+# default, more for About This System, a list or "in detail". It asks for no numbers, no "own
+# words" and no most impressive fact, because each made the model invent. A question about
+# one technology starts with the sentence on its use at work (tech_facts.used_for), and "what
+# do you do?" searches for the current job (question_parts.search_query). Gone: the sentence
+# count, and "every fact, number, name [...] must still be in the answer, exactly as the
+# sources give it". Kept after ablation, because without them the model credited one
+# employer's work to another or refused a job-fit question: "Give the details from the
+# sources" and "the technologies involved".
 _PROMPT_VERSION = "v27"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
@@ -1450,13 +1454,14 @@ async def _stream(
             if rewritten_query:
                 retrieval_query = rewritten_query
         cache: EmbeddingCache = RedisEmbeddingCache(client)
-        cache_key = embedding_cache_key(retrieval_query, provider.model_id)
+        searched = search_query(retrieval_query, request.corpus)
+        cache_key = embedding_cache_key(searched, provider.model_id)
         embedding = await cache.get(cache_key)
         yield await stage("embed_cache", "end", cache="hit" if embedding is not None else "miss")
         if embedding is None:
             embed_started = time.monotonic()
             yield await stage("embed", "start")
-            embedding = (await provider.embed([normalize_question(retrieval_query)]))[0]
+            embedding = (await provider.embed([normalize_question(searched)]))[0]
             await cache.put(cache_key, embedding)
             yield await stage(
                 "embed", "end", duration_ms=round((time.monotonic() - embed_started) * 1000)
@@ -1546,7 +1551,7 @@ async def _stream(
             await enqueue_retrieval_job(
                 client,
                 request_id=request_id,
-                question=retrieval_query,
+                question=searched,
                 corpus=request.corpus,
                 embedding=embedding,
                 request_start_ts=request_start_ts,

@@ -85,6 +85,35 @@ def without_employer(text: str) -> str:
     return _LEAVING_EMPLOYER.sub(r"\1 your current job", text)
 
 
+# "What do you do?" shares no words with the files about my job, so the search found side
+# projects and hobbies. Whole messages only: "What do you do for fun?" is another question.
+_INTRO = re.compile(
+    r"\W*(?:(?:hi|hey|hello|so|ok|and)\W+)*(?:"
+    r"(?P<career>walk me through your (?:resume|cv|background|career)(?: \w+)?)"
+    r"|(?:can|could) you (?:tell me about|introduce) yourself|tell (?:me|us) (?:a (?:little|bit|"
+    r"little bit) )?about (?:yourself|you)|introduce yourself(?: \w+){0,6}"
+    r"|what (?:do|does) (?:you|u|basel) do(?: for (?:a living|work))?"
+    r"|what(?:['’]?s| is) your (?:day |current )?(?:job|occupation|profession)"
+    r")\W*",
+    re.IGNORECASE,
+)
+
+
+def asks_for_intro(question: str) -> bool:
+    """ "Tell me about yourself", "what do you do?" and the like, as the whole message."""
+    return bool(_INTRO.fullmatch(question))
+
+
+def search_query(question: str, corpus: str) -> str:
+    """What to search for: the question, or for "tell me about yourself" the current job."""
+    match = _INTRO.fullmatch(question) if corpus == "about_me" else None
+    if not match:
+        return question
+    if match["career"]:
+        return "What is Basel's career path, from his current role to his earlier jobs?"
+    return "Who is Basel, and what is his current role?"
+
+
 def parts_hint(parts: list[str] | None) -> str:
     """The line the answer prompt ends with, or "" when there is nothing to split."""
     if not parts or len(parts) < 2:

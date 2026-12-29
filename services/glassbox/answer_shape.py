@@ -10,12 +10,14 @@ subjects to keep up to date. Anything not recognized is plain.
 
 import re
 
+from services.glassbox.question_parts import asks_for_intro
 from services.glassbox.retrieval.search import named_technologies, tech_question_terms
+from services.glassbox.tech_facts import used_for
 
 PLAIN = "plain"
 TECH = "tech"
 LIST = "list"
-HOW = "how"
+SYSTEM = "system"
 DEEP = "deep"
 
 _DEEP = re.compile(
@@ -30,24 +32,27 @@ _LIST = re.compile(
     r"|\b(?:tech(?:nology)? |full )?stack\b(?! overflow)|^\W*list\b",
     re.IGNORECASE,
 )
-# "How does it work?", "What happens when ...?", about this system only: "How did you get into
-# coding?" and "How do I reach you?" are plain.
-_HOW = re.compile(
-    r"\bhow (?:is|are|does|do|can)\b|\bwhat happens\b|\bwhat (?:does|is) \S*_", re.IGNORECASE
-)
 
 # "What's your favorite <thing>?", "your strongest <thing>?"
 _FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
 
-_CALL = "the way I would say it out loud to a recruiter on a quick call"
-_OWN_WORDS = "in my own everyday words, never a sentence copied from a source"
+_CALL = "This is a plain question, so answer it the way I would say it out loud"
+_LEAVE_OUT = "in plain words. Shorten by leaving things out, and"
 _HINTS = {
+    # "In my own words" and "the most impressive fact" made up results and reasons.
     PLAIN: (
-        f"This is a plain question, so answer it {_CALL}: one or two short sentences, "
-        f"{_OWN_WORDS}. Give the direct answer and the one fact or result that impresses most, "
-        "and leave the rest for a call. Say what a thing does, not which technologies it is "
-        "built with, unless the question asks; then name at most two. Claim nothing the sources "
-        "don't say."
+        f"{_CALL} to a recruiter on a quick call: one or two short sentences, {_LEAVE_OUT} add "
+        "nothing the sources don't say. Give the direct answer and the one fact or result that "
+        "says most about it, and leave the rest for a call. Say what a thing does, not which "
+        "technologies it is built with, unless the question asks; then name at most two. Claim "
+        "no result, benefit or reason the sources don't state."
+    ),
+    # Asked for a number, the model took one that belongs to something else (a budget became
+    # the running cost), so this asks for none.
+    SYSTEM: (
+        f"{_CALL} to a visitor on a quick call: one to three short sentences, {_LEAVE_OUT} say "
+        "each thing exactly as the sources do: a budget as a budget, a plan as a plan. Claim no "
+        "other number and nothing else the sources don't say."
     ),
     # Asked for my own words or for the most impressive fact here, the model gave one
     # employer's work to another ("React at <Company>").
@@ -57,16 +62,13 @@ _HINTS = {
     ),
     LIST: (
         "This asks for a list. Name the items in one sentence, the main ones first, and do not "
-        "explain them."
-    ),
-    HOW: (
-        f"This is a plain question, so answer it {_CALL}: two or three short sentences, "
-        f"{_OWN_WORDS}. Give the main idea, then only the one or two numbers or limits that "
-        "matter most, and leave the rest for a call. Claim nothing the sources don't say."
+        "explain them. Claim nothing the sources don't say. If the question is about one "
+        "employer or project, name only what a source ties to it."
     ),
     DEEP: (
-        f"This asks for detail. Explain it in four to six short sentences, {_OWN_WORDS}, with "
-        "the exact names, numbers and limits the sources give for it."
+        "This asks for detail. Explain it in four to six short sentences, in my own everyday "
+        "words, never a sentence copied from a source, with the exact names, numbers and limits "
+        "the sources give for it."
     ),
 }
 
@@ -80,7 +82,7 @@ def answer_shape(question: str, corpus: str | None = None, standalone: str | Non
     if _LIST.search(asked):
         return LIST
     if corpus == "about_system":
-        return HOW if _HOW.search(asked) else PLAIN
+        return SYSTEM
     return TECH if tech_question_terms(asked) and named_technologies(asked) else PLAIN
 
 
@@ -102,8 +104,16 @@ def shape_hint(
     standalone: str | None = None,
 ) -> str:
     """The line near the end of the strict prompt that sets length and detail."""
-    hint = _HINTS[answer_shape(question, corpus, standalone)]
+    shape = answer_shape(question, corpus, standalone)
+    hint = _HINTS[shape]
+    if shape == TECH:
+        hint += used_for(standalone or question, chunks)
+    elif corpus == "about_me" and asks_for_intro(question):
+        hint += (
+            " Start with my current job title and employer, then say in a few words where I "
+            "worked before."
+        )
     if missing := _unnamed_favorite(standalone or question, chunks):
         # A short, direct answer was "Redis is my favorite <thing>", which no source says.
-        hint += f" No source names a {missing}, so name none: say what I have used or done."
+        hint += f" No source names a {missing}, so claim none: say which ones I like or have used."
     return f"\n{hint}\n"
