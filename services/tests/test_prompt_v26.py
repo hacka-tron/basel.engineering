@@ -134,6 +134,13 @@ def test_a_language_no_source_names_is_not_a_yes():
     assert "I haven't used Rust" not in _prompt(question, named, None, "strict", "about_me")
 
 
+def test_csharp_in_a_source_is_not_denied():
+    question = "Are you a fit for a C# engineer role?"
+    named = [CHUNKS[0].model_copy(update={"text": "## Widgets at Acme\n\nA C# service."})]
+    assert "I haven't used C#" not in _prompt(question, named, None, "strict", "about_me")
+    assert "I haven't used C#, but" in _prompt(question, CHUNKS, None, "strict", "about_me")
+
+
 @pytest.mark.parametrize(
     "words", ["you fit for ", "dev you ", "you ", "would you be a ", "you a.b ", "good fit for "]
 )

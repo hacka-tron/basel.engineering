@@ -78,7 +78,9 @@ RETRIEVAL_CONFIGS: dict[str, RetrievalConfig] = {
 # (vector-only before phase 8) are never reused. v2: About Basel also searches the
 # portfolio corpus (2026-10-09), so its older entries, which lack project chunks, miss.
 # v3: slots per named technology, and the skills chunk that names it (2026-12-28).
-RETRIEVAL_MODE = "hybrid-v3"
+# v4: the same slots for job-fit questions, and C# is found. The API also never caches an
+# answer whose worker ran another mode, so a rollout cannot store "I haven't used Java".
+RETRIEVAL_MODE = "hybrid-v4"
 
 # Where an About Basel chunk's experience comes from: the private file it is in.
 PROFESSIONAL = "professional"
@@ -364,9 +366,10 @@ TECH_ALIASES: dict[str, tuple[str, ...]] = {
     "java": ("java",),
     "springboot": ("springboot", '"spring boot"'),
     "angular": ("angular", "angularjs"),
-    # "C#" and ".NET" index as the generic tokens "c" and "net"; search the
-    # unambiguous spellings only (no hits means no slot, never a wrong one).
-    "csharp": ("csharp", "dotnet"),
+    # "C#" is indexed as the token "c". Without it no chunk is found, and a job-fit
+    # answer then denies C# (tech_facts.unused_technology). Quoted, so it is only
+    # searched for: a lone "c" in a question does not name C#. "net" is too common.
+    "csharp": ("csharp", "dotnet", '"c"'),
     # "go" is too common a word to search for.
     "golang": ("golang",),
     "rust": ("rust",),
