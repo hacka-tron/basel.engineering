@@ -54,7 +54,8 @@ PARTS = {
     "drove": r"drove",
     "runs": r"operate",
     # What a skills list or a description of the work says was used.
-    "used": r"used?|(?:is|has been) my primary language|shows up in|central to|hold|running|comes from",
+    "used": r"used?|(?:is|has been) my primary language|shows up in|central to|hold|running"
+    r"|comes from",
 }
 # "- At Acme I designed and built the parser. [f01]"
 _PART = "|".join(sorted(PARTS, key=len, reverse=True))
