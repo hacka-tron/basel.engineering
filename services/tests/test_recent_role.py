@@ -565,3 +565,14 @@ def test_the_prompt_limits_a_personal_only_fact_to_its_technology():
     hint = tech_hint(HEAVY, _tech_chunks())
     assert ONLY_K8S in hint and "That is not true of Azure" in hint
     assert "not true of" not in tech_hint("Kubernetes at work?", _tech_chunks())
+
+
+def test_a_technology_no_work_source_names_is_not_set_against_a_personal_one():
+    # "That is not true of MongoDB" read as "MongoDB was at work", and an employer was made up.
+    chunks = [
+        *_tech_chunks(),
+        _chunk(3, "## Toys\n\nThe data is in MongoDB.", "private/projects.md"),
+    ]
+    assert "not true of" not in tech_hint("Have you used Kubernetes and MongoDB?", chunks)
+    hint = tech_hint("Have you used Kubernetes, MongoDB and Azure?", chunks)
+    assert "That is not true of Azure" in hint and "MongoDB" not in hint

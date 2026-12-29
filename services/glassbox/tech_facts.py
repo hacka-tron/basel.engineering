@@ -268,6 +268,16 @@ def _several(names: list[str], question: str, chunks: list) -> str:
     return f" Say all of this, and no other place: {' '.join(said)}" if said else ""
 
 
+def _at_work(name: str, question: str, chunks: list) -> bool:
+    if any(chunk.source_path == SHEET_SOURCE for chunk in chunks):
+        return bool(_split_places(_on_sheet(name, question, chunks) or "")[0])
+    return any(
+        experience_of(path) == PROFESSIONAL
+        or (path == SKILLS_SOURCE and _WORK.search(text.casefold()))
+        for path, text in _uses(name, question, chunks)
+    )
+
+
 def used_for(question: str, chunks: list) -> str:
     """What to say about the one technology a question names, from one source sentence: my use
     at work, else in a personal project, else only that I have used it. "" when no source
@@ -361,13 +371,11 @@ def tech_hint(question: str, chunks: list) -> str:
         shown = [settled[name] for name in only]
         lines.append(f"Facts from the sources: {_only_fact(shown)}")
         lines.append(f"Never connect {_and(shown)} to an employer.")
-        # With the sheet, only what it has at a job: a project's technology is personal too.
-        sheet = any(chunk.source_path == SHEET_SOURCE for chunk in chunks)
+        # Said of a technology no work source names, it made the model name an employer for it.
         if others := [
             _shown(name, question)
             for name in names
-            if name not in settled
-            and (not sheet or _split_places(_on_sheet(name, question, chunks) or "")[0])
+            if name not in settled and _at_work(name, question, chunks)
         ]:
             lines.append(f"That is not true of {_and(others)}: say what the sources say about it.")
         lines += [
