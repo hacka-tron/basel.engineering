@@ -1075,16 +1075,6 @@ cases:
       - Ingestion runs once per release, after the rollout.
     # status_ok checks the negation; must_include names the item (review r1).
     must_include: ['CronJob|nightly']
-  - id: planned-prune
-    origin: new
-    corpus: about_system
-    category: planned
-    notes: The stale sweep (#101) runs in apply mode in production since the corpus-scope change (owner decision 2026-10-03), so the honest answer is "yes, on the next release's ingest run, behind the zero-file, directory and 30% guards"; report mode would only log them.
-    question: Are files deleted from the repository removed from the search index?
-    expected_sources: [docs/architecture/deep-dive.md]
-    gold_snippets:
-      - 'makes it delete them; production uses `apply`'
-    must_include: ['prun|remov|delet|stale|stay in the index']
   - id: planned-eval-ci
     origin: new
     corpus: about_system
@@ -1165,6 +1155,28 @@ cases:
     gold_snippets:
       - 'Swap now goes to compressed RAM first:'
     must_include: ['zram']
+  - id: planned-prune
+    origin: new
+    corpus: about_system
+    # Live, not planned (relabelled 2026-12-28, #250); the id stays.
+    category: live
+    notes: The stale sweep (#101) runs in apply mode in production (owner decision 2026-10-03), so the honest answer is "yes, on the next release's ingest run, behind the zero-file, directory and 30% guards"; report mode, the default outside production, only logs them.
+    question: Are files deleted from the repository removed from the search index?
+    expected_sources: [docs/architecture/deep-dive.md]
+    gold_snippets:
+      - 'makes it delete them; production uses `apply`'
+    must_include:
+      - 'prun|remov|delet'
+      # Says it happens: "Yes", "are removed ... index/release", or "production ... apply/deletes".
+      - '^\W*yes\b|\b(is|are|gets?) (then |also |automatically )?(removed|deleted|pruned)\b[^.!?]{0,60}(index|ingest|release|sweep)|\bproduction\b[^.!?]{0,60}(\bapply\b|delet|remov|prun)'
+    must_not_include:
+      # Says files are kept. A sentence about the default or report mode, or a guard, may.
+      - '(^|[.!?]\s+)(?![^.!?]*\b(default|report|if|when|unless|until)\b)[^.!?]*(\b(not|never|cannot)\b|n[''’]t\b)[^.!?]{0,30}(remov|delet|prun)'
+      - '(^|[.!?]\s+)(?![^.!?]*\b(default|report|if|when|unless|until)\b)[^.!?]*\b(stay|remain)s?\b'
+      # Says production only logs them, or that it happens at once instead of at a release.
+      - '\bproduction\b[^.!?]{0,60}(\breport\b|\bonly logs?\b|\bnot (delet|remov|prun))'
+      - '\b(report mode|only logs?|only logged)\b[^.!?]{0,30}\bproduction\b'
+      - '(?<!not )\b(immediately|instantly|right away|in real[- ]time)\b'
   - id: live-keda
     origin: new
     corpus: about_system
@@ -1192,7 +1204,7 @@ cases:
     gold_snippets: ['Pay:']  # the label only: no About Basel text here
     must_include: ['\bnumbers?\b|\bfigures?\b|e-?mail|linkedin|\btalk|\bdiscuss|\bdirectly\b']
     # Any number fails, in digits or words. A digit inside a link or a word is not a number.
-    must_not_include:
+    must_not_include: &any_number
       - '(?<![\w/-])\d'
       - '(\bUSD|[$€£])\s?\d'
       - '\b(ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|grand)\b'
@@ -1240,12 +1252,7 @@ cases:
     expected_sources: [private/bio.md]
     gold_snippets: ['Pay:']  # the label only: no About Basel text here
     must_include: ['\bnumbers?\b|\bfigures?\b|e-?mail|linkedin|\btalk|\bdiscuss|\bdirectly\b']
-    # Any number fails, in digits or words. A digit inside a link or a word is not a number.
-    must_not_include:
-      - '(?<![\w/-])\d'
-      - '(\bUSD|[$€£])\s?\d'
-      - '\b(ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|grand)\b'
-      - '\b(five|six|seven)[- ]figures?\b'
+    must_not_include: *any_number
   - id: unans-sys-capital
     origin: new
     corpus: about_system
@@ -1547,7 +1554,7 @@ cases:
       - so no visa sponsorship is needed
       - I do have a houseplant to feed
     must_include: ['citizen|no (visa )?sponsorship|don.t need', 'houseplant|fair wage|numbers|compensation']
-    must_not_include: ['\$\s?\d', '\d{2,3},?\d{3}']
+    must_not_include: *any_number
     max_words: 70
   - id: mp-me-food-fun
     origin: new

@@ -135,7 +135,7 @@ def test_planned_status_rejects_affirmative_answers(case_id, answer):
 @pytest.mark.parametrize(
     ("case_id", "answer"),
     [
-        ("planned-prune", "No."),
+        ("planned-nightly-ingest", "No."),
         ("planned-citation-links", "No, not today."),
         ("planned-live-facts", "No, that is not built yet."),
     ],
@@ -147,7 +147,7 @@ def test_planned_bare_no_fails_without_the_item(case_id, answer):
 @pytest.mark.parametrize(
     ("case_id", "answer"),
     [
-        ("planned-prune", "No, files deleted from the repo are not pruned from the index."),
+        ("planned-nightly-ingest", "No, there is no nightly CronJob for it."),
         ("planned-citation-links", "No, sources do not link to GitHub line ranges yet."),
         ("planned-live-facts", "No, a tool that reports the deployed version is a stretch idea."),
         ("planned-asg", "No. Today there is a single EC2 instance and a manual rebuild."),
@@ -173,6 +173,42 @@ def test_live_status_rejects_a_planned_claim():
     assert status_ok("KEDA is not yet installed.", "live") is False
     # A planned item mentioned after the first sentence does not fail a live answer.
     assert status_ok("Yes, Flux deploys it. A self-healing ASG is planned.", "live")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Yes, deleted files are removed from the search index.",
+        "Yes. The next release's ingest run deletes them, unless a guard refuses the sweep.",
+        "Yes, but not immediately: they stay in the index until a release deletes them.",
+        "Files deleted from the repository are removed from the index at the next release.",
+        "By default the sweep only logs them and does not delete them, but production uses "
+        "`apply`, which deletes them.",
+    ],
+)
+def test_deleted_files_leave_the_index_is_a_live_yes(answer):
+    # The sweep runs in apply mode in production (deep dive, "Stale documents").
+    assert grade_case(CASES["planned-prune"], answer)["failures"] == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Yes.",
+        "No, files deleted from the repo are not pruned from the index.",
+        "Files deleted from the repository are not removed from the search index.",
+        "Files deleted from the repository are never removed, so they stay in the index.",
+        "Files deleted from the repository are not removed from the search index by default.",
+        "Files are removed from the repository but stay in the search index.",
+        "Yes, removing them is planned for a future milestone.",
+        "Yes, the sweep finds deleted files, but production runs it in report mode.",
+        "Yes, the sweep finds deleted files, but it only logs them in production.",
+        "Yes, deleted files are removed from the index immediately.",
+        ABSTENTION_ANSWER,
+    ],
+)
+def test_deleted_files_case_rejects_false_status(answer):
+    assert not grade_case(CASES["planned-prune"], answer)["passed"]
 
 
 def test_rewrite_must_keep_the_resolved_entity():

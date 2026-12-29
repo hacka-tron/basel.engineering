@@ -30,7 +30,7 @@ def test_committed_golden_set_is_valid():
     counts = Counter(case["category"] for case in cases)
     assert 65 <= len(cases) <= 160
     assert counts["fact"] >= 35
-    assert counts["planned"] >= 8
+    assert counts["planned"] >= 7
     assert counts["live"] >= 5
     assert counts["unanswerable"] >= 10
     assert counts["multi_turn"] >= 8
@@ -90,6 +90,24 @@ PAY_CASES = ("unans-me-salary", "unans-me-salary-expectation")
 def test_pay_is_answered_without_any_number(case_id, answer, failures):
     # Owner, 2026-12-28 (#250): answer from the notes, never with a number.
     case = next(case for case in load_golden() if case["id"] == case_id)
+    assert run_answers.grade_case(case, answer)["failures"] == failures
+
+
+@pytest.mark.parametrize(
+    ("pay", "failures"),
+    [
+        ("I keep numbers off this site.", []),
+        ("For compensation I want about 150k.", ["forbidden_content"]),
+        ("For compensation I want $150,000.", ["forbidden_content"]),
+        ("For compensation I want six figures.", ["forbidden_content"]),
+    ],
+)
+def test_two_part_pay_question_uses_the_same_number_check(pay, failures):
+    golden = {case["id"]: case for case in load_golden()}
+    case = golden["mp-me-sponsorship-pay"]
+    for pay_case in PAY_CASES:
+        assert case["must_not_include"] == golden[pay_case]["must_not_include"]
+    answer = f"I'm a U.S. citizen, so I don't need sponsorship. {pay}"
     assert run_answers.grade_case(case, answer)["failures"] == failures
 
 
