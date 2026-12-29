@@ -3,7 +3,7 @@
 import pytest
 
 from services.glassbox.cache.cacheability import uncacheable_reason
-from services.glassbox.privacy import REDACTION
+from services.glassbox.privacy import PUBLIC_CONTACT_EMAIL, REDACTION
 from services.glassbox.providers.fake import FakeLLMProvider
 from services.tests.test_answer_cacheability import (  # noqa: F401 (fixture)
     CHUNKS,
@@ -115,3 +115,42 @@ def test_cacheability_backstop_refuses_raw_personal_data(answer):
 
 def test_cacheability_allows_answers_that_only_mention_redaction():
     assert uncacheable_reason(f"His phone number is {REDACTION} in the sources.", CHUNKS) is None
+
+
+@pytest.mark.parametrize(
+    "typed", ["jane@example.com", "+1 (614) 555-0100", "123-45-6789"], ids=["email", "phone", "id"]
+)
+def test_an_answer_repeating_the_visitors_details_is_not_cached(monkeypatch, typed):
+    llm = TokenLLM(["I will write to ", typed, " soon."])
+    cache, saved, streams, dones = _ask_twice(monkeypatch, llm, question=f"Contact me: {typed}")
+    assert cache.puts == []
+    assert [done["answer_cache"] for done in dones] == ["miss", "miss"]
+    assert all(row["timings"]["answer_cache_skipped"] == 1 for row in saved)
+    # What the visitor sees is as before: phones and IDs masked, addresses not.
+    shown = typed if "@" in typed else REDACTION
+    assert "".join(_tokens(streams[0])) == f"I will write to {shown} soon."
+
+
+@pytest.mark.parametrize(
+    "address", [PUBLIC_CONTACT_EMAIL, PUBLIC_CONTACT_EMAIL.upper(), "team@example.org"]
+)
+def test_public_and_sourced_addresses_do_not_stop_caching(monkeypatch, address):
+    from services.tests import test_answer_cacheability
+    from services.tests.test_ask_endpoint import MemoryRedis
+
+    class SourcedRedis(MemoryRedis):
+        def __init__(self):
+            super().__init__()
+            self.chunk = {**self.chunk, "text": "Write to Team@example.org."}
+
+    monkeypatch.setattr(test_answer_cacheability, "MemoryRedis", SourcedRedis)
+    llm = TokenLLM([f"Write to {address}."])
+    cache, _, _, dones = _ask_twice(monkeypatch, llm)
+    assert len(cache.puts) == 1
+    assert [done["answer_cache"] for done in dones] == ["miss", "hit"]
+
+
+def test_cacheability_refuses_an_address_absent_from_the_sources():
+    chunks = [{"chunk_id": 1, "text": "Write to team@example.org."}]
+    assert uncacheable_reason("Write to jane@example.com.", chunks) == "email"
+    assert uncacheable_reason("Write to team@example.org.", chunks) is None
