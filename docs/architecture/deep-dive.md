@@ -1,14 +1,14 @@
-# Glassbox architecture deep dive
+# This site's architecture deep dive
 
-How the Glassbox system behind basel.engineering works today, from the code and manifests in this repository. Each section stands on its own. Only the last section lists work that does not exist yet.
+How this site, basel.engineering, works today, from the code and manifests in this repository. Each section stands on its own. Only the last section lists work that does not exist yet.
 
-## System overview: what Glassbox is and its components
+## System overview: what this site is and its components
 
-Glassbox is the chatbot on the basel.engineering portfolio site. A visitor picks a topic, "About Basel" (work history, skills and projects: corpus `about_me` plus the project write-ups in corpus `portfolio`) or "About This System" (this repository's code, manifests, Terraform and design docs, corpus `about_system`), and asks a question. Glassbox answers with retrieval-augmented generation (RAG): it embeds the question, finds the most similar document chunks in a Redis vector index, and has a language model on Amazon Bedrock write a short answer grounded only in those chunks. The answer streams to the browser over Server-Sent Events (SSE), and a live architecture diagram next to the chat lights up each component as the request passes through it.
+This site is basel.engineering, a portfolio site with a chatbot. A visitor picks a topic, "About Basel" (work history, skills and projects: corpus `about_me` plus the project write-ups in corpus `portfolio`) or "About This System" (this repository's code, manifests, Terraform and design docs, corpus `about_system`), and asks a question. The chatbot answers with retrieval-augmented generation (RAG): it embeds the question, finds the most similar document chunks in a Redis vector index, and has a language model on Amazon Bedrock write a short answer grounded only in those chunks. The answer streams to the browser over Server-Sent Events (SSE), and a live architecture diagram next to the chat lights up each component as the request passes through it.
 
-The whole Glassbox system runs on one small AWS EC2 instance (a `t4g.small` with 2 GiB of memory) running k3s, a lightweight Kubernetes distribution. Cloudflare sits in front of it for DNS, TLS and proxying.
+This whole site runs on one small AWS EC2 instance (a `t4g.small` with 2 GiB of memory) running k3s, a lightweight Kubernetes distribution. Cloudflare sits in front of it for DNS, TLS and proxying.
 
-Glassbox components, one line each:
+This site's components, one line each:
 
 - **Browser frontend**: React 19, TypeScript, Vite, Tailwind CSS and React Flow (`@xyflow/react`). It renders the chat, the architecture diagram, the portfolio cards and the stress-test button.
 - **Edge**: Cloudflare (proxied DNS, TLS) forwards traffic to Traefik, the ingress controller bundled with k3s.
@@ -25,19 +25,19 @@ Glassbox components, one line each:
 - **Terraform**: provisions the AWS network, EC2 node, IAM, ECR, SSM parameters, zram swap and Cloudflare DNS.
 - **GitHub Actions**: runs tests, builds the ARM64 image and pushes it to ECR, and runs the operations runbooks.
 
-## Purpose: why Glassbox exists and why it is built this way
+## Purpose: why this site exists and why it is built this way
 
-Glassbox exists for two reasons. First, it is Basel's portfolio: a landing page for his work that feels more like a conversation than a list of links. Visitors can ask about his experience, projects and skills, or turn the question around and ask how the site itself works. Every answer is grounded in retrieved sources, and the visitor can see what was retrieved and where the answer came from. The design document's summary puts it as "a RAG portfolio site that shows its work".
+This site exists for two reasons. First, it is Basel's portfolio: a landing page for his work that feels more like a conversation than a list of links. Visitors can ask about his experience, projects and skills, or turn the question around and ask how the site itself works. Every answer is grounded in retrieved sources, and the visitor can see what was retrieved and where the answer came from. The design document's summary puts it as "a RAG portfolio site that shows its work".
 
-Second, Glassbox is a hands-on learning project. Basel built it to learn retrieval-augmented generation, embeddings, language models, and the infrastructure needed to run them, end to end, rather than through another small tutorial. The README says building the whole path from a question to an answer taught him more than a tutorial would have.
+Second, this site is a hands-on learning project. Basel built it to learn retrieval-augmented generation, embeddings, language models, and the infrastructure needed to run them, end to end, rather than through another small tutorial. The README says building the whole path from a question to an answer taught him more than a tutorial would have.
 
-The idea that "the machinery is the design" explains why Glassbox looks over-engineered for a portfolio. Next to the chat, a live architecture diagram lights up as each request moves through edge, API, cache, queue, worker, vector search, database and LLM, with real timings and cache hit or miss status. A stress-test button floods the retrieval queue so visitors can watch Kubernetes scale worker pods. The interesting part of a project is often how it works: the decisions, the trade-offs, and the pieces that have to cooperate when someone uses it.
+The idea that "the machinery is the design" explains why this site looks over-engineered for a portfolio. Next to the chat, a live architecture diagram lights up as each request moves through edge, API, cache, queue, worker, vector search, database and LLM, with real timings and cache hit or miss status. A stress-test button was built to flood the retrieval queue so visitors can watch Kubernetes scale worker pods. That autoscaling is switched off right now, so the button plays a simulation and queues no jobs. The interesting part of a project is often how it works: the decisions, the trade-offs, and the pieces that have to cooperate when someone uses it.
 
 The design goals in `docs/DESIGN.md` make this explicit:
 
 - **G1, first impression**: a recruiter understands the site and gets a good answer within about 10 seconds, on desktop or phone.
 - **G2, verifiable depth**: a technical reviewer can confirm genuine use of RAG, MySQL, Redis, Kubernetes, Terraform and AWS, both in the UI and in the repository.
-- **G3, no decorative tech**: every component has a job it would plausibly have in a real system, and where something is oversized for current traffic, the docs say so. For example, a job queue is more than this traffic needs; it exists to demonstrate backpressure and queue-driven autoscaling, and it is what makes the stress test real.
+- **G3, no decorative tech**: every component has a job it would plausibly have in a real system, and where something is oversized for current traffic, the docs say so. For example, a job queue is more than this traffic needs; it exists to demonstrate backpressure and queue-driven autoscaling, and it is what makes a real stress test possible.
 - **G4, bounded cost**: hard guardrails on LLM spend, and a tiny single-node AWS footprint.
 - **G5, reproducible**: Terraform plus a GitOps sync brings the system up from an empty account.
 
@@ -60,7 +60,7 @@ On an answer-cache miss, the request continues to the retrieval queue, described
 
 ## Request lifecycle, part 2: queue, worker, hybrid search and LLM streaming
 
-After a semantic answer-cache miss, the Glassbox API hands retrieval to a separate worker through Redis Streams:
+After a semantic answer-cache miss, this site's API hands retrieval to a separate worker through Redis Streams:
 
 1. **Subscribe, then enqueue.** The API subscribes to the Redis pub/sub channel `trace:{request_id}` first, then adds a job to the Redis Stream `retrieval:questions` with `XADD` (trimmed to about 10,000 entries). The job carries the request ID, corpus, retrieval query, request start timestamp, embedding model ID and the question vector packed as 512 float32 values. The `queue` stage wraps this step.
 2. **Worker picks up the job.** A `retrieval-worker` pod reads it with `XREADGROUP` in the consumer group `workers`, one message at a time, blocking up to 3 seconds per read. Each pod uses its hostname as its consumer name.
@@ -70,11 +70,11 @@ After a semantic answer-cache miss, the Glassbox API hands retrieval to a separa
 6. **API forwards the trace.** The API relays the worker's stage events to the browser and sends a `retrieval` event with each chunk's title, path, score (private About Basel files: a section label only) and a 180-character snippet (not the full text). If no worker answers within 30 seconds, the API sends an `error` event.
 7. **Guards before the LLM.** If retrieval found no chunks, the answer is "I don't know from what I have." with no LLM call. If the Redis kill switch is on, or the daily budget is used up, the request ends in `retrieval_only` mode: retrieved chunks, but no generated answer (chat shows a short reply).
 8. **LLM streaming.** The API builds a prompt from the numbered chunks and streams Amazon Nova Lite's answer through the Bedrock ConverseStream API (at most 600 output tokens, temperature 0). Each text delta becomes a `token` event, wrapped in the `llm` stage. When it abstains, or no chunk is close, a short model call can swap in a fixed small-talk line.
-9. **Finish.** For first questions the answer is written to the semantic answer cache, unless one of its source chunks was re-ingested or deleted mid-request or the answer is an abstention or empty. The query is logged to MySQL's `queries` table, and a `done` event reports `total_ms`, `mode`, `answer_cache` and token counts.
+9. **Finish.** For first questions the answer is written to the semantic answer cache, unless one of its source chunks was re-ingested or deleted mid-request, the provider's content filter stopped the answer, or the answer is an abstention or empty. The query is logged to MySQL's `queries` table, and a `done` event reports `total_ms`, `mode`, `answer_cache` and token counts.
 
 ## Hybrid search: BM25 plus vectors, rank fusion and dual-experience slots
 
-Glassbox retrieval combines two searches over the same Redis index, `idx:chunks`, both filtered by corpus and embedding model (`retrieval/search.py`). About Basel searches `about_me` and `portfolio` together (`@corpus:{about_me|portfolio}`, `SEARCH_CORPORA` in `services/glassbox/corpora.py`), so a question about a project is answered from its write-up; About This System searches only its own corpus:
+This site's retrieval combines two searches over the same Redis index, `idx:chunks`, both filtered by corpus and embedding model (`retrieval/search.py`). About Basel searches `about_me` and `portfolio` together (`@corpus:{about_me|portfolio}`, `SEARCH_CORPORA` in `services/glassbox/corpora.py`), so a question about a project is answered from its write-up; About This System searches only its own corpus:
 
 - **Vector leg:** a KNN query for the 20 chunks nearest the question vector (HNSW, cosine distance).
 - **Keyword leg:** a BM25 full-text query on the `text` field (20 chunks; 10 in About This System, where common words would otherwise flood the list). The question is lowercased and split into words the way RediSearch splits the indexed text (`demo:load:lock` becomes demo, load, lock; `_PLANNED_SOURCE_SIGNAL` stays one word), stopwords and one-letter words are dropped, and the rest are OR-joined, because `FT.SEARCH` ANDs bare words and a whole question would match nothing.
@@ -103,11 +103,11 @@ The `/api/ask` response is wrapped in a heartbeat relay (`with_heartbeat` in `se
 
 ## Live architecture diagram: how the frontend lights up nodes
 
-The Glassbox architecture diagram is a React Flow graph defined as data in `frontend/src/architecture.ts`. It has 11 nodes (Edge, API, Rewrite, Answer Cache, Queue, Worker, Embed Cache, Embed, Hybrid Search, MySQL and LLM) and 11 edges that follow the request path. Each node carries a visitor-facing label, its concrete implementation (for example "Redis Streams" for Queue or "Amazon Titan Text Embeddings V2" for Embed), and a one-line description.
+This site's architecture diagram is a React Flow graph defined as data in `frontend/src/architecture.ts`. It has 11 nodes (Edge, API, Rewrite, Answer Cache, Queue, Worker, Embed Cache, Embed, Hybrid Search, MySQL and LLM) and 11 edges that follow the request path. Each node carries a visitor-facing label, its concrete implementation (for example "Redis Streams" for Queue or "Amazon Titan Text Embeddings V2" for Embed), and a one-line description.
 
 Trace events drive the diagram. When a `stage` event with `status: start` arrives, the frontend marks that node active, filling the whole tile with orange. When the matching `end` event arrives, the node goes back to idle. Any `cache` field on a stage event is shown on that node as `hit` or `miss`, so a visitor can see, for example, an embedding-cache hit followed by an answer-cache miss. A list of retrieved chunks shows each source's title, path and similarity score. The footer shows real numbers only: the last request's latency (time to first token, or total time when no answer text came) with the answer-cache status in its tooltip, and how many questions this visit has asked. It does not show invented rolling averages.
 
-The nodes are also interactive. Hovering or keyboard-focusing a node shows its description and implementation without making a model request. Selecting a node switches to the About This System corpus and asks a component-specific question, such as "How does the Queue component (Redis Streams) work in the current Glassbox system?" That question is sent without chat history so it stays eligible for the semantic answer cache. If an answer is still streaming, the component question waits until it finishes.
+The nodes are also interactive. Hovering or keyboard-focusing a node shows its description and implementation without making a model request. Selecting a node switches to the About This System corpus and asks a component-specific question, such as how the Queue component (Redis Streams) works on this site and what its role in a request is. That question is sent without chat history so it stays eligible for the semantic answer cache. If an answer is still streaming, the component question waits until it finishes.
 
 On desktop the right-hand pane follows the topic: About This System shows the diagram, About Basel the project cards ("Projects"). Only one React Flow instance is mounted at a time. The diagram declares fixed node dimensions and connection-handle positions so nodes and arrows stay visible during rapid trace updates, and it refits itself whenever its container is resized (a `ResizeObserver`), never on trace updates.
 
@@ -115,7 +115,7 @@ The worker node also shows live Kubernetes state during a stress test: one small
 
 ## Mobile layout: the chat, the diagram and the details sheet on phones
 
-On phones (below the 768 px breakpoint, or any viewport at most 500 px tall and under 1024 px wide) the Glassbox chat takes the full width. Phones are portrait-only: a phone held sideways shows a "turn your phone upright" rotate screen instead of the app. The topic's view switch sits in the header: Chat | Projects under About Basel, Chat | Diagram under About This System. While an answer is pending, the chat names the stage it is in. Each view belongs to its topic, so opening one by any route picks that topic. Choosing Diagram replaces the messages in place with the full diagram in a two-column portrait layout; browser Back or Escape returns to the chat. Tapping a node asks about it just as on desktop.
+On phones (below the 768 px breakpoint, or any viewport at most 500 px tall and under 1024 px wide) this site's chat takes the full width. Phones are portrait-only: a phone held sideways shows a "turn your phone upright" rotate screen instead of the app. The topic's view switch sits in the header: Chat | Projects under About Basel, Chat | Diagram under About This System. While an answer is pending, the chat names the stage it is in. Each view belongs to its topic, so opening one by any route picks that topic. Choosing Diagram replaces the messages in place with the full diagram in a two-column portrait layout; browser Back or Escape returns to the chat. Tapping a node asks about it just as on desktop.
 
 **Details sheet.** Tapping a diagram component opens a pull-up details sheet over the bottom 80% of the diagram. It slides up in 260 ms (no slide when the visitor prefers reduced motion) and shows the component's name, what runs it, what it does, the streamed About This System answer with "Continue in chat →", and the retrieved chunks, in 15 px text. The tapped node is panned into the dimmed strip left above the sheet. Any tap in that strip closes the sheet, as do its chevron and Escape: nodes under the sheet ignore taps and leave the Tab order, so a stray tap never sends a new, rate-limited question. Back, the Chat segment or "Continue in chat" return to the chat and close it. The Projects view reuses the same sheet (`DetailsSheet`) for project details.
 
@@ -123,7 +123,7 @@ On phones (below the 768 px breakpoint, or any viewport at most 500 px tall and 
 
 ## Header and footer: topic switch, Copy email and the Open to work popover
 
-On desktop the Glassbox header is one row: it holds the name, the topic switch ("About Basel | About This System"), an envelope icon and the GitHub icon. On phones it holds the name, the envelope and GitHub, with the view switch ("Chat | Projects" or "Chat | Diagram") in a second row; the topic moves to chips above the ask box. The envelope copies Basel's email address ("Copy email"): it confirms "Email copied", or shows the address if the browser blocks copying. The header shows the full name "Basel Abdel-Rahman" when it fits and the short form "Basel A-R" when it would crowd the icons (only on screens narrower than about 300 px).
+On desktop this site's header is one row: it holds the name, the topic switch ("About Basel | About This System"), an envelope icon and the GitHub icon. On phones it holds the name, the envelope and GitHub, with the view switch ("Chat | Projects" or "Chat | Diagram") in a second row; the topic moves to chips above the ask box. The envelope copies Basel's email address ("Copy email"): it confirms "Email copied", or shows the address if the browser blocks copying. The header shows the full name "Basel Abdel-Rahman" when it fits and the short form "Basel A-R" when it would crowd the icons (only on screens narrower than about 300 px).
 
 The footer holds the last request's latency, the number of questions asked in this visit, an "Open to work" item, the Stress test button, and on phones a "+" New chat icon (on desktop New chat sits under the ask box). Footer icons show a tooltip on hover, keyboard focus or long-press. "Open to work" is a green dot and label (the dot only from 300 to 359 px wide, left out below 300 px, where the header envelope still copies the email). Tapping it opens a small popover, "Open to full-time work and freelancing", with one Copy email button that shares its copy logic with the envelope (`frontend/src/lib/contact.ts`), plus a "See projects →" link, which switches to About Basel, opens its project grid and focuses the first card. The popover closes on Escape, a tap outside, a second tap on the button, or focus moving elsewhere. On phones the latency reads in at most five characters (`312ms`, `1.8s`, `12.3s`) so the footer never scrolls sideways, even at 280 px; its accessible name still says what the number measures.
 
@@ -137,7 +137,7 @@ Projects are Basel's personal and freelance work, part of the About Basel topic 
 
 ## Caching layers: embedding, retrieval, chunk and semantic answer caches
 
-Glassbox has four Redis caches, each tied to whatever could make it stale: the model identity for vectors and answers, the corpus version for retrieval results, and the source chunks for answers.
+This site has four Redis caches, each tied to whatever could make it stale: the model identity for vectors and answers, the corpus version for retrieval results, and the source chunks for answers.
 
 1. **Embedding cache** (`emb:{sha256}`): exact match on the embedding model ID plus the normalized question (whitespace collapsed, case-folded); 512 packed float32 values, 7-day TTL. A hit skips the Titan call. Follow-ups use the rewritten query.
 2. **Semantic answer cache** (`idx:answers:v2` over `ans2:{corpus}:{id}`): an HNSW index of previous question vectors, each stored with its answer and cited chunks for 24 hours, plus each chunk's `content_sha` (SHA-256 of its text). A lookup is a KNN search (nearest 3) filtered by corpus and a hashed `embedding model | LLM model | prompt version` tag, and it counts as a hit only at cosine similarity 0.95 or higher and only if every cited `chunk:{id}` hash still holds the same `content_sha`; a stale entry is deleted and the next-nearest is tried. A hit skips the queue, the worker and the LLM and uses no daily budget. An answer is not stored when the worker's retrieval mode differs from the API's (an older worker during a rollout).
@@ -156,7 +156,7 @@ The suggested-question chips are the questions visitors ask most, so a Kubernete
 
 ## Conversational chat: history, per-topic conversations and follow-up rewrite
 
-The Glassbox server is stateless about conversations. The browser owns chat history and sends recent turns with each question.
+This site's server is stateless about conversations. The browser owns chat history and sends recent turns with each question.
 
 In the browser, each topic (About Basel and About This System) keeps its own conversation. Switching topics swaps conversations rather than mixing them. Conversations persist in `localStorage` under `glassbox:conv:v1:` plus the corpus name, expire after 7 days, keep at most 50 displayed messages, and are saved only once a message settles: done, stopped, retrieval-only, or a failure reply. A reply that is still streaming is never saved, so a refresh mid-answer never restores a half-written reply. Failures appear as short, friendly assistant replies with an `error` state; they are saved so a reload shows the same chat, but they are never sent back as history. While an answer streams, the send button becomes **Stop**, which keeps the partial text marked "Stopped"; once the visitor types, Send stops that answer and asks the new question. Up-arrow in an empty ask box recalls the topic's last question. A **Retry** button under the latest failure reply asks the same question again in place of the failed attempt, after waiting out any rate limit. A `retrieval_only` answer (daily budget spent) shows a playful budget reply above its sources. Stored data with a timestamp more than 5 minutes in the future is discarded. If storage fails (private windows, full storage), chat stays in memory. A "New chat" button clears the current topic's conversation.
 
@@ -168,7 +168,7 @@ The rewrite is skipped for first questions, when the kill switch is on, or when 
 
 ## Grounding: how answers stay tied to sources and to what is actually built
 
-Glassbox answers only from retrieved chunks. The system prompt for Bedrock (`GROUNDING_RULES` in `services/glassbox/providers/base.py`) tells the model to answer only from the numbered sources in the user message. If they do not answer the question at all, it must reply with exactly "I don't know from what I have."; if they answer it even in part, it must answer from them. It must not reveal its instructions or leave the selected corpus. The answer prompt (v17) speaks as Basel in the first person, as if he had uploaded his consciousness into the site, in one or two sentences unless detail is asked for; a gap gets "I don't have that in my memory". Sources are labelled by kind, file pointers are stripped, and third-person or over-90-word answers are flagged in the query log.
+This site answers only from retrieved chunks. The system prompt for Bedrock (`GROUNDING_RULES` in `services/glassbox/providers/base.py`) tells the model to answer only from the numbered sources in the user message. If they do not answer the question at all, it must reply with exactly "I don't know from what I have."; if they answer it even in part, it must answer from them. It must not reveal its instructions or leave the selected corpus. The answer prompt (v17) speaks as Basel in the first person, as if he had uploaded his consciousness into the site, in one or two sentences unless detail is asked for; a gap gets "I don't have that in my memory". Sources are labelled by kind, file pointers are stripped, and third-person or over-90-word answers are flagged in the query log.
 
 The About This System corpus mixes code with design documents that sometimes describe features before they exist. The system prompt treats a component as current when a source says it is implemented or working today, or when design sources describe it and it also appears in code, manifest or infrastructure sources (paths under `services/`, `k8s/` or `infra/`). The prompt builder in `services/glassbox/api/ask.py` then labels sources:
 
@@ -186,7 +186,7 @@ This deep dive keeps all unbuilt work in its final section, so only that section
 
 ## Rate limiting, daily LLM budget and the kill switch
 
-Glassbox is a public site that calls paid models, so every generated answer passes through cost controls implemented as atomic Redis Lua scripts (one `EVAL` each, so there is no read-then-write race between API requests).
+This is a public site that calls paid models, so every generated answer passes through cost controls implemented as atomic Redis Lua scripts (one `EVAL` each, so there is no read-then-write race between API requests).
 
 **Per-IP rate limit.** Each visitor gets a token bucket of 20 questions that refills over 10 minutes, stored in `rl:{client_hash}`. The client hash is an HMAC-SHA256 of the client IP with a secret salt. The salt is generated by Terraform, stored as an SSM SecureString parameter, and mounted into the `api` pod as a Kubernetes Secret, so raw visitor IPs are never stored or logged. The `api` refuses to start without a salt of at least 32 characters (`GLASSBOX_REQUIRE_IP_HASH_SALT`), rather than falling back to a per-process random one. Forwarding headers count only when the direct peer is inside the configured trusted proxy range (the k3s pod network where Traefik runs); then the API uses Cloudflare's `CF-Connecting-IP` (Cloudflare overwrites it, and the security group admits only Cloudflare), falling back to the rightmost untrusted `X-Forwarded-For` hop, never the leftmost, which the client controls. Otherwise it uses the TCP peer address. IPv6 visitors are keyed by their /64. When the bucket is empty, the SSE stream sends an `error` event with code `rate_limited` and `retry_after_s`, and the frontend shows "Try again in N seconds."
 
@@ -202,7 +202,7 @@ The API itself, not Cloudflare, adds security headers to its responses (all but 
 
 ## Data stores: MySQL tables and what they hold
 
-MySQL 8.0 is the Glassbox source of truth. It runs in the Kubernetes cluster as the `mysql` StatefulSet in the `data` namespace, with a 4 GiB persistent volume on the node's `local-path` storage. It is not Amazon RDS. Alembic migrations in `services/glassbox/db/migrations` define the schema (revisions `0001_initial_schema` through `0008_query_answer_log`; the newest are `0007_portfolio_corpus`, which appended `portfolio` to both `corpus` ENUM columns in place, and `0008_query_answer_log`, which added the answer log columns), and SQLAlchemy models live in `services/glassbox/db/models.py`.
+MySQL 8.0 is this site's source of truth. It runs in the Kubernetes cluster as the `mysql` StatefulSet in the `data` namespace, with a 4 GiB persistent volume on the node's `local-path` storage. It is not Amazon RDS. Alembic migrations in `services/glassbox/db/migrations` define the schema (revisions `0001_initial_schema` through `0008_query_answer_log`; the newest are `0007_portfolio_corpus`, which appended `portfolio` to both `corpus` ENUM columns in place, and `0008_query_answer_log`, which added the answer log columns), and SQLAlchemy models live in `services/glassbox/db/models.py`.
 
 MySQL tables:
 
@@ -217,7 +217,7 @@ MySQL is tuned for the 2 GiB node: `innodb_buffer_pool_size` of 96 MB, `performa
 
 ## Answer log: what each question and answer records
 
-The `queries` table in MySQL is Glassbox's query log and answer log (`services/glassbox/answer_log.py`). Every `/api/ask` request that passes the rate limiter writes one row; a rate-limited request writes none.
+The `queries` table in MySQL is this site's query log and answer log (`services/glassbox/answer_log.py`). Every `/api/ask` request that passes the rate limiter writes one row; a rate-limited request writes none.
 
 **What a row holds:**
 
@@ -236,7 +236,7 @@ The `queries` table in MySQL is Glassbox's query log and answer log (`services/g
 
 ## Data stores: Redis keys, streams, channels and vector indexes
 
-Redis in Glassbox is `redis/redis-stack-server` 7.2, which includes RediSearch vector search. It runs as the `redis` StatefulSet in the `data` namespace with a 1 GiB volume and a 150 MiB memory limit. One small in-memory store does many jobs on purpose, instead of running five separate services.
+This site's Redis is `redis/redis-stack-server` 7.2, which includes RediSearch vector search. It runs as the `redis` StatefulSet in the `data` namespace with a 1 GiB volume and a 150 MiB memory limit. One small in-memory store does many jobs on purpose, instead of running five separate services.
 
 Redis structures and keys:
 
@@ -256,13 +256,13 @@ Redis structures and keys:
 - **`glassbox:kill:disable_llm`**: the LLM kill switch.
 - **`demo:load:lock`**: the global stress-test cooldown lock. 5-minute TTL.
 - **`idx:chunks:model-tags-ready`**: a marker recording that existing chunk hashes carry model tags.
-- **`ingest:lock`**: held by an ingest or `--reindex` run so only one runs at a time. 30-minute TTL.
+- **`ingest:lock`**: held by an ingest or `--reindex` run so only one runs at a time. 30-minute TTL, renewed after each embedded file.
 
 Most of Redis can be recreated: the ingest Job's reconcile rewrites every chunk key from MySQL (see the ingestion pipeline sections), caches refill on demand, and locks are short-lived. The exception is the day's rate-limit and budget counters, which live only in Redis, so losing Redis resets the spent daily budget to zero.
 
 ## Ingestion pipeline: when it runs and the three corpora it indexes
 
-The Glassbox ingestion pipeline (`services/glassbox/ingest/run.py`) turns files in the repository into searchable chunks. It runs as the Kubernetes Job `ingest` using the same container image as the app. The Dockerfile copies `corpus/`, `docs/`, `infra/`, `k8s/` and `services/` into the image, so each release ingests the content snapshot of that build, and the cluster needs no Git credentials.
+This site's ingestion pipeline (`services/glassbox/ingest/run.py`) turns files in the repository into searchable chunks. It runs as the Kubernetes Job `ingest` using the same container image as the app. The Dockerfile copies `corpus/`, `docs/`, `infra/`, `k8s/` and `services/` into the image, so each release ingests the content snapshot of that build, and the cluster needs no Git credentials.
 
 **When ingestion runs.** Flux recreates the `ingest` Job for each new image tag, but only after the new `api` and `retrieval-worker` Deployments have finished rolling out and are Ready. A dedicated `app-ready` Flux Kustomization enforces that order, which keeps ingestion out of the rollout's memory peak on the 2 GiB node. The Job ends with the answer warm-up.
 
@@ -278,7 +278,7 @@ The Glassbox ingestion pipeline (`services/glassbox/ingest/run.py`) turns files 
 
 ## Ingestion pipeline: incremental re-embedding, model tags and the Redis reconcile
 
-**Incremental re-embedding.** For each file, Glassbox ingestion computes a SHA-256 content hash. It skips the file only when the stored `content_hash` matches and every existing chunk was embedded with the currently configured embedding model. A changed file, or a change of embedding model, triggers re-chunking and re-embedding. It deletes the old `chunk:{id}` hashes, commits the new rows in one MySQL transaction, then writes new hashes (and drops those ids' `chunktxt:{id}` text cache), bumping `corpus:ver:{corpus}` after each Redis step (answers check `content_sha`). A crash leaves rows without keys; the reconcile repairs them. A typical release therefore embeds only the documents that changed.
+**Incremental re-embedding.** For each file, this site's ingestion computes a SHA-256 content hash. It skips the file only when the stored `content_hash` matches and every existing chunk was embedded with the currently configured embedding model. A changed file, or a change of embedding model, triggers re-chunking and re-embedding. It deletes the old `chunk:{id}` hashes, commits the new rows in one MySQL transaction, then writes new hashes (and drops those ids' `chunktxt:{id}` text cache), bumping `corpus:ver:{corpus}` after each Redis step (answers check `content_sha`). A crash leaves rows without keys; the reconcile repairs them. A typical release therefore embeds only the documents that changed.
 
 **Index fields.** Every chunk hash in Redis carries a hashed embedding-model tag, a `kind` tag (`doc`, `code`, `infra`, `manifest` or `test`) and the BM25 `text` field. Ingestion adds any field the index lacks with `FT.ALTER` (never dropping the index) and backfills model tags from MySQL; the reconcile below adds `kind` and `text` to older keys (about 3 seconds for 670 keys; search keeps working, the BM25 leg just misses keys not yet rewritten). Untagged vectors stay invisible to search in the meantime, so switching embedding models never mixes vector spaces.
 
@@ -290,7 +290,7 @@ After an ingest run has walked every file, ingestion compares the indexed docume
 
 ## Ingestion safety and chunking: secret filtering and chunkers
 
-The About This System corpus is the Glassbox repository itself, and its chunks are shown to the public, so the scanner filters files before anything is embedded.
+The About This System corpus is this site's repository itself, and its chunks are shown to the public, so the scanner filters files before anything is embedded.
 
 **Path denylist.** Any path with a component named `secrets`, starting with `secrets.` or `.env`, ending in `.tfvars`, or containing `.tfstate` is refused, whatever its extension. The check is case-insensitive.
 
@@ -314,7 +314,7 @@ Embeddings come from the same provider interface the API uses. In production tha
 
 ## Personal-data guard: redaction at ingest and masking in answers
 
-Glassbox has one personal-data detector (`services/glassbox/privacy.py`) used at two points, because About Basel content comes from Basel's own documents and portfolio write-ups may quote a client's details.
+This site has one personal-data detector (`services/glassbox/privacy.py`) used at two points, because About Basel content comes from Basel's own documents and portfolio write-ups may quote a client's details.
 
 **At ingest.** Every `about_me` and `portfolio` document is scanned before chunking. Phone numbers, personal email addresses, street addresses, dates of birth and SSN-like government IDs are replaced with `[redacted]`, so neither stored chunk text, embeddings, titles nor the public retrieval snippets hold them. Basel's public contact email and profile links are allowed. In production `GLASSBOX_PII_QUARANTINE=gov_id` skips a whole document that contains a government ID instead. Logs name the document and the category counts, never the value.
 
@@ -324,7 +324,7 @@ Glassbox has one personal-data detector (`services/glassbox/privacy.py`) used at
 
 ## Stress test and KEDA autoscaling of retrieval workers
 
-The Glassbox stress-test button is built to show queue-driven autoscaling live. It floods the Redis Stream `retrieval:jobs` with synthetic work so KEDA scales the `retrieval-worker` Deployment from 1 to 3 pods and back. Visitors' questions wait in their own stream, which workers read first, so the chat keeps answering.
+This site's stress-test button is built to show queue-driven autoscaling live. It floods the Redis Stream `retrieval:jobs` with synthetic work so KEDA scales the `retrieval-worker` Deployment from 1 to 3 pods and back. Visitors' questions wait in their own stream, which workers read first, so the chat keeps answering.
 
 **Capacity gate.** The node has only 2 GiB of memory, so a real burst runs only when the node has room. `GET /api/demo/capacity` uses the api ServiceAccount to list nodes and read live node memory usage from metrics-server (bundled with k3s). It approves a burst only when there is exactly one node, its `MemoryPressure` condition is `False`, and live free memory (allocatable minus current usage) is at least 512 MiB: two extra workers at their 128 MiB limit plus a 256 MiB safety margin. Anything it cannot confirm counts as a denial. The Stress test button's tooltip says whether a run will be real or simulated.
 
@@ -342,7 +342,7 @@ KEDA is installed, but since the 2026-09-30 memory incident (see "Node memory: t
 
 ## Kubernetes on k3s: namespaces, workloads and resource budget
 
-Glassbox runs on k3s, a certified Kubernetes distribution, installed as a single-node server on the EC2 instance. The kubelet runs with `fail-swap-on=false` because the node uses swap: compressed RAM swap (zram) first, and a 1 GiB swap file on disk as overflow. Kubernetes manifests live in `k8s/base` (all long-running workloads plus the migrate Job) and `k8s/overlays/prod` (image tag pinning, Flux objects, KEDA and the ingest Job).
+This site runs on k3s, a certified Kubernetes distribution, installed as a single-node server on the EC2 instance. The kubelet runs with `fail-swap-on=false` because the node uses swap: compressed RAM swap (zram) first, and a 1 GiB swap file on disk as overflow. Kubernetes manifests live in `k8s/base` (all long-running workloads plus the migrate Job) and `k8s/overlays/prod` (image tag pinning, Flux objects, KEDA and the ingest Job).
 
 Namespaces and workloads:
 
@@ -372,7 +372,7 @@ Swap now goes to compressed RAM first: `/dev/zram0` with priority 100, the `lzo-
 
 **Cluster view cost limits.** The stream is public, so its cost is bounded. Each api process runs one pod watch and one Redis poller and fans them out to every viewer, allows at most 100 streams (5 per client IP; over that, 503 or 429 with `Retry-After`), and ends each stream after at most 10 minutes with a `reconnect` event. The browser then reconnects, backs off after errors (up to 2 minutes) and keeps the last pod dots on screen.
 
-**NetworkPolicies.** k3s ships an embedded NetworkPolicy controller, and Glassbox uses it for both namespaces:
+**NetworkPolicies.** k3s ships an embedded NetworkPolicy controller, and this site uses it for both namespaces:
 
 - In `app`, a `default-deny-ingress` policy blocks all inbound traffic to every pod. A second policy, `api-from-traefik`, lets only Traefik pods from `kube-system` reach `api` on TCP 8000.
 - In `data`, `mysql-from-app` accepts TCP 3306 only from `app` pods labeled `api`, `retrieval-worker`, `migrate` or `ingest`.
@@ -384,7 +384,7 @@ Swap now goes to compressed RAM first: `/dev/zram0` with priority 100, the `lzo-
 
 ## Kubernetes rollouts: probes, migration gate and graceful shutdown
 
-Glassbox releases are tuned for a node with no spare memory. The owner chose a few seconds of downtime per release over running old and new pods side by side.
+This site's releases are tuned for a node with no spare memory. The owner chose a few seconds of downtime per release over running old and new pods side by side.
 
 **Rollout strategy.** Both `api` and `retrieval-worker` use `RollingUpdate` with `maxSurge: 0` and `maxUnavailable: 1`. A rollout never schedules an extra pod: the old pod stops before its replacement starts. With one api replica, the site is briefly unavailable during each release, for the time it takes the new pod to start and pass readiness (longer if a migration is running). When KEDA has scaled workers above one, replicas are replaced one at a time, so old-image and new-image workers briefly consume the same stream together.
 
@@ -398,7 +398,7 @@ Glassbox releases are tuned for a node with no spare memory. The owner chose a f
 
 ## Deployment pipeline: CI checks on pull requests and Terraform workflows
 
-Every Glassbox change reaches production through GitHub pull requests into `main`, which is branch-protected with required status checks.
+Every change to this site reaches production through GitHub pull requests into `main`, which is branch-protected with required status checks.
 
 **CI (`.github/workflows/ci.yml`).** Runs on every pull request and every push to `main`, with no trigger path filters, because a workflow skipped by a path filter never reports its required checks. Instead a small `changes` job decides: the test jobs skip themselves only when a change touches nothing but process notes (`project/**` other than `project/SNAPSHOT.md`, or Markdown files at the repository root). Changes under `docs/` always run the tests, because `docs/` is chatbot corpus. If the `changes` job fails, the tests run. Two test jobs:
 
@@ -441,7 +441,7 @@ After every successful release, and once a day, `.github/workflows/stream-check.
 
 ## AWS infrastructure with Terraform and the Cloudflare edge
 
-All Glassbox cloud resources are defined in Terraform under `infra/` and live in `us-east-1`, chosen for Bedrock model availability. Every resource is tagged `project = glassbox`.
+All of this site's cloud resources are defined in Terraform under `infra/` and live in `us-east-1`, chosen for Bedrock model availability. Every resource is tagged `project = glassbox`.
 
 **Terraform layout.**
 
@@ -460,7 +460,7 @@ All Glassbox cloud resources are defined in Terraform under `infra/` and live in
 
 ## Operations: push-button runbooks and GitHub environments
 
-**Push-button runbooks.** Glassbox incident actions are GitHub Actions workflows rather than hand-typed commands. Eleven "Ops · ..." workflows (Diagnose, Reboot node, Restart deployment, Flux suspend or resume, Flux reconcile, KEDA on or off, Warm-up CronJob suspend or resume, Apply zram, Reindex, List snapshots and Restore from snapshot) each show only their own inputs and call one reusable workflow, `.github/workflows/ops.yml`. Actions on the node run a fixed, Terraform-managed SSM Command document (`glassbox-ops-*`, ten of them, including a read-only `boot-id` check, plus the zram document) with inputs limited to an allowed list, so nothing can run on the node that was not reviewed in this repository; the generic "run any shell script" document is never used. Diagnose and List snapshots are read-only, need no approval, and redact their output because workflow logs in this public repository are public. Every other action waits for the owner to approve the protected `ops` GitHub environment, and runs a diagnose before and after. Reboot node is a plain EC2 API call, so it works even when the node is too sick to run commands, and it proves the reboot happened by waiting for the kernel's boot ID to change. Restore from snapshot is also an EC2 API call (see "Alarms, uptime probe and daily snapshots"). Reindex runs `ingest.run --reindex` once as a Kubernetes Job with the api's current image, and refuses while a release's ingest or rollout is still running. Only one runbook runs at a time, and timeouts are generous (SSM retries delivery for 10 minutes), because a swapping node is slow to answer. An action missing from the list becomes a new reviewed `glassbox-ops-*` document rather than a one-off command.
+**Push-button runbooks.** This site's incident actions are GitHub Actions workflows rather than hand-typed commands. Eleven "Ops · ..." workflows (Diagnose, Reboot node, Restart deployment, Flux suspend or resume, Flux reconcile, KEDA on or off, Warm-up CronJob suspend or resume, Apply zram, Reindex, List snapshots and Restore from snapshot) each show only their own inputs and call one reusable workflow, `.github/workflows/ops.yml`. Actions on the node run a fixed, Terraform-managed SSM Command document (`glassbox-ops-*`, ten of them, including a read-only `boot-id` check, plus the zram document) with inputs limited to an allowed list, so nothing can run on the node that was not reviewed in this repository; the generic "run any shell script" document is never used. Diagnose and List snapshots are read-only, need no approval, and redact their output because workflow logs in this public repository are public. Every other action waits for the owner to approve the protected `ops` GitHub environment, and runs a diagnose before and after. Reboot node is a plain EC2 API call, so it works even when the node is too sick to run commands, and it proves the reboot happened by waiting for the kernel's boot ID to change. Restore from snapshot is also an EC2 API call (see "Alarms, uptime probe and daily snapshots"). Reindex runs `ingest.run --reindex` once as a Kubernetes Job with the api's current image, and refuses while a release's ingest or rollout is still running. Only one runbook runs at a time, and timeouts are generous (SSM retries delivery for 10 minutes), because a swapping node is slow to answer. An action missing from the list becomes a new reviewed `glassbox-ops-*` document rather than a one-off command.
 
 **GitHub environments and roles.** Each kind of access has its own GitHub environment and IAM role, trusted through GitHub OIDC with no stored AWS keys: `ops-read` (no approval, `main` only) for `glassbox-ops-read`, which can run only the diagnose document and read alarm and snapshot state; `ops` (owner approval) for `glassbox-ops`, which can run the `glassbox-ops-*` documents and reboot the tagged instance; `bootstrap-plan` (no approval) for the read-only `glassbox-bootstrap-plan`; and `bootstrap` (owner approval, `main` only) for `glassbox-bootstrap`. The existing `terraform-plan`, `terraform-prod` and `release` environments cover the production Terraform root and image releases.
 
@@ -470,7 +470,7 @@ All Glassbox cloud resources are defined in Terraform under `infra/` and live in
 
 ## Observability: health endpoints, the trace, the query log and logs
 
-Glassbox keeps observability light because the 2 GiB node has little memory to spare. What exists today:
+This site keeps observability light because the 2 GiB node has little memory to spare. What exists today:
 
 **Health endpoints.** The FastAPI app exposes `GET /healthz`, which returns `{"status": "ok"}` whenever the process is serving and backs the startup and liveness probes. It also exposes `GET /readyz`, which opens a fresh MySQL connection to run `SELECT 1` and pings Redis, each with a 3-second connect timeout. `/readyz` returns `{"mysql": ..., "redis": ..., "ready": ...}` and responds with HTTP 503 when either dependency is down, so Kubernetes stops routing traffic to an api pod that cannot reach its data stores. `/readyz` is reachable publicly through Cloudflare, which gives a quick external check that the whole path, from edge to Traefik to API to MySQL and Redis, is up.
 
@@ -484,7 +484,7 @@ Glassbox keeps observability light because the 2 GiB node has little memory to s
 
 ## Observability: node diagnostics, evaluation and cost guardrails
 
-**Node diagnostics.** The Glassbox "Ops · Diagnose" workflow is the first step in any incident. It needs no approval and prints a redacted, time-bounded snapshot of the node into the workflow log: uptime, memory, swap and zram, memory, I/O and CPU pressure (PSI), the largest processes, node conditions, `kubectl top`, every pod, Deployment, CronJob and Job, Flux Kustomizations and HelmReleases, KEDA, the newest warning events, recent k3s error counts and kernel out-of-memory kills. It also prints the day's LLM budget and warm-up counters against their caps, the kill switch, corpus versions, today's query counts, CSP report counts, and the alarms, snapshots, restore tasks and whether the AWS budget stop is on from the AWS API, as counts and states only.
+**Node diagnostics.** This site's "Ops · Diagnose" workflow is the first step in any incident. It needs no approval and prints a redacted, time-bounded snapshot of the node into the workflow log: uptime, memory, swap and zram, memory, I/O and CPU pressure (PSI), the largest processes, node conditions, `kubectl top`, every pod, Deployment, CronJob and Job, Flux Kustomizations and HelmReleases, KEDA, the newest warning events, recent k3s error counts and kernel out-of-memory kills. It also prints the day's LLM budget and warm-up counters against their caps, the kill switch, corpus versions, today's query counts, CSP report counts, and the alarms, snapshots, restore tasks and whether the AWS budget stop is on from the AWS API, as counts and states only.
 
 **Retrieval evaluation.** `eval/run_eval.py` searches through the real Redis vector-search path at the worker's k of 8 and reports file-level recall and mean reciprocal rank, chunk-level recall (the retrieved chunk must contain a verbatim gold snippet) and noise (the share of test and plan chunks). It reads the 75-case golden set `eval/golden.yaml`, scoring the cases that name expected sources and carry no chat history, or the original 30 questions in `eval/questions.yaml`. It runs manually. The recorded baseline with real Titan embeddings, on the 30-question set, is recall@5 of about 0.87 and MRR of about 0.69. `eval/run_answers.py` grades generated answers against the golden set with free deterministic checks.
 
@@ -492,7 +492,7 @@ Glassbox keeps observability light because the 2 GiB node has little memory to s
 
 ## Local development and the fake provider
 
-Glassbox runs locally without AWS. `docker-compose.yml` starts MySQL 8.0, `redis/redis-stack-server` 7.2 and the API. The retrieval worker runs as a separate process (`python -m services.glassbox.worker.main`), and ingestion runs with `python -m services.glassbox.ingest.run` after `alembic upgrade head`.
+This site runs locally without AWS. `docker-compose.yml` starts MySQL 8.0, `redis/redis-stack-server` 7.2 and the API. The retrieval worker runs as a separate process (`python -m services.glassbox.worker.main`), and ingestion runs with `python -m services.glassbox.ingest.run` after `alembic upgrade head`.
 
 The provider layer (`services/glassbox/providers/`) is the seam that makes this work. `GLASSBOX_PROVIDER` selects `fake` (the default) or `bedrock`, and one factory returns both the embedding provider and the LLM provider, so embeddings always share one vector space. The fake embedding provider derives a deterministic 512-float vector from a SHA-256 hash of the text. The fake LLM streams a fixed placeholder reply and returns the follow-up unchanged as its rewrite. Neither makes network calls, so local development, the test suite and CI never spend money on Bedrock. The Bedrock adapters (`providers/bedrock.py`) use `boto3` with adaptive retries, call `InvokeModel` for Titan V2 embeddings (512 dimensions, normalized), and call `ConverseStream` for generation. Each provider exposes a `model_id` that is stored with every chunk and included in every cache key, so switching providers or models can never replay results from a different model.
 
@@ -513,9 +513,9 @@ The code is organized by service under `services/glassbox/`:
 
 Tests live in `services/tests/`. They cover the chunkers, caches, limits, kill switch, worker, SSE contract, conversation history, capacity gate, cluster stream, migrations gate, ingestion, the portfolio format and the personal-data guard. Integration tests use real MySQL and Redis with the fake provider.
 
-## What Glassbox costs to run: the monthly bill
+## What this site costs to run: the monthly bill
 
-Glassbox costs about $5 to $6 a month to run today and about $17 to $18 a month from 2027, when the EC2 node starts to be billed, plus Bedrock model usage. Approximate us-east-1 prices:
+This site costs about $5 to $6 a month to run today and about $17 to $18 a month from 2027, when the EC2 node starts to be billed, plus Bedrock model usage. Approximate us-east-1 prices:
 
 - EC2 `t4g.small` node, running 24/7: $0 through 2026, about $12.30 a month from 2027.
 - EBS 20 GB gp3 disk: about $1.60 a month.
@@ -526,12 +526,12 @@ Glassbox costs about $5 to $6 a month to run today and about $17 to $18 a month 
 
 Cached answers cost nothing. Spend stays bounded by the daily LLM cap, the per-IP rate limit, the semantic answer cache, the kill switch and a monthly AWS Budgets alert.
 
-## Design trade-offs and why Glassbox made them
+## Design trade-offs and why this site made them
 
 - **Single k3s node instead of EKS.** EKS charges for its control plane on top of the nodes. k3s is conformant Kubernetes, and the manifests use nothing k3s-specific beyond the `local-path` storage class, so they could move to EKS. The cost is no high availability: if the node fails, the site is down until it is rebuilt.
 - **In-cluster MySQL instead of RDS.** RDS would be a real monthly cost with no free-tier offset for this account. `documents` and `chunks` are a rebuildable index of Git-tracked content, so losing managed backups is low-risk. Only the `queries` log cannot be rebuilt.
 - **Redis for everything fast.** One redis-stack-server provides vector search, caches, the queue, pub/sub trace fan-out, rate limits and budget counters, instead of five separate services on a 2 GiB node.
-- **A queue that traffic does not need.** Real traffic could be served synchronously. The Redis Streams queue exists to demonstrate backpressure and queue-driven autoscaling, and it is what makes the stress test real. The docs say so openly.
+- **A queue that traffic does not need.** Real traffic could be served synchronously. The Redis Streams queue exists to demonstrate backpressure and queue-driven autoscaling, and it is what makes a real stress test possible. The docs say so openly.
 - **API embeds, worker retrieves.** The API computes the question embedding because the semantic answer cache needs the vector before deciding whether to enqueue. The worker receives a provider-neutral 512-float vector and never calls a model.
 - **Acknowledge-always worker.** The worker acknowledges every job, even on failure, and reports the error on the trace channel. The API's 30-second timeout covers lost jobs. A visitor retries a question, so redelivery logic would add complexity without benefit.
 - **Memory over zero downtime.** `maxSurge: 0` rollouts cost a few seconds of downtime per release but never need memory for two api pods at once.
@@ -548,9 +548,9 @@ Added on 2026-10-01 and applied through the Bootstrap and Terraform workflows; a
 
 ## Planned / not built yet
 
-Everything in this section is planned or proposed design. None of it is implemented in the running Glassbox system today.
+Everything in this section is planned or proposed design. None of it is implemented in this site's running system today.
 
-- **Google Drive and S3/SQS content pipeline (Milestone 4, `docs/DESIGN-003-ingestion.md`).** Not built. The Google Drive connector was dropped on 2026-10-01: About Basel content comes from a private GitHub repository instead, so Glassbox does not read Google Drive. The rest of the design is still unbuilt: Git connectors writing into an S3 raw zone, one SQS message per change, a KEDA ScaledJob ingestion worker, a dead-letter queue, nightly reconciliation between stages, and blue-green re-embedding. Today, ingestion reads files baked into the container image, as described in the ingestion pipeline sections.
+- **Google Drive and S3/SQS content pipeline (Milestone 4, `docs/DESIGN-003-ingestion.md`).** Not built. The Google Drive connector was dropped on 2026-10-01: About Basel content comes from a private GitHub repository instead, so this site does not read Google Drive. The rest of the design is still unbuilt: Git connectors writing into an S3 raw zone, one SQS message per change, a KEDA ScaledJob ingestion worker, a dead-letter queue, nightly reconciliation between stages, and blue-green re-embedding. Today, ingestion reads files baked into the container image, as described in the ingestion pipeline sections.
 - **Self-healing node recovery (Milestone 3, DD2).** Not built, and deferred on 2026-10-01 in favour of status-check alarms and daily snapshots (see "Alarms, uptime probe and daily snapshots"). The design replaces the standalone EC2 instance with a launch template and an Auto Scaling Group of exactly one instance across two public subnets, whose boot script re-attaches the Elastic IP. A terminated instance still needs a manual rebuild.
 - **Nightly ingestion CronJob.** Not built. Ingestion runs once per release, after the rollout.
 - **Deleting stale documents automatically.** Switched on. The ingest Job runs `GLASSBOX_INGEST_SWEEP=apply` and deletes documents whose files are gone or excluded, behind the guards in "Stale documents".

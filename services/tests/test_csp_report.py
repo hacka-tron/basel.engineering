@@ -97,6 +97,16 @@ def test_report_uri_report_is_accepted_and_logged_sanitized(redis, caplog):
     ]
 
 
+def test_a_single_safari_report_is_accepted(redis, caplog):
+    """WebKit posts one Reporting API object as application/csp-report, without a list."""
+    caplog.set_level(logging.WARNING, logger=LOGGER_NAME)
+    response = post(TestClient(app), REPORTING_API_BODY[0])
+    assert response.status_code == 204
+    assert csp_lines(caplog) == [
+        "csp-report-only violation directive=style-src-attr blocked=inline path=/"
+    ]
+
+
 def test_reporting_api_batch_is_accepted_and_only_csp_entries_logged(redis, caplog):
     caplog.set_level(logging.WARNING, logger=LOGGER_NAME)
     response = post(TestClient(app), REPORTING_API_BODY, "application/reports+json")
@@ -274,7 +284,8 @@ def test_oversize_lines_share_the_log_cap(redis, caplog, monkeypatch):
 
 @pytest.mark.parametrize(
     "body",
-    [b"not json", b"\xff\xfe", b"[]", b"{}", b'{"csp-report": "x"}', b"[1, 2]", b"null"],
+    [b"not json", b"\xff\xfe", b"[]", b"{}", b'{"csp-report": "x"}', b"[1, 2]", b"null"]
+    + [b'{"type": "deprecation", "body": {}}', b'{"type": "csp-violation", "body": "x"}'],
 )
 def test_invalid_reports_are_rejected(redis, caplog, body):
     caplog.set_level(logging.WARNING, logger=LOGGER_NAME)
