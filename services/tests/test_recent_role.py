@@ -263,6 +263,17 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "At Microsoft, I work on core Azure services.",
             "At Microsoft, I've worked on core Azure services.",
         ),
+        ("Yes, I use C# at Microsoft.", "Yes, I've used C# at Microsoft."),
+        (
+            "At Microsoft, I use Redis, and I'm currently leading a redesign.",
+            "At Microsoft, I've used Redis, and I've led a redesign.",
+        ),
+        (
+            "C# is my primary language at Microsoft.",
+            "C# has been my primary language at Microsoft.",
+        ),
+        ("I use Redis in this site.",) * 2,
+        ("At Google I use Redis.",) * 2,
     ],
 )
 def test_a_present_tense_that_only_needs_another_one_keeps_its_content(line, said, fixed):
