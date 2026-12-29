@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from services.glassbox import answer_log
 from services.glassbox.answer_checks import answer_check_failures
 from services.glassbox.answer_gate import AnswerGate
-from services.glassbox.answer_shape import shape_hint
+from services.glassbox.answer_shape import DEEP, answer_shape, shape_hint
 from services.glassbox.api.sse import frame, with_heartbeat
 from services.glassbox.cache.answer import AnswerCache, RedisAnswerCache
 from services.glassbox.cache.cacheability import uncacheable_reason
@@ -1424,6 +1424,9 @@ async def _stream(
         llm_model_id = llm_provider.model_id
         # The answer route is appended per answer (route_model_id, prompt v18).
         answer_model_id = f"{provider.model_id}|{llm_provider.model_id}|{_PROMPT_VERSION}"
+        # "Tell me about X" and "tell me more about X" are close enough to share an entry.
+        if answer_shape(request.question, request.corpus) == DEEP:
+            answer_model_id += "|deep"
         history = bounded_history(request.history)
         # DESIGN-002 §9.3: 0 = first question. Counts every prior user turn the client
         # sent (not just the retained window); the raw cap keeps it within TINYINT.

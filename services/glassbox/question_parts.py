@@ -90,6 +90,7 @@ def without_employer(text: str) -> str:
 _INTRO = re.compile(
     r"\W*(?:(?:hi|hey|hello|so|ok|and)\W+)*(?:"
     r"(?P<career>walk me through your (?:resume|cv|background|career)(?: \w+)?)"
+    r"|(?:sum up|summarize|describe) your(?:self| (?:background|career|experience))"
     r"|(?:can|could) you (?:tell me about|introduce) yourself|tell (?:me|us) (?:a (?:little|bit|"
     r"little bit) )?about (?:yourself|you)|introduce yourself(?: \w+){0,6}"
     r"|what (?:do|does) (?:you|u|basel) do(?: for (?:a living|work))?"

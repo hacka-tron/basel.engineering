@@ -127,47 +127,83 @@ def _project_use(name: str, chunks: list) -> str | None:
     )
 
 
-def _project_name(name: str, chunks: list) -> str | None:
-    """The personal project, by its heading, whose own text names a technology."""
-    return next(
-        (
-            match.group(0)
-            for chunk in chunks
-            if experience_of(chunk.source_path) == PERSONAL_PROJECT
-            and _project_use(name, [chunk])
-            and (match := _PROJECT_NAME.search(chunk.text))
-        ),
-        None,
-    )
+# Another spelling of the same thing. Any other word is looked for as the visitor typed it:
+# TECH_ALIASES also groups related things ("sql" holds MySQL and PostgreSQL), and the use of
+# one was told as the use of the other.
+_SAME = {
+    "postgres": r"postgres(?:ql)?",
+    "postgresql": r"postgres(?:ql)?",
+    "nodejs": r"node(?:\.| )?js",
+    "node.js": r"node(?:\.| )?js",
+    "node": r"node(?:\.| )?js",
+    ".net": r"(?:\.net|dotnet)",
+    "dotnet": r"(?:\.net|dotnet)",
+    "reactjs": "react",
+}
+_WHOLE_GROUP = {"kubernetes", "aws", "golang", "springboot"}
+
+
+def _uses(name: str, question: str, chunks: list) -> list[tuple[str, str]]:
+    """(source path, sentence) wherever the sources name the technology as asked."""
+    asked = find_technology(name, question).group(0)
+    same = _SAME.get(asked, re.escape(asked))
+    word = re.compile(rf"(?<![\w-]){same}(?![\w-])", re.IGNORECASE)
+    return [
+        (chunk.source_path, sentence.strip())
+        for chunk in chunks
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+|;\s", chunk.text)
+        if not sentence.startswith("#")
+        and (find_technology(name, sentence) if name in _WHOLE_GROUP else word.search(sentence))
+    ]
 
 
 def used_for(question: str, chunks: list) -> str:
-    """Where to start and end an answer about the one technology a question names: my use of
-    it at work, from one sentence of its source, then the name of a personal project.
-    "" when no retrieved employer file names it (``tech_hint`` covers personal use only)."""
-    names = _names(question)
-    if len(names) != 1:
+    """What to say about the one technology a question names, from one source sentence: my use
+    at work, else in a personal project, else only that I have used it. "" when no source
+    names anything like it, or ``tech_hint`` settles it."""
+    names, settled = _names(question), personal_only(chunks)
+    if len(names) != 1 or names[0] in settled:
         return ""
-    work = next(
+    name, at_work = names[0], PRODUCTION_QUESTION.search(question)
+    uses = _uses(name, question, chunks)
+    # Retrieval puts the best employer chunk for a named technology last.
+    # A sentence that also names a personal-only technology made the answer tie that to work,
+    # and answer_gate.py then replaced the answer.
+    clean = [use for use in uses if not any(find_technology(other, use[1]) for other in settled)]
+    work = [text for path, text in reversed(clean) if experience_of(path) == PROFESSIONAL]
+    # The skills file ties some to an employer in a sentence of their own.
+    work += [t for path, t in clean if path == SKILLS_SOURCE and _WORK.search(t.casefold())]
+    project = next(
         (
-            sentence
-            # Retrieval puts the best employer chunk for a named technology last.
-            for chunk in reversed(chunks)
-            if experience_of(chunk.source_path) == PROFESSIONAL
-            for sentence in _SENTENCE.split(chunk.text)
-            if find_technology(names[0], sentence) and not sentence.startswith("#")
+            (match.group(0), text)
+            for path, text in sorted(uses, key=lambda use: use not in clean)
+            if experience_of(path) == PERSONAL_PROJECT
+            for chunk in chunks
+            if text in chunk.text and (match := _PROJECT_NAME.search(chunk.text))
         ),
         None,
     )
-    if not work:
-        return ""
-    hint = f" Start with my use at work, only from this: {work}"
-    # Only the name: with the project's sentence, which names other technologies too, the
-    # answer tied those to work and answer_gate.py replaced it.
-    project = _project_name(names[0], chunks)
-    if project and not PRODUCTION_QUESTION.search(question):
-        hint += f" Then add only that I also use it in my personal project {project}."
-    return hint
+    if work:
+        hint = f" Start with my use at work, only from this: {work[0]}"
+        if project and not at_work:
+            hint += f" Then add only that I also use it in my personal project {project[0]}."
+        return hint
+    if project:
+        first = "Say first that I have not used it at work. " if at_work else ""
+        if project[1] not in [text for _, text in clean]:
+            return f" {first}Say only that I use it in my personal project {project[0]}."
+        return (
+            f" {first}Say how I used it in my personal project {project[0]}, only from this, and "
+            f"name no employer: {project[1]}"
+        )
+    if uses:
+        return (
+            " The sources only list it, so say in one sentence that I have used it, and name no "
+            "employer or project."
+        )
+    if any(find_technology(name, chunk.text) for chunk in chunks):
+        return " No source names it, so do not claim it and name nothing similar instead."
+    return ""
 
 
 def _listed(name: str, chunks: list) -> str | None:

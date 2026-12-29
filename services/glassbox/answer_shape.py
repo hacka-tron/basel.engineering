@@ -21,7 +21,8 @@ SYSTEM = "system"
 DEEP = "deep"
 
 _DEEP = re.compile(
-    r"\b(?:in (?:more |full |great )?(?:detail|depth)|(?:more|full|technical) details?|deep(?:er)?"
+    r"\b(?:in (?:more |full |great )?(?:detail|depth)|(?:more|full|technical) details?"
+    r"|deeper|go deep|deep dive"
     r"|step[- ]by[- ]step|walk me through|elaborate|tell me more)\b",
     re.IGNORECASE,
 )
@@ -33,6 +34,14 @@ _LIST = re.compile(
     re.IGNORECASE,
 )
 
+# "Would you take a <kind of> role?": the model said yes to any kind. Where and on what terms
+# ("remote", "contract") are other questions.
+_ROLE = re.compile(
+    r"\b(?:take|consider|open to|interested in|join|want)(?: (?!remote|hybrid|on-?site|contract"
+    r"|freelance|part-time|relocat|leav|your\b)[\w-]+){0,5} (?:roles?|positions?|jobs?)\b",
+    re.IGNORECASE,
+)
+_WANTED = re.compile(r"\b(?:looking for|open to)\b.*\broles\b|\broles work for me\b", re.IGNORECASE)
 # "What's your favorite <thing>?", "your strongest <thing>?"
 _FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
 
@@ -66,9 +75,9 @@ _HINTS = {
         "employer or project, name only what a source ties to it."
     ),
     DEEP: (
-        "This asks for detail. Explain it in four to six short sentences, in my own everyday "
-        "words, never a sentence copied from a source, with the exact names, numbers and limits "
-        "the sources give for it."
+        "This asks for detail. Explain it in three to five short sentences, at most 100 words, "
+        "in my own everyday words, never a sentence copied from a source, with the exact names, "
+        "numbers and limits the sources give for it."
     ),
 }
 
@@ -97,6 +106,23 @@ def _unnamed_favorite(question: str, chunks: list | tuple) -> str:
     return "" if any(named.search(chunk.text) for chunk in chunks) else f"{kind} {thing}"
 
 
+def _wanted_roles(chunks: list | tuple) -> str:
+    """The source sentences on the kinds of role I want, as the only ground for a yes."""
+    wanted = dict.fromkeys(
+        sentence.strip()
+        for chunk in chunks
+        if chunk.source_path == "private/bio.md"
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", chunk.text)
+        if _WANTED.search(sentence) and not sentence.startswith("#")
+    )
+    if not wanted:
+        return ""
+    return (
+        " Do not start with yes or no. Say which kinds of role I want, all of them and only from "
+        f"this: {' '.join(wanted)}"
+    )
+
+
 def shape_hint(
     question: str,
     corpus: str | None = None,
@@ -111,8 +137,10 @@ def shape_hint(
     elif corpus == "about_me" and asks_for_intro(question):
         hint += (
             " Start with my current job title and employer, then say in a few words where I "
-            "worked before."
+            "worked before, then one single result with its number, and stop."
         )
+    if corpus == "about_me" and _ROLE.search(standalone or question):
+        hint += _wanted_roles(chunks)
     if missing := _unnamed_favorite(standalone or question, chunks):
         # A short, direct answer was "Redis is my favorite <thing>", which no source says.
         hint += f" No source names a {missing}, so claim none: say which ones I like or have used."

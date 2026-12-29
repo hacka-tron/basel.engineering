@@ -414,7 +414,8 @@ _ALIAS_PATTERNS = {
 # Spellings with punctuation, matched in the lowercased question.
 _EXTRA_SPELLINGS = {
     "csharp": re.compile(r"(?<![\w-])c#|(?<![\w-])\.net(?![\w-])"),
-    "javascript": re.compile(r"(?<![\w-])node(?:\.?js)(?![\w-])"),
+    # "Have you used Node?": the bare word only at the end, "node" is also a server.
+    "javascript": re.compile(r"(?<![\w-])node(?:\.?js(?![\w-])|(?=\W*$))"),
     "react": re.compile(r"(?<![\w-])react-native(?![\w-])"),
     "kubernetes": re.compile(r"(?<![\w-])kube(?![\w-])"),
     "aws": re.compile(r"(?<![\w-])amazon web services(?![\w-])"),
