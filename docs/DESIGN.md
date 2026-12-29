@@ -1,4 +1,4 @@
-# Glassbox: Design Document
+# This site: design document
 
 *A RAG portfolio site that shows its work.*
 
@@ -7,15 +7,15 @@
 | **Status** | Living design, mostly built and live. Each unbuilt part says so in its heading or line. |
 | **Owner** | Basel |
 | **Last updated** | 2026-10-01 |
-| **Working name** | Glassbox (placeholder, rename freely) |
+| **Name** | No product name; the docs say "this site" (§19) |
 
 ---
 
 ## 1. Summary
 
-Glassbox is a single-page website with a chatbot that answers questions about two things: **Basel** (work history, projects, skills) and **the system itself** (its Terraform, Kubernetes manifests, source code and design decisions). Every answer is grounded in retrieved documents and cites its sources.
+This site is a single-page website with a chatbot that answers questions about two things: **Basel** (work history, projects, skills) and **the system itself** (its Terraform, Kubernetes manifests, source code and design decisions). Every answer is grounded in retrieved documents and cites its sources.
 
-The differentiator is that the machinery is the design. Next to the chat, a live architecture diagram lights up as each request moves through the system: edge, API, cache, queue, worker, vector search, database, LLM. Each node shows real timings and cache hit/miss status. A "Stress test" button in the footer floods the retrieval queue so visitors can watch Kubernetes scale worker pods in real time.
+The differentiator is that the machinery is the design. Next to the chat, a live architecture diagram lights up as each request moves through the system: edge, API, cache, queue, worker, vector search, database, LLM. Each node shows real timings and cache hit/miss status. A "Stress test" button in the footer was built to flood the retrieval queue so visitors can watch Kubernetes scale worker pods. That autoscaling is switched off right now (§9.4), so the button plays a simulation.
 
 Recruiters get a polished, memorable demo. Engineers get a working, inspectable system where every technology on the resume has a real job.
 
@@ -28,7 +28,7 @@ Recruiters get a polished, memorable demo. Engineers get a working, inspectable 
 - **G1. First impression.** A recruiter understands what the site is and gets a good answer within 10 seconds of landing, on desktop or phone.
 - **G2. Verifiable depth.** A technical reviewer can confirm genuine use of RAG, MySQL, Redis, Kubernetes, Terraform and AWS, both in the UI and in the repo.
 - **G3. No decorative tech.** Every component has a job it would plausibly have in a real system. Where something is oversized for current traffic, the doc says so and says why it exists.
-- **G4. Bounded cost.** Baseline run cost around $30 to $40/month, fully covered by AWS credits for roughly six months, with hard guardrails on LLM spend.
+- **G4. Bounded cost.** Baseline run cost of about $5 to $6 a month while the EC2 trial lasts and about $17 to $18 after it (§14), covered by AWS credits for now, with hard guardrails on LLM spend.
 - **G5. Reproducible.** From an empty AWS account, `terraform apply` plus a GitOps sync brings up the whole system. `terraform destroy` removes it.
 
 ### Non-goals
@@ -187,7 +187,7 @@ KEDA is installed but suspended since the 2026-09-30 memory incident (its Flux K
 | Cloudflare | DNS, TLS termination, edge proxy in front of the EC2 node; fronts both the static frontend and the API | Free; also proxies the apex domain natively, which CloudFront + Route 53 doesn't do as simply |
 | GitHub Actions + Flux | CI, image builds, GitOps deploys without exposing the cluster API | Pull-based deploys suit a single public node |
 
-A job queue is more than this traffic needs. It exists to demonstrate backpressure and autoscaling, and it is the thing that makes the stress test real. Say this plainly if asked in an interview.
+A job queue is more than this traffic needs. It exists to demonstrate backpressure and autoscaling, and it is the thing that makes a real stress test possible. Say this plainly if asked in an interview.
 
 ---
 
@@ -221,7 +221,7 @@ A job queue is more than this traffic needs. It exists to demonstrate backpressu
 ### 6.3 Retrieval worker
 
 - Same codebase and image as the API, different entrypoint (`python -m services.glassbox.worker.main`).
-- Consumes `retrieval:questions` (visitors' questions), then `retrieval:jobs` (stress-test jobs), with `XREADGROUP` (group `workers`, one message per stream at a time), acks with `XACK` after publishing results.
+- Consumes `retrieval:questions` (visitors' questions), then `retrieval:jobs` (stress-test jobs), with `XREADGROUP` (group `workers`, one message per stream at a time), acks with `XACK` after publishing results. `XACK` leaves a job on its stream, so every ten minutes, while no job waits, the worker deletes jobs older than an hour.
 - Steps: embed (cached) then hybrid search in Redis (a KNN vector query and a BM25 full-text query, 20 candidates each, filtered by corpus and embedding-model tag, merged by reciprocal rank fusion with k=10; RAG plan phase 8) then load chunk text from the chunk cache or MySQL then publish. About This System keeps 8 chunks, at most 3 per file, always including the vector leg's top 4 (its BM25 pool is 10); About Basel keeps 8, at most 2 per file, with one slot each for the best work and personal-project chunk naming the technology in a "have you used X?" question (`retrieval/search.py`, `RETRIEVAL_CONFIGS`).
 - Not built: a score threshold or a reranker (DESIGN-005 §3.3: skipped on cost).
 - Emits `stage` events for each step to `trace:{request_id}`.
@@ -243,7 +243,7 @@ A job queue is more than this traffic needs. It exists to demonstrate backpressu
   - Python/TypeScript: one chunk per top-level function or class.
   - Every chunk keeps `source_path`, `start_line`, `end_line`, and its Redis hash a `kind` tag from the path: `doc` (Markdown, About Basel, portfolio), `code` (Python/TypeScript), `infra` (Terraform), `manifest` (YAML) or `test`.
 - **Incremental:** skips documents only when both `content_hash` and the selected embedding model identity are unchanged (one query per run loads every document's hash and chunk models). A changed document's old Redis keys are deleted before its MySQL commit and the new ones written after it, never inside the transaction. Records an `ingestion_runs` row. Bumps the corpus version in Redis on success (invalidates the retrieval cache; cached answers are checked against their own source chunks instead, see 7.3).
-- **Stale documents:** after a complete scan, documents whose files are gone or now excluded (per corpus and embedding model) are logged by default (`GLASSBOX_INGEST_SWEEP=report`) and deleted with `GLASSBOX_INGEST_SWEEP=apply` (production's setting since the corpus-scope change) or `--sweep`. Guards: no sweep when a corpus scan found zero files, when a source directory with indexed documents produced no files, or when more than 30% of its documents would go (at most 2 are always allowed; `--force-sweep` overrides the directory and fraction guards only). `--dry-run` lists without writing; `--clear --corpus X [--model M] [--yes]` wipes one corpus and model for a clean re-ingest (also removing orphan Redis chunk keys with no MySQL row). The sweep's outcome is stored in `ingestion_runs.notes`. Details: `docs/architecture/deep-dive.md`, "Stale documents: report-only sweep and the --clear command".
+- **Stale documents:** after a complete scan, documents whose files are gone or now excluded (per corpus and embedding model) are logged by default (`GLASSBOX_INGEST_SWEEP=report`) and deleted with `GLASSBOX_INGEST_SWEEP=apply` (production's setting since the corpus-scope change) or `--sweep`. Guards: no sweep when a corpus scan found zero files, when a source directory with indexed documents produced no files, or when more than 30% of its documents would go (at most 2 are always allowed; `--force-sweep` overrides the directory and fraction guards only). `--dry-run` lists without writing; `--clear --corpus X [--model M] [--yes]` wipes one corpus and model for a clean re-ingest (also removing orphan Redis chunk keys with no MySQL row). The sweep's outcome is stored in `ingestion_runs.notes`. Details: `docs/architecture/deep-dive.md`, "Stale documents: the sweep and the --clear command".
 
 ### 6.5 Redis
 
@@ -341,7 +341,7 @@ CREATE TABLE queries (
 
 The schema above is the result of Alembic revisions `0001` to `0008` (`services/glassbox/db/migrations/versions/`). Schema migrations are managed with Alembic and run by the `migrate` Kubernetes Job (`alembic upgrade head`). The `api` and `retrieval-worker` pods each have a `wait-for-migrations` initContainer that blocks, read-only, until the database's Alembic revision equals the image's head, so new code never starts against an older schema (it fails after 5 minutes with a clear log line rather than hanging).
 
-Privacy: questions and answers are logged without IP addresses or any client identity, with emails, phone numbers and government IDs masked, and rows are deleted after 90 days (DESIGN-005 §5.6). Rate limiting uses a salted hash of the IP held only in Redis with a TTL.
+Privacy: questions and answers are logged without IP addresses or any client identity, with emails, phone numbers and government IDs masked, and rows are deleted after 90 days (DESIGN-005 §5.6). The job queue in Redis masks the question the same way and drops it after about an hour. Rate limiting uses a salted hash of the IP held only in Redis with a TTL.
 
 ### 7.2 Redis key map
 
@@ -353,8 +353,8 @@ Privacy: questions and answers are logged without IP addresses or any client ide
 | `chunktxt:{id}` | hash | Chunk text/metadata cache (avoids MySQL round trip) | 1 day |
 | `idx:answers:v2` over `ans2:{corpus}:{id}` | Vector index + hashes | Semantic answer cache (question vector, answer, citations, and `sources`: each source chunk id with its `content_sha`); corpus and model identity are TAG filters. Not keyed by corpus version: each read checks every source chunk still holds the same `content_sha` (7.3) | 24 hours |
 | `corpus:ver:{corpus}` | integer | Corpus version; invalidates the retrieval cache | none |
-| `retrieval:questions` (group `workers`) | Stream | Visitors' questions, read first | trimmed with `MAXLEN ~ 10000` |
-| `retrieval:jobs` (group `workers`) | Stream | Stress-test jobs; also questions until a worker has created `retrieval:questions` | trimmed with `MAXLEN ~ 10000` |
+| `retrieval:questions` (group `workers`) | Stream | Visitors' questions, read first | trimmed with `MAXLEN ~ 10000`, and to the last hour every ten minutes while no job waits |
+| `retrieval:jobs` (group `workers`) | Stream | Stress-test jobs; also questions until a worker has created `retrieval:questions` | trimmed with `MAXLEN ~ 10000`, and to the last hour every ten minutes while no job waits |
 | `trace:{request_id}` | pub/sub channel | Trace events worker to API | n/a |
 | `seq:{request_id}` | counter | Shared event sequence for API and worker | refreshed to 5 minutes on each event |
 | `rl:{ip_hash}` | token bucket | 20 questions per 10 minutes per IP | 10 minutes |
@@ -726,7 +726,7 @@ That trade-off is acceptable here specifically because `documents`/`chunks` are 
 **Privacy: the personal-data guard.** The owner's rule (2026-10-01): never leak the phone number or any similar detail from the resume, now that About Basel content is moving to a private repo of the owner's own notes. One detector (`services/glassbox/privacy.py`, regular expressions, no model) is used in two layers.
 
 - **Ingest time, every `about_me` and `portfolio` document** (the private repo's `private/...` files, and `corpus/portfolio/*.md`, whose write-ups might quote a client's details): detected spans are replaced with `[redacted]` before chunking, so the stored chunk text, the embeddings, the title and the public retrieval snippets never hold them. Categories: phone numbers (North American formats with or without +1, parentheses, dots, spaces or hyphens; international numbers with a leading +; national numbers with a trunk 0; any number right after a word like "call", "phone" or "tel"), email addresses other than the public `baselmabdelrahman@gmail.com`, street addresses (best effort: number plus street suffix, PO boxes, US state plus ZIP, UK postcodes), dates of birth (a date after "born", "DOB", "date of birth" or "birthday") and government IDs (SSN-like `123-45-6789`, or an SSN, passport or licence number after its label). The LinkedIn and GitHub links already on the site are allowed. Matching runs on a same-length copy with fullwidth digits and other compatibility characters folded (NFKC) and every dash variant turned into a hyphen, so en/em dashes, minus signs, slashes and fullwidth digits don't hide a number. Dates, versions, percentages, years and IP ranges are not phone numbers (tested). Logs name the document and the per-category counts, never the value. Categories listed in `GLASSBOX_PII_QUARANTINE` skip the whole document instead (production: `gov_id`), and its last good version keeps serving. The guard version is part of each guarded document's content hash, so changing the rules re-scans every document once. Portfolio files are also checked in CI: a file the guard would redact fails the check, because the site shows those files as written.
-- **Answer time, every generated answer:** phone numbers and government IDs are masked before a token is streamed. A phone number can arrive split across tokens ("614", " 555", "-0100"), so the stream masker holds back only the trailing run of digits, spaces and `+()-.` characters and releases it once a token ends the run; prose goes out with at most one token of delay, and masking costs a regular-expression pass over a few dozen characters per token. Matching sees the last 40 characters already sent, so a labelled ID ("SSN: 123 45 6789") is still recognised. A run longer than 64 characters is released from its head. An answer that needed masking is never written to the answer cache (`answer_pii_masked` in the query log's timings), the cache refuses any answer that still holds such a number, and a cached answer is masked again on the way out.
+- **Answer time, every generated answer:** phone numbers and government IDs are masked before a token is streamed. A phone number can arrive split across tokens ("614", " 555", "-0100"), so the stream masker holds back only the trailing run of digits, spaces and `+()-.` characters and releases it once a token ends the run; prose goes out with at most one token of delay, and masking costs a regular-expression pass over a few dozen characters per token. Matching sees the last 40 characters already sent, so a labelled ID ("SSN: 123 45 6789") is still recognised. A run longer than 64 characters is released from its head. An answer that needed masking is never written to the answer cache (`answer_pii_masked` in the query log's timings), the cache refuses any answer that still holds such a number, and a cached answer is masked again on the way out. The cache also refuses an answer holding an email address that is neither the public contact address nor in its retrieved sources, though the visitor still sees the answer unchanged.
 
 The detector is not a general PII classifier: names are not detected (the corpus is about a named person on purpose), and addresses outside the US and UK formats are best effort. It is a backstop, not a licence to put private details in the private repo.
 
@@ -752,7 +752,7 @@ It is a plain ASGI middleware that adds headers to the response start and passes
 - `frame-ancestors` is left out of the Report-Only header: browsers ignore it there. The enforced header above already carries it.
 - An audit of the production build in headless Chrome (desktop and an emulated iPhone; a question, a diagram click, the stress test and Contact) produced zero violations. A deliberate inline script, inline style attribute, `data:` image and cross-origin `fetch` each produced a violation in the page. **`report-uri` delivery was verified:** with a policy carrying only `report-uri`, all four reports reached `/api/csp-report` and were logged sanitized. **`report-to` delivery was not verified:** with the shipped policy, Chrome queued the four reports for the `csp` endpoint and attempted delivery, but none reached the plain-HTTP localhost server within 75 seconds. Its body format is covered by unit tests; delivery is checked on the live HTTPS site before enforcing (`project/BACKLOG.md`).
 
-**Report endpoint.** `POST /api/csp-report` (`services/glassbox/api/csp_report.py`) accepts both report formats: `application/csp-report` (`report-uri`, Firefox and Safari) and `application/reports+json` (`report-to`, Chromium). It is public, so it is built so it can't be used to flood the logs or store anything. It writes nothing to MySQL; the only Redis write is the visitor's rate-limit bucket. Each visitor (IP hash, IPv6 /64) gets 30 reports per 10 minutes, using the shared token bucket under its own `rl:csp` key, so reports never spend the visitor's question budget. Bodies are capped at 8 KiB, checked against the declared length and again while reading; an oversized body (for example a large Chromium batch) is dropped with one `oversize` line, and a client that disconnects mid-body is dropped silently. There is no app-level read timeout: a slow sender is bounded by Traefik's and Cloudflare's timeouts and by the rate limit, which is checked before the body is read. At most 5 reports per request are read, and each API process logs at most 30 lines a minute, with one summary line for the rest (written when the next report arrives, not on a timer). Each line holds three sanitized fields: `csp-report-only violation directive=<name> blocked=<origin or keyword> path=<document path>`. Query strings, fragments, full URLs, code samples, user agents, IPs and IP hashes are never logged; anything malformed becomes `other`. The endpoint answers 204, or 413, 400, 415 or 429. **Ops · Diagnose** counts these lines (violations, oversize drops, log-cap summaries) and lists them by directive and blocked origin for the last 24 hours. Enforcing the policy (renaming the header) waits for a week of clean reports (`project/BACKLOG.md`).
+**Report endpoint.** `POST /api/csp-report` (`services/glassbox/api/csp_report.py`) accepts both report formats: `application/csp-report` (`report-uri`, Firefox and Safari, where Safari sends one report in the newer shape) and `application/reports+json` (`report-to`, Chromium). It is public, so it is built so it can't be used to flood the logs or store anything. It writes nothing to MySQL; the only Redis write is the visitor's rate-limit bucket. Each visitor (IP hash, IPv6 /64) gets 30 reports per 10 minutes, using the shared token bucket under its own `rl:csp` key, so reports never spend the visitor's question budget. Bodies are capped at 8 KiB, checked against the declared length and again while reading; an oversized body (for example a large Chromium batch) is dropped with one `oversize` line, and a client that disconnects mid-body is dropped silently. There is no app-level read timeout: a slow sender is bounded by Traefik's and Cloudflare's timeouts and by the rate limit, which is checked before the body is read. At most 5 reports per request are read, and each API process logs at most 30 lines a minute, with one summary line for the rest (written when the next report arrives, not on a timer). Each line holds three sanitized fields: `csp-report-only violation directive=<name> blocked=<origin or keyword> path=<document path>`. Query strings, fragments, full URLs, code samples, user agents, IPs and IP hashes are never logged; anything malformed becomes `other`. The endpoint answers 204, or 413, 400, 415 or 429. **Ops · Diagnose** counts these lines (violations, oversize drops, log-cap summaries) and lists them by directive and blocked origin for the last 24 hours. Enforcing the policy (renaming the header) waits for a week of clean reports (`project/BACKLOG.md`).
 
 ---
 
@@ -838,7 +838,7 @@ Approximate on-demand us-east-1 prices; verify in the AWS Pricing Calculator bef
 
 - **Unit tests:** chunkers (per file type), cache key construction and versioning, rate limiter, trace event ordering.
 - **Integration tests:** MySQL + Redis (service containers in CI, Docker Compose locally) with fake providers; full ask flow end to end, asserting the SSE event sequence.
-- **Answer eval (manual, no paid run yet):** `eval/golden.yaml` (75 cases in six categories: facts, planned/live status, unanswerable, multi-turn and injection), free deterministic graders (`eval/graders.py`) and `eval/run_answers.py`. Dataset validation and grader tests run in CI.
+- **Answer eval (manual, paid runs before each prompt change):** `eval/golden.yaml` (146 cases on 2026-12-28: facts, planned/live status, unanswerable, multi-turn and injection), free deterministic graders (`eval/graders.py`) and `eval/run_answers.py`. Dataset validation and grader tests run in CI.
 - **Retrieval eval (run by hand):** `eval/run_eval.py` reads `eval/golden.yaml` (falling back to `eval/questions.yaml` if it is missing) with the source paths, and optionally the gold text snippets, that should be retrieved. It searches at the production k=8 and reports file-level **recall@5** and **MRR** (kept for continuity), recall@8 and MRR@8, chunk-level recall@8 and MRR@8 (a retrieved chunk from an expected source contains a gold snippet), and **noise@8** (the share of retrieved chunks from `services/tests/` or `docs/superpowers/plans/`), overall, per corpus and per category. A run fails against the stored baseline if the question set changed, recall@5 drops more than 5 points, chunk-level recall@8 drops at all, or noise@8 rises more than 5 points. The unit tests for its metric math and a fake-provider end-to-end run are in CI. This is the RAG equivalent of a regression test and a strong interview talking point.
   - Not built yet: a free, lexical-only variant of the retrieval eval in CI (DESIGN-005 §5.4, RAG quality plan phase 9).
 - **Load test (not built yet, DD1 Phase 7):** k6 or Locust script against a staging run to measure p50/p95 latency and confirm the KEDA scale-up time.
@@ -853,7 +853,7 @@ Approximate on-demand us-east-1 prices; verify in the AWS Pricing Calculator bef
 glassbox/
   docs/DESIGN.md              # this doc, plus DESIGN-002/003/004/005 and architecture/deep-dive.md
   project/                    # CLAUDE.md, SNAPSHOT.md, BACKLOG.md, status/, MOBILE_DESIGN.md
-  README.md                  # live link, what Glassbox is, request flow, code map
+  README.md                  # live link, what this site is, request flow, code map
   frontend/
     src/
       architecture.ts        # node IDs/positions (not ingested, see 6.1)
@@ -949,7 +949,7 @@ Fill in the numbers after Phase 7; don't claim them before they're measured. Non
 | Custom domain | — | Resolved: `basel.engineering`, already owned, DNS on Cloudflare |
 | Database hosting | RDS vs. in-cluster MySQL | Resolved: in-cluster MySQL (§10.5) — this account doesn't get RDS's classic Free Tier, and `documents`/`chunks` are a rebuildable index of git-tracked content, so the trade-off (no managed backups) is low-risk here |
 | Account plan | Free vs. Paid | Paid if the site must stay up past six months |
-| Name | Glassbox or other | Owner's call |
+| Name | A product name or none | Resolved 2026-12-28: no product name. The docs say "this site"; folder names and other identifiers stay as they are |
 
 ---
 

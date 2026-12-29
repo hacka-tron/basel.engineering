@@ -83,13 +83,20 @@ _HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*\s*$", re.MULTILINE)
 
 
 INGEST_LOCK_KEY = "ingest:lock"
-# Longer than any ingest run so far; if a run outlives it, the lock just expires.
+# A full Titan ingest can take about 45 minutes, so an ingest renews the lock as it goes
+# (``renew_ingest_lock``); after a hard kill it expires this long after the last renewal.
 INGEST_LOCK_TTL_MS = 30 * 60 * 1000
 # Exit status of ``--reindex`` when another run holds ``ingest:lock`` (EX_TEMPFAIL).
 REINDEX_LOCKED_OUT = 75
 _RELEASE_LOCK = """
 if redis.call('GET', KEYS[1]) == ARGV[1] then
   return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+_RENEW_LOCK = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('PEXPIRE', KEYS[1], ARGV[2])
 end
 return 0
 """
@@ -104,9 +111,14 @@ _LOCKED_OUT_OUTCOME = {
 
 @asynccontextmanager
 async def ingest_lock(redis_client, mode: str = "ingest"):
-    """Hold ``ingest:lock`` for one ingest or reindex; yields False if another holds it."""
+    """Hold ``ingest:lock`` for one run; yields its token, or None if another holds it."""
     token = uuid.uuid4().hex
-    acquired = await redis_client.set(INGEST_LOCK_KEY, token, nx=True, px=INGEST_LOCK_TTL_MS)
+    try:
+        acquired = await redis_client.set(INGEST_LOCK_KEY, token, nx=True, px=INGEST_LOCK_TTL_MS)
+    except asyncio.CancelledError:
+        # SIGTERM during the round trip: Redis may have set the key already.
+        await redis_client.eval(_RELEASE_LOCK, 1, INGEST_LOCK_KEY, token)
+        raise
     if not acquired:
         message = (
             f"!!! ANOTHER INGEST OR REINDEX HOLDS {INGEST_LOCK_KEY}; this {mode} did nothing "
@@ -115,13 +127,21 @@ async def ingest_lock(redis_client, mode: str = "ingest"):
         LOGGER.error(message)
         print(message)
         print(message, file=sys.stderr)
-        yield False
+        yield None
         return
     try:
-        yield True
+        yield token
     finally:
         # Token-checked: never delete a lock that expired and was taken by another run.
         await redis_client.eval(_RELEASE_LOCK, 1, INGEST_LOCK_KEY, token)
+
+
+async def renew_ingest_lock(redis_client, token: str) -> None:
+    """Restart the lock's expiry; raises if it is no longer this run's."""
+    if not await redis_client.eval(_RENEW_LOCK, 1, INGEST_LOCK_KEY, token, INGEST_LOCK_TTL_MS):
+        raise RuntimeError(
+            f"lost {INGEST_LOCK_KEY} mid-run; another run may be writing, so this one stops"
+        )
 
 
 @dataclass
@@ -270,10 +290,12 @@ async def ingest(
     if redis_client is None:
         redis_client = redis.from_url(os.environ["REDIS_URL"])
     try:
-        async with ingest_lock(redis_client) as acquired:
-            if not acquired:
+        async with ingest_lock(redis_client) as token:
+            if not token:
                 return RunResult(locked_out=True)
-            return await _ingest(root, engine, redis_client, sweep, sweep_max_fraction, force_sweep)
+            return await _ingest(
+                root, engine, redis_client, token, sweep, sweep_max_fraction, force_sweep
+            )
     finally:
         if own_redis:
             await redis_client.aclose()
@@ -285,6 +307,7 @@ async def _ingest(
     root: Path,
     engine: Engine,
     redis_client,
+    lock_token: str,
     sweep: str,
     sweep_max_fraction: float,
     force_sweep: bool,
@@ -348,6 +371,9 @@ async def _ingest(
                 result.errors[source.source_path] = str(exc)
                 LOGGER.warning("Skipped %s: %s", source.source_path, exc)
                 continue
+            finally:
+                # Embedding is the slow part, also when it fails after its retries.
+                await renew_ingest_lock(redis_client, lock_token)
             await write_document(
                 sessions,
                 redis_client,
@@ -362,6 +388,7 @@ async def _ingest(
             result.docs_changed += 1
             result.chunks_written += len(chunks)
         # Reached only when the scan walked every file without raising.
+        await renew_ingest_lock(redis_client, lock_token)
         result.sweep = await run_sweep(
             engine,
             redis_client,

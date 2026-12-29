@@ -1,4 +1,4 @@
-# Glassbox Terraform bootstrap
+# Terraform bootstrap for this site
 
 Creates the S3 Terraform state bucket, the GitHub Actions OIDC provider, and
 three roles: `glassbox-ci` (production apply, trusts the protected
