@@ -187,6 +187,8 @@ CLAIMS = [
     "I recently left my job at Microsoft.",
     "I'm leaving Microsoft for a bigger challenge.",
     "I'm leaving my current job for a bigger challenge.",
+    "I'm still at my most recent job, which I started in July 2024.",
+    "I'm currently in my last role.",
     "I no longer work at Microsoft.",
     "I'm no longer at Microsoft.",
     "I'm not at Microsoft anymore.",
@@ -299,3 +301,25 @@ def test_the_technology_check_still_reads_a_sentence_with_a_new_tense(line):
     assert check_answer("Your stack?", chunks, "about_me", said) == (
         "At Microsoft, I've used Azure, and Kusto."
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Do you still work at Microsoft?",
+        "Are you still at Microsoft?",
+        "Are you currently employed?",
+    ],
+)
+def test_a_cached_answer_is_never_looked_up_for_it(harness, line, question):  # noqa: F811
+    class CachedYes:
+        lookups = puts = 0
+
+        async def get(self, *args):
+            self.lookups += 1
+            return {"answer": "Yes, I still work there.", "citations": [], "chunks": []}
+
+    harness["cache"], harness["llm"] = CachedYes(), ScriptedLLM("Yes.")
+    stream = events(harness["post"](question=question, history=None, corpus="about_me"))
+    assert [data["text"] for name, data in stream if name == "token"] == [LINE]
+    assert harness["cache"].lookups == 0 and not harness["embedder"].texts
