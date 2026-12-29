@@ -59,6 +59,7 @@ from services.glassbox.providers.base import (
     is_exact_abstention,
 )
 from services.glassbox.question_parts import looks_multi_part, search_query
+from services.glassbox.recent_role import is_role_status_question, recent_role_reply
 from services.glassbox.small_talk import pick_line
 from services.glassbox.sources_line import strip_sources_lines
 
@@ -205,6 +206,10 @@ async def run_case(
             answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
         elif is_privacy_question(case["question"]):
             answer, tokens_in, tokens_out = PRIVACY_REPLY, 0, 0
+        elif recent_role_reply() and is_role_status_question(
+            case["question"], [turn.content for turn in history]
+        ):
+            answer, tokens_in, tokens_out = recent_role_reply(), 0, 0
         elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0

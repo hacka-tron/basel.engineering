@@ -67,6 +67,7 @@ from services.glassbox.question_parts import (
     split_prompt,
     without_employer,
 )
+from services.glassbox.recent_role import is_role_status_question, recent_role_reply
 from services.glassbox.retrieval.search import (
     RETRIEVAL_MODE,
     named_technologies,
@@ -169,8 +170,7 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v28 (owner, 2026-12-29): a short private fact sheet (services/glassbox/fact_sheet.py) stands
 # in every strict About Basel prompt: my part in each piece of work, and where I used each
 # skill. The retrieved chunks are never complete, so the model called work I contributed to
-# mine, and named an employer for a tool the notes only list (#294, #301). Role wording stays
-# true over time: "most recently", in the hints and the search as well.
+# mine, and named an employer for a tool the notes only list (#294, #301).
 _PROMPT_VERSION = "v28"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
@@ -1424,6 +1424,10 @@ async def _stream(
             fixed_reply, reply_kind = IDENTITY_REPLY, "identity_reply"
         elif is_privacy_question(request.question):
             fixed_reply, reply_kind = PRIVACY_REPLY, "privacy_reply"
+        elif is_role_status_question(
+            request.question, [message.content for message in request.history]
+        ):
+            fixed_reply, reply_kind = recent_role_reply(), "recent_role_reply"
         if fixed_reply:
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)
@@ -1460,6 +1464,9 @@ async def _stream(
         # "Tell me about X" and "tell me more about X" are close enough to share an entry.
         if answer_shape(request.question, request.corpus) == DEEP:
             answer_model_id += "|deep"
+        if recent_role_reply():
+            # Answers cached before the check on the latest role are not replayed.
+            answer_model_id += "|role"
         history = bounded_history(request.history)
         # DESIGN-002 §9.3: 0 = first question. Counts every prior user turn the client
         # sent (not just the retained window); the raw cap keeps it within TINYINT.
@@ -1778,13 +1785,13 @@ async def _stream(
                 async for part in parts:
                     received_output = True
                     safe = gate.push(masker.push(codename.push(sources_lines.push(part))))
-                    if safe and intent_task and not gate.identity_replaced:
+                    if safe and intent_task and not gate.ended:
                         if await read_intent() in EARLY_KINDS:
                             break
                     if safe:
                         response_parts.append(safe)
                         yield token_frame(safe)
-                    if gate.identity_replaced:
+                    if gate.ended:
                         break
             except ContentFilteredError:
                 # The provider's own filter stopped the answer (seen on injection
@@ -1836,7 +1843,7 @@ async def _stream(
         if gate.corrections:
             timings["tech_answer_corrected"] = gate.corrections
         small_talk = None
-        if not response_parts and not gate.identity_replaced:
+        if not response_parts and not gate.ended:
             # Nothing was sent yet, so a fixed line can still go out instead.
             if intent_task or (is_exact_abstention(tail) and not names_project(retrieval_query)):
                 kind = await read_intent()
@@ -1875,9 +1882,9 @@ async def _stream(
             # Cached, a story the intent call would have stopped reaches everyone for a day.
             timings["intent_missing"] = 1
             cache_skip = cache_skip or "intent_missing"
-        if gate.identity_replaced:
-            timings["identity_replaced"] = 1
-            cache_skip = cache_skip or "identity"
+        if gate.ended:
+            timings[gate.ended] = 1
+            cache_skip = cache_skip or gate.ended
         if content_filtered:
             timings["content_filtered"] = 1
             cache_skip = cache_skip or "content_filtered"

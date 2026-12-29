@@ -109,6 +109,9 @@ CASUAL_CATEGORY = "Casual & personal"
 # sets; any `few_shot: true` item of the category fills a short set.
 PLAYFUL_EXAMPLE_IDS = ("rec-playful-love", "rec-playful-marry")
 PLAYFUL_CATEGORY = "Playful & off-topic"
+# Not an example: the line the code sends when a visitor asks whether the latest role is
+# still on (recent_role.py).
+RECENT_ROLE_ID = "rec-recent-role"
 _LIMITS = {
     "strict": len(STRICT_EXAMPLE_IDS),
     "casual": len(CASUAL_EXAMPLE_IDS),
@@ -138,6 +141,7 @@ class ExampleSet:
     strict: tuple[Example, ...]
     casual: tuple[Example, ...]
     playful: tuple[Example, ...] = ()
+    recent_role: str = ""
 
 
 EMPTY = ExampleSet(source="placeholder", strict=(), casual=())
@@ -197,7 +201,14 @@ def select_examples(data: object) -> ExampleSet:
     if not strict and not casual:
         return EMPTY
     playful = pick("playful", PLAYFUL_EXAMPLE_IDS)
-    return ExampleSet(source="approved", strict=strict, casual=casual, playful=playful)
+    recent = approved.get(RECENT_ROLE_ID)
+    return ExampleSet(
+        source="approved",
+        strict=strict,
+        casual=casual,
+        playful=playful,
+        recent_role=recent[1].answer if recent else "",
+    )
 
 
 def load_examples(path: Path | None = None) -> ExampleSet:

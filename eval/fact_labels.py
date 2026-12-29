@@ -40,7 +40,7 @@ PARTS = {
     "contributed to": r"contributed|contributing",
     "onboarded": r"onboarded",
     "mentored": r"mentored",
-    "wrote": r"wrote|authored|Java libraries that call",
+    "wrote": r"wrote|authored",
     "rewrote": r"rewrote",
     "extended": r"extended",
     "integrated": r"integrated",

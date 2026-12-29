@@ -147,8 +147,6 @@ _SAME = {
 }
 # Places of the sheet that name no project.
 _UNNAMED = {"personal projects": "in personal projects", "school": "at school"}
-# "Acme (a redesign in progress, my part is not noted)": what it was for, on the fact sheet.
-_NOTE = re.compile(r"\(([^,)]+)")
 _NOT_AT_WORK = "Say first that I have not used it at work. "
 _WHOLE_GROUP = {"kubernetes", "aws", "golang", "springboot"}
 
@@ -195,7 +193,7 @@ def _on_sheet(name: str, question: str, chunks: list) -> str | None:
 
 def _split_places(places: str) -> tuple[list[str], list[str]]:
     """The employers and the personal projects among the places of a fact sheet line."""
-    names = re.sub(r" \([^)]*\)", "", places).split(", ") if places else []
+    names = places.split(", ") if places else []
     jobs = [name for name in names if _WORK.search(name.casefold())]
     return jobs, [name for name in names if name not in jobs]
 
@@ -224,9 +222,19 @@ def _uses(name: str, question: str, chunks: list) -> list[tuple[str, str]]:
     ]
 
 
+# A question about one kind of skill: the whole list for a place would be recited.
+_KIND = re.compile(
+    r"\b(?:languages?|databases?|data ?stores?|test(?:s|ing)?|frameworks?|librar(?:y|ies)|cloud|"
+    r"front[ -]?end|back[ -]?end|infrastructure|monitoring|messaging|apis?|ci|devops)\b",
+    re.IGNORECASE,
+)
+
+
 def used_at(question: str, chunks: list) -> str:
     """For "what did you use at X?": what the fact sheet places at each X the question names.
     Without it the model filled the list from the lines around them."""
+    if _KIND.search(question):
+        return ""
     there: dict[str, list[str]] = {}
     for chunk in chunks:
         if chunk.source_path == SHEET_SOURCE:
@@ -235,8 +243,7 @@ def used_at(question: str, chunks: list) -> str:
                     if re.search(rf"(?<!\w){re.escape(place)}(?!\w)", question, re.IGNORECASE):
                         there.setdefault(place, []).append(skill)
     return "".join(
-        f" At {place} I used only these: {', '.join(skills)}. Name the ones the question asks for "
-        "and nothing outside this list."
+        f" At {place} I used these: {', '.join(skills)}. Name the ones that fit the question."
         for place, skills in there.items()
     )
 
@@ -290,12 +297,6 @@ def used_for(question: str, chunks: list) -> str:
     )
     places = _on_sheet(name, question, chunks)
     jobs, projects = _split_places(places or "")
-    if note := _NOTE.search(places or ""):
-        # The notes leave my part open here, and the model filled it in ("I am redesigning ...").
-        return (
-            " Say only this, in one sentence, and claim no part in it: I have used it "
-            f"{_spoken(places)}, for {note[1]}."
-        )
     if work:
         hint = f" Start with my use at work, only from this: {work[0]}"
         # The sheet names the right project where a retrieved one may only look similar.
@@ -411,34 +412,72 @@ def _ties_to_work(name: str, sentence: str) -> bool:
 _LIST_END = re.compile(r";|\u2014|\b(?:but|while|where|and I|before that|in (?:earlier|my))\b")
 
 
-def placed(chunks: list, sentence: str) -> str:
-    """``sentence`` without the skills that the fact sheet has, but not at its employer (#294).
+# "I used X at Acme", "At Acme, I used X", "I've used X in my personal project Foo": one skill
+# and one place, nothing else before them.
+_USED = r"(?:I(?:['’]ve| have)? (?:also )?(?:used?|worked with|work with))"
+_PROJECT = r"(?:my |the |a )?(?:(?:personal|side) )?(?:project )?"
 
-    Only for "At Acme I used A, B and C" and "My stack at Acme was ...", the usual mistake, and
-    only an item of that list: the rest of the sentence stays as it is.
-    """
-    skills = {
-        skill: _split_places(places)[0]
+
+def _skill_places(chunks: list) -> dict[str, list[str]]:
+    """Skill -> its places on the fact sheet, none for a skill listed without one."""
+    return {
+        skill: places.split(", ") if places else []
         for chunk in chunks
         if chunk.source_path == SHEET_SOURCE
         for skill, places in skill_places(chunk.text).items()
     }
-    employer = next(
-        (
-            job
-            for job in {job for jobs in skills.values() for job in jobs}
-            if re.match(
-                rf"\W*(?:yes\b\W*)?(?:my (?:[\w-]+ ){{0,3}})?at {re.escape(job)}\b", sentence, re.I
-            )
-        ),
-        None,
+
+
+def _word(name: str) -> str:
+    return rf"(?<![\w.-]){re.escape(name)}(?![\w#+-])"
+
+
+def _supported(skill: str, place: str, chunks: list) -> bool:
+    """True when a retrieved source names both: a sentence of the skills file, else a part."""
+    return any(
+        re.search(_word(skill), text, re.I) and re.search(_word(place), text, re.I)
+        for chunk in chunks
+        if chunk.source_path != SHEET_SOURCE
+        for text in (
+            _SENTENCE.split(chunk.text) if chunk.source_path == SKILLS_SOURCE else [chunk.text]
+        )
     )
+
+
+def placed(chunks: list, sentence: str) -> str:
+    """``sentence`` without a skill told at a place where the fact sheet doesn't have it (#294).
+
+    Two forms only. "At Acme I used A, B and C" and "My stack at Acme was ..." lose the item.
+    "I used A at Acme", with one skill and one place, becomes where the sheet has A.
+    """
+    skills = _skill_places(chunks)
+    known = {place for places in skills.values() for place in places if place not in _UNNAMED}
+    named = [place for place in known if re.search(_word(place), sentence)]
+    if len(named) != 1 or _NEGATED.search(sentence.casefold()):
+        return sentence
+    place = named[0]
+    for skill, places in skills.items():
+        one, there = _word(skill), rf"(?:at|in|for|on) {_PROJECT}{re.escape(place)}"
+        alone = rf"{_ITEM_END}(?!, \S+,| and [A-Z])"
+        claim = rf"\W*(?:yes\b\W*)?(?:{_USED} {one} {there}|{there},? {_USED} {one}{alone})"
+        if (
+            places
+            and place not in places
+            and re.match(claim, sentence, re.I)
+            and not _supported(skill, place, chunks)
+        ):
+            yes = "Yes, " if _YES.match(sentence) else ""
+            return f"{yes}I used {skill} {_spoken(', '.join(places))}."
+    if place not in _split_places(", ".join(known))[0]:
+        return sentence
     end = _LIST_END.search(sentence)
     head, rest = (sentence[: end.start()], sentence[end.start() :]) if end else (sentence, "")
-    if not employer or _PERSONAL.search(head.casefold()) or _NEGATED.search(head.casefold()):
+    if _PERSONAL.search(head.casefold()) or not re.match(
+        rf"\W*(?:yes\b\W*)?(?:my (?:[\w-]+ ){{0,3}})?at {re.escape(place)}\b", head, re.I
+    ):
         return sentence
-    for skill, jobs in skills.items():
-        if employer not in jobs and re.search(rf"(?<![\w-]){re.escape(skill)}(?![\w#+-])", head):
+    for skill, places in skills.items():
+        if place not in places and re.search(_word(skill), head):
             head = _without_item(re.escape(skill), head) or head
     return head + rest
 

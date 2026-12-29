@@ -94,3 +94,26 @@ def skill_places(sheet: str) -> dict[str, str]:
             else:
                 places.update(dict.fromkeys(match["skills"].split(", "), match["places"]))
     return places
+
+
+def _plain(line: str) -> str:
+    return " ".join(re.findall(r"[\w.+#/]+", line.casefold()))
+
+
+@lru_cache(maxsize=4)
+def _listing(sheet: str) -> frozenset[str]:
+    """The lines nobody says in an answer: the headings, and the skill lists with their places."""
+    lines, in_skills = set(), False
+    for line in sheet.splitlines():
+        if line.startswith("#"):
+            in_skills = bool(_SKILLS_HEADING.match(line))
+            lines |= {_plain(line), _plain(line.lstrip("# "))} if len(line.split()) > 3 else set()
+        elif in_skills and _SKILL_LINE.match(line):
+            lines.add(_plain(line))
+    return frozenset(lines)
+
+
+def recites_sheet(text: str) -> bool:
+    """True when a line of the text is a heading or a skill line of the sheet."""
+    listing = _listing(get_sheet())
+    return any(_plain(line) in listing for line in text.splitlines())

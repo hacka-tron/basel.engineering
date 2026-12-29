@@ -6,18 +6,21 @@ A streamed claim can't be taken back, so text is held until its sentence is comp
   ``IDENTITY_REPLY`` and ends the answer, in every corpus;
 * a claim that the visitor's messages are not kept (``chat_privacy.py``) becomes
   ``PRIVACY_REPLY``, in every corpus;
+* a claim that the latest role is still on, or over (``recent_role.py``), becomes the owner's
+  approved line, in every corpus;
 * on About Basel, a claim that a personal-only technology was used at work is corrected
-  (``tech_facts.py``), a skill that the fact sheet places elsewhere leaves a list about one
-  employer (prompt v28), and a technology of the question that the answer never named is
-  added at the end. Every other sentence is sent as the model wrote it.
+  (``tech_facts.py``), a skill told at a place where the fact sheet doesn't have it is put right,
+  a line of the sheet itself ends the answer (prompt v28), and a technology of the question
+  that the answer never named is added at the end. Every other sentence is sent as the model wrote it.
 """
 
 import re
 
 from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy
-from services.glassbox.fact_sheet import with_sheet
+from services.glassbox.fact_sheet import recites_sheet, with_sheet
 from services.glassbox.identity import IDENTITY_REPLY, false_identity
-from services.glassbox.providers.base import is_exact_abstention
+from services.glassbox.providers.base import ABSTENTION_ANSWER, is_exact_abstention
+from services.glassbox.recent_role import checked_role
 from services.glassbox.tech_facts import corrected, placed, skipped
 
 _SENTENCE_END = re.compile(
@@ -38,7 +41,8 @@ class AnswerGate:
         self._sent = ""
         # Text of the unfinished sentence (the API logs it when the visitor stops).
         self.held = ""
-        self.identity_replaced = False
+        # Why a fixed line ended the answer early, "" while it runs.
+        self.ended = ""
         self.corrections = 0
         self._after_fact = False
 
@@ -55,7 +59,7 @@ class AnswerGate:
     def flush(self) -> str:
         out, self.held = self._check(self.held), ""
         answer = self._sent
-        if not self._about_me or not answer.strip() or self.identity_replaced:
+        if not self._about_me or not answer.strip() or self.ended:
             return out
         added = "" if is_exact_abstention(answer) else skipped(self._question, self._chunks, answer)
         if added:
@@ -64,17 +68,25 @@ class AnswerGate:
         return out
 
     def _check(self, sentence: str) -> str:
-        if self.identity_replaced or not sentence:
+        if self.ended or not sentence:
             return ""
+        body = sentence.rstrip()
+        space = sentence[len(body) :]
+        role = checked_role(self._question, self._sent, body)
         if false_identity(sentence):
-            self.identity_replaced = True
+            self.ended = "identity_replaced"
             sentence = IDENTITY_REPLY
         elif false_privacy(sentence):
             self.corrections += 1
-            space = sentence[len(sentence.rstrip()) :]
             sentence = "" if PRIVACY_REPLY in self._sent else PRIVACY_REPLY + space
+        elif role != body:
+            self.corrections += 1
+            sentence = "" if role in self._sent else role + space
+        elif self._about_me and recites_sheet(sentence):
+            # The sheet is for answers, not a page to read out (prompt v28).
+            self.ended = "sheet_recited"
+            sentence = ABSTENTION_ANSWER
         elif self._about_me:
-            body = sentence.rstrip()
             fixed = corrected(self._question, self._chunks, body, first=not self._sent.strip())
             if fixed == body:
                 fixed = placed(self._chunks, body)

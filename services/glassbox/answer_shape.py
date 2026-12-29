@@ -125,21 +125,6 @@ def _wanted_roles(chunks: list | tuple) -> str:
     )
 
 
-# "Where do you work now?": the sources give roles with their start, and are not updated daily.
-_TODAY = re.compile(
-    r"\b(?:current(?:ly)?|still|now(?:adays)?|these days|at the moment|today|right now|presently)\b"
-    r"[^.?!]*\b(?:work\w*(?! on\b)|jobs?|roles?|positions?|titles?|employ\w*|company|team|at)\b"
-    r"|\b(?:work\w*(?! on\b)|jobs?|roles?|positions?|employ\w*|at)\b[^.?!]*"
-    r"\b(?:currently|now(?:adays)?|these days|at the moment|today|right now|presently)\b"
-    r"|\bwh(?:ere|o)\b[^.?!]*\bdo you work\b(?! on\b)|\bdo you do (?:at|for work)\b",
-    re.IGNORECASE,
-)
-_MOST_RECENT = (
-    " The sources give my most recent role, not today's status. Start with \"Most recently I've "
-    'been", not with yes or no, and claim nothing about today.'
-)
-
-
 def shape_hint(
     question: str,
     corpus: str | None = None,
@@ -161,8 +146,6 @@ def shape_hint(
             "worked before, then one single result with its number, and stop."
         )
     asked = standalone or question
-    if corpus == "about_me" and _TODAY.search(asked):
-        hint += _MOST_RECENT
     if corpus == "about_me" and _ROLE.search(asked) and not _PAST.search(asked):
         hint += _wanted_roles(chunks)
     if missing := _unnamed_favorite(asked, chunks):
