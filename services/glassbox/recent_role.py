@@ -113,7 +113,7 @@ _DONE = {
 _DOING = re.compile(
     rf"\bI(?:['’]m| am)?(?: (?:currently|still|now|also|mainly))* ({'|'.join(_DONE)})\b"
 )
-_IS_MY = re.compile(r"\b(?P<it>\w+)(?: is|['’]s) (?=my (?:primary|main)\b)")
+_IS_MY = re.compile(r"(?<=\S)(?: is|['’]s) (?=my (?:primary|main)\b)")
 
 
 def _claims(there: bool) -> re.Pattern:
@@ -213,5 +213,5 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
         return reply
     if not any(name["latest"] for name in _EMPLOYER.finditer(worded)):
         return worded
-    worded = _IS_MY.sub(r"\g<it> has been ", worded)
+    worded = _IS_MY.sub(" has been ", worded)
     return _DOING.sub(lambda match: f"I've {_DONE[match[1]]}", worded)
