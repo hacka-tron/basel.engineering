@@ -164,8 +164,8 @@ _BARE = re.compile(
     r"(?:n['’]t| not)?(?: still)?)?\W*$",
     re.IGNORECASE,
 )
-_LEAVING_JOB = re.compile(
-    rf"{_I}(?:['’]m| am| is|['’]s) (?:leaving|quitting) my (?:[\w-]+ ){{0,2}}{_JOB}\b",
+_MY_JOB = re.compile(
+    rf"{_I}(?:['’]m| am| is|['’]s) (?:leaving|quitting|(?:still|currently) (?:at|in|with|on)) my (?:[\w-]+ ){{0,2}}{_JOB}\b",
     re.IGNORECASE,
 )
 
@@ -208,7 +208,7 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
     asked = there and _STATUS.search(" ".join(re.findall(r"\w+", question.casefold())))
     if (
         (_CLAIM_THERE if there else _CLAIM).search(worded)
-        or _LEAVING_JOB.search(worded)
+        or _MY_JOB.search(worded)
         or (asked and _BARE.search(worded))
     ):
         return reply
