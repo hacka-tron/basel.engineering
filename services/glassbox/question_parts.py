@@ -35,13 +35,14 @@ _JOINED_QUESTION = re.compile(
 _LIST_MARKER = re.compile(r"^\s*(?:[-*•]|\(?\d+[.)])\s*")
 
 
-# "Why are you leaving <the current employer>?": Nova Lite repeats the question's words, and the
+# "Why are you leaving <an employer>?": Nova Lite repeats the question's words, and the
 # owner's reason for leaving names no company (card #285). A product ("leave Azure DevOps for
 # GitHub Actions") is not the employer.
 _LEAVING_EMPLOYER = re.compile(
     r"\b(leav(?:e|ing)|quit(?:ting)?|mov(?:e|ing) (?:on|away) from) (?:(?:your|my|his) )?"
     r"(?:(?:current )?(?:job|role|position)(?: as an? [\w ]{1,30}?)? (?:at|with) )?"
-    r"(?:(?:microsoft|msft)\b(?! (?:teams|office|365))|azure(?=\s*(?:[?.!,]|and\b|$)))",
+    r"(?:(?:microsoft|msft)\b(?! (?:teams|office|365))|azure(?=\s*(?:[?.!,]|and\b|$))"
+    r"|current (?:job|role|position|company|employer|team)\b)",
     re.IGNORECASE,
 )
 
@@ -81,8 +82,8 @@ def parse_parts(raw: str) -> list[str]:
 
 
 def without_employer(text: str) -> str:
-    """The visitor's words, with "leaving <employer>" worded as "leaving your current job"."""
-    return _LEAVING_EMPLOYER.sub(r"\1 your current job", text)
+    """The visitor's words, with "leaving <employer>" worded as "leaving your most recent job"."""
+    return _LEAVING_EMPLOYER.sub(r"\1 your most recent job", text)
 
 
 # "What do you do?" shares no words with the files about my job, so the search found side
@@ -106,13 +107,13 @@ def asks_for_intro(question: str) -> bool:
 
 
 def search_query(question: str, corpus: str) -> str:
-    """What to search for: the question, or for "tell me about yourself" the current job."""
+    """What to search for: the question, or for "tell me about yourself" the most recent job."""
     match = _INTRO.fullmatch(question) if corpus == "about_me" else None
     if not match:
         return question
     if match["career"]:
-        return "What is Basel's career path, from his current role to his earlier jobs?"
-    return "Who is Basel, and what is his current role?"
+        return "What is Basel's career path, from his most recent role to his earlier jobs?"
+    return "Who is Basel, and what is his most recent role?"
 
 
 def parts_hint(parts: list[str] | None) -> str:

@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # The words that state a part. A new part needs its words here, so none is taken on trust.
 PARTS = {
     "led": r"led|technical lead",
-    "lead": r"lead",
+    "have led": r"lead|led",
     "designed": r"designed|architected|architectural decision",
     "built": r"built|implemented|wrote",
     # Less than all of it, or one of two: never shortened to "built" or "designed".
@@ -54,7 +54,7 @@ PARTS = {
     "drove": r"drove",
     "runs": r"operate",
     # What a skills list or a description of the work says was used.
-    "used": r"used?|is my primary language|shows up in|central to|hold|running|comes from",
+    "used": r"used?|(?:is|has been) my primary language|shows up in|central to|hold|running|comes from",
 }
 # "- At Acme I designed and built the parser. [f01]"
 _PART = "|".join(sorted(PARTS, key=len, reverse=True))

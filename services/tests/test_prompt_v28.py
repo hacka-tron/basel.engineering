@@ -339,3 +339,26 @@ def test_a_line_of_the_sheet_without_backing_is_reported(tmp_path, old, new, pro
     found = check(private, tmp_path)
     assert any(problem in line for line in found), found
     assert main([str(private), str(tmp_path)]) == 1
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What's your current role?",
+        "Where do you work now?",
+        "Where do you work?",
+        "Do you still work at Acme?",
+        "Are you currently employed?",
+        "What do you do at Acme?",
+    ],
+)
+def test_a_question_about_today_gets_the_most_recent_role(sheet, question):
+    assert "Most recently I've been" in _ending(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["What did you do at Google?", "Do you know Java?", "What are you working on right now?"],
+)
+def test_other_questions_get_no_line_about_today(sheet, question):
+    assert "Most recently I've been" not in _ending(question)

@@ -153,14 +153,14 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # answer prompts are v24's; a follow-up that is only thanks or a greeting is not rewritten.
 # v26 (owner, 2026-12-28): a question about fitting a job is answered with the work, and
 # refused only for a job outside software (services/glassbox/role_fit.py), and a question
-# about leaving the current job is put without the employer's name (question_parts.py).
+# about leaving a job is put without the employer's name (question_parts.py).
 # v27 (owner, 2026-12-28: "overly verbose", "too technical when it doesn't need to be"): the
 # long answers were source paragraphs copied whole. The last lines of the strict prompt now
 # say what kind of answer the question wants (services/glassbox/answer_shape.py): plain by
 # default, more for About This System, a list or "in detail". It asks for no numbers, no "own
 # words" and no most impressive fact, because each made the model invent. A question about
 # one technology starts with the sentence on its use at work (tech_facts.used_for), and "what
-# do you do?" searches for the current job (question_parts.search_query). A question about
+# do you do?" searches for the most recent job (question_parts.search_query). A question about
 # what happens to the visitor's messages gets a fixed reply (chat_privacy.py). Gone: the sentence
 # count, and "every fact, number, name [...] must still be in the answer, exactly as the
 # sources give it". Kept after ablation, because without them the model credited one
@@ -169,7 +169,8 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v28 (owner, 2026-12-29): a short private fact sheet (services/glassbox/fact_sheet.py) stands
 # in every strict About Basel prompt: my part in each piece of work, and where I used each
 # skill. The retrieved chunks are never complete, so the model called work I contributed to
-# mine, and named an employer for a tool the notes only list (#294, #301).
+# mine, and named an employer for a tool the notes only list (#294, #301). Role wording stays
+# true over time: "most recently", in the hints and the search as well.
 _PROMPT_VERSION = "v28"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
@@ -718,7 +719,7 @@ _FACT_SHEET_INTRO = (
     "is right about what my part was and where: say led, designed, built, set up or contributed "
     "only as it does, and name an employer or project for a skill only as it does. Each line "
     "stands alone: never join it to a number, result or place of another line or source. Never "
-    "recite the sheet.\n"
+    'recite the sheet. Give my latest role as "most recently I\'ve been", with no word on today.\n'
 )
 
 
