@@ -246,7 +246,7 @@ Redis structures and keys:
 - **`ret:{corpus}:v{version}:{sha256}`**: the retrieval cache. 1-hour TTL.
 - **`chunktxt:{chunk_id}`**: the chunk text cache. 1-day TTL.
 - **`corpus:ver:{corpus}`**: the corpus version counter that invalidates the retrieval cache.
-- **`retrieval:questions`** and **`retrieval:jobs`**: the Redis Stream job queues for visitors' questions and for stress-test jobs, with consumer group `workers`, each trimmed to about 10,000 entries. Workers read questions first. KEDA reads the lag on `retrieval:jobs` to autoscale workers.
+- **`retrieval:questions`** and **`retrieval:jobs`**: the Redis Stream job queues for visitors' questions and for stress-test jobs, with consumer group `workers`, each trimmed to about 10,000 entries, and to the last hour every ten minutes. Personal data is masked. Workers read questions first. KEDA reads the lag on `retrieval:jobs` to autoscale workers.
 - **`trace:{request_id}`**: the pub/sub channel carrying worker trace events back to the API.
 - **`seq:{request_id}`**: the shared trace sequence counter, refreshed to 5 minutes on each event.
 - **`lock:answer:{sha256}`**: a 15-second lock that stops duplicate LLM calls for concurrent identical first questions.
