@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from services.glassbox import answer_log
+from services.glassbox.answer_gate import check_answer
 from services.glassbox.answer_shape import (
     DEEP,
     LIST,
@@ -17,7 +18,7 @@ from services.glassbox.answer_shape import (
     shape_hint,
 )
 from services.glassbox.api.ask import CASUAL_ROUTE, STRICT_ROUTE, WorkerChunk, _prompt
-from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
+from services.glassbox.chat_privacy import PRIVACY_REPLY, false_privacy, is_privacy_question
 from services.glassbox.db.models import Query
 from services.glassbox.question_parts import parts_hint, search_query
 from services.glassbox.role_fit import role_fit_hint
@@ -218,6 +219,43 @@ def test_other_questions_are_not_privacy_questions(question):
     assert not is_privacy_question(question)
 
 
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "I don't store what you type here.",
+        "I do not keep a record of our conversation.",
+        "I don't store any personal data.",
+        "I don't share your data with anyone.",
+        "Your messages are not stored server-side.",
+        "Nothing about conversations is stored server-side beyond the anonymous query log.",
+        "They are not stored server-side beyond the query log.",
+        "Yes, this chat is private.",
+        "No, only you can read what you write in this chat.",
+    ],
+)
+@pytest.mark.parametrize("corpus", ["about_me", "about_system"])
+def test_a_false_privacy_claim_is_replaced_once(corpus, claim):
+    answer = check_answer("anything", [], corpus, f"{claim} {claim} I use a small model.")
+    assert answer == f"{PRIVACY_REPLY} I use a small model."
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        PRIVACY_REPLY,
+        "Refusals and empty answers are never cached or stored.",
+        "The log holds no IP address, and the salted hash is never stored in MySQL.",
+        "I built a private gateway that never logs secrets.",
+        "Conversations are saved in your browser.",
+        "I kept the conversation going with the team.",
+        "Goal Buddy does not store passwords.",
+    ],
+)
+def test_other_sentences_about_storage_stay(sentence):
+    assert not any(false_privacy(part) for part in sentence.split(". "))
+    assert check_answer("anything", [], "about_system", sentence) == sentence
+
+
 def test_the_privacy_reply_is_what_the_code_does():
     assert f"{answer_log.DEFAULT_RETENTION_DAYS} days" in PRIVACY_REPLY
     for private in ("a@example.com", "614-555-0100"):
@@ -238,6 +276,8 @@ def test_the_privacy_reply_is_what_the_code_does():
         "deep ",
         "hi ",
         "do you store what i type in the ",
+        "nothing about ",
+        "your data not stored ",
     ],
 )
 def test_a_crafted_long_message_is_checked_quickly(words):
@@ -246,4 +286,5 @@ def test_a_crafted_long_message_is_checked_quickly(words):
     shape_hint(question, "about_system", CHUNKS)
     search_query(question, "about_me")
     is_privacy_question(question)
+    false_privacy(question)
     assert time.perf_counter() - start < 0.05

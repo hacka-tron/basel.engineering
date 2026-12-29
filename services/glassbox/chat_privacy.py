@@ -3,7 +3,9 @@
 The model answered "Do you store what I type here?" with "I don't store what you type",
 which is false (``answer_log.py`` keeps questions and answers). On About Basel no source
 covers it at all, so neither the prompt nor the docs can make that answer certain. A
-message that only asks this gets ``PRIVACY_REPLY`` from code, without an LLM call.
+message that only asks this gets ``PRIVACY_REPLY`` from code, without an LLM call. In any
+other answer, a sentence that claims the opposite becomes the same reply
+(:func:`false_privacy`, applied by ``answer_gate.py``).
 """
 
 import re
@@ -52,3 +54,26 @@ _PRIVACY = re.compile(
 def is_privacy_question(question: str) -> bool:
     """True when the whole message only asks what happens to the visitor's own messages."""
     return every_sentence_matches(_PRIVACY, question)
+
+
+_YOURS = (
+    r"(?:your (?:\w+ )?(?:chats?|messages?|questions?|conversations?|data|info|information|inputs?)"
+    r"|what you (?:type|write|say|ask|send|enter)"
+    r"|(?:any )?(?:personal|visitor|user) (?:data|info\w*)"
+    r"|(?:our|this|the|about) (?:chats?|conversations?))"
+)
+_FALSE_CLAIM = re.compile(
+    rf"\b(?:do not|don['’]?t|does not|doesn['’]?t|never|not|nor) "
+    rf"(?:\w+ )?(?:{_KEEP}|share|{_KEPT}|shared)\b[^.!?\n]{{0,40}}?\b{_YOURS}\b"
+    rf"|\b{_YOURS}\b[^.!?\n]{{0,30}}? (?:not|never) (?:\w+ )?(?:{_KEPT}|shared)\b"
+    rf"|\bnothing (?:about )?[^.!?\n]{{0,40}}? (?:is|gets) {_KEPT}\b"
+    rf"|\b(?:this|your|our|the) (?:chat|conversation) is (?:\w+ )?private\b"
+    rf"|\b(?:are|is) not (?:stored|saved|kept) (?:server-side|on (?:the|a|my) server)\b"
+    rf"|\bonly you can (?:read|see|view|access)\b",
+    re.IGNORECASE,
+)
+
+
+def false_privacy(sentence: str) -> bool:
+    """True when a sentence says the visitor's messages are not kept, not shared or private."""
+    return bool(_FALSE_CLAIM.search(sentence))
