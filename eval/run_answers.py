@@ -205,7 +205,7 @@ async def run_case(
         elif is_privacy_question(case["question"]):
             answer, tokens_in, tokens_out = PRIVACY_REPLY, 0, 0
         elif recent_role_reply() and is_role_status_question(
-            case["question"], [turn.content for turn in history]
+            case["question"], [turn.content for turn in history], case["corpus"]
         ):
             answer, tokens_in, tokens_out = recent_role_reply(), 0, 0
         elif not chunks:

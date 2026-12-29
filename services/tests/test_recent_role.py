@@ -3,16 +3,22 @@
 The line here is made up: the real one is in the private examples file.
 """
 
+import re
+
 import pytest
 
 from services.glassbox import fewshot
 from services.glassbox.answer_gate import AnswerGate, check_answer
+from services.glassbox.fewshot import VOICE_EXAMPLES
+from services.glassbox.providers.base import ABSTENTION_ANSWER
 from services.glassbox.recent_role import is_role_status_question, recent_role_reply
+from services.glassbox.tech_facts import tech_hint
 from services.tests.test_ask_endpoint import events
 from services.tests.test_ask_history import harness  # noqa: F401
 from services.tests.test_prompt_v18 import _chunk
 from services.tests.test_prompt_v27 import ScriptedLLM
 
+PAY_ID = "rec-what-are-your-salary-expectations"
 LINE = "That is the newest entry in my notes. Ask me directly for more."
 FIXTURE = f"""
 items:
@@ -78,6 +84,9 @@ STATUS = [
     "Have you left your current job?",
     "Are you still on the Azure team?",
     "Do you still work at Microsoft or did you leave?",
+    "Do you work with the Azure team?",
+    "Do you still work at Azure?",
+    "Your last day at Microsoft?",
 ]
 ORDINARY = [
     "What's your current role?",
@@ -105,6 +114,9 @@ ORDINARY = [
     "Have you quit smoking?",
     "Is this your site?",
     "What did you build at Microsoft and are you open to work?",
+    "Do you work with Azure?",
+    "Are you working with Azure?",
+    "Do you still work on Azure?",
 ]
 
 
@@ -124,12 +136,25 @@ def test_other_questions_are_ordinary(question):
         (["What did you do at Microsoft?", "At Microsoft I built things."], True),
         (["What did you do at Google?", "At Google I built things."], False),
         (["And at Google?", "Tests.", "And at Microsoft?", "Services."], True),
-        (["Hi", "Hello!"], True),
+        (["Have you worked at Acme?", "I haven't worked at Acme."], False),
+        (["Hi", "Hello!"], False),
     ],
 )
 @pytest.mark.parametrize("question", ["Do you still work there?", "When did you leave?"])
 def test_a_follow_up_is_about_the_employer_named_last(question, said, latest):
     assert is_role_status_question(question, said) is latest
+
+
+def test_a_follow_up_that_names_a_job_needs_no_employer():
+    assert is_role_status_question("Are you currently employed?", ["Hi", "Hello!"])
+
+
+def test_on_the_system_topic_a_job_is_a_program():
+    said = ["How does ingestion work?", "It runs as a job."]
+    for question in ("When does the job finish?", "Is that job still active?"):
+        assert not is_role_status_question(question, said, "about_system")
+        assert not is_role_status_question(question, None, "about_system")
+    assert is_role_status_question("Do you still work at Microsoft?", said, "about_system")
 
 
 @pytest.mark.parametrize("corpus", ["about_me", "about_system"])
@@ -177,8 +202,32 @@ CLAIMS = [
     "I currently lead the redesign at Microsoft.",
     "I lead a redesign at Microsoft right now.",
     "I'm employed at Microsoft.",
-    "I've been at Microsoft since July 2024.",
-    "Since July 2024, I've been working at Microsoft.",
+    "I've been at Microsoft for over two years.",
+    "I've been with Microsoft for 2.5 years now.",
+    "I spent two and a half years at Microsoft.",
+    "At Microsoft, I've been an engineer for 2 years.",
+    "I'm in Redmond, WA, working on the core Azure team.",
+    "I'm part of the core Azure team at Microsoft.",
+    "I'm a backend engineer in Redmond, currently at Microsoft.",
+    "Yes, currently at Microsoft.",
+    "I am currently employed.",
+    "I'm not currently employed.",
+    "I'm between jobs right now.",
+    "I haven't left Microsoft.",
+    "I didn't leave Microsoft.",
+    "Since leaving Microsoft, I've built this site.",
+    "Before I left Microsoft I learned widgets.",
+    "My last day at Microsoft was July 2024.",
+    "I joined Microsoft in July 2024 and have been there since.",
+    "I joined Microsoft in July 2024 and I'm still there.",
+    "Microsoft is where I work.",
+    "My former employer is Microsoft.",
+    "I was previously at Microsoft.",
+    "I hold the position of Software Engineer at Microsoft.",
+    "Yes, I'm a Microsoft employee.",
+    "I'm currently working on core Azure services.",
+    "I started at Microsoft in July 2024 and still work there.",
+    "Yes, still at Microsoft.",
     "Basel currently works at Microsoft.",
     "Basel is still at Microsoft.",
     "I left Microsoft in 2025.",
@@ -199,7 +248,6 @@ CLAIMS = [
     "My last day at Microsoft was in May.",
     "My time at Microsoft ended in 2025.",
     "After leaving Microsoft, I built this site.",
-    "Software Engineer, Microsoft (July 2024 to present).",
     "I was at Microsoft from July 2024 to May 2025.",
 ]
 FINE = [
@@ -226,6 +274,17 @@ FINE = [
     "I've worked at Microsoft, Google and Acme.",
     "I took on-call shifts at Google and Microsoft.",
     "I've owned the ingestion paths at Microsoft.",
+    "The team at Microsoft is where I learned widgets.",
+    "I'm comfortable with Azure.",
+    "I'm working on this site right now, and I've worked on Azure.",
+    "I'm building this site on AWS, and at Microsoft I worked on Azure.",
+    "At Microsoft, I built a gateway, and now I build this site on AWS.",
+    "On this site I use Redis, and at Microsoft I used widgets.",
+    "I took a service at Microsoft from two outages a month to zero.",
+    "I've worked with Kafka for about 2 years.",
+    "I left Google in July 2023 and traveled for a year before Microsoft.",
+    "I'm currently looking for backend roles after working at Google and Microsoft.",
+    "I was at Google for 4 years, and then joined Microsoft.",
 ]
 
 
@@ -272,21 +331,58 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "At Microsoft I build and operate services.",
             "At Microsoft I've built and operated services.",
         ),
+        (
+            "At Microsoft I built and operate services.",
+            "At Microsoft I built and operated services.",
+        ),
+        ("I build core Azure services.", "I've built core Azure services."),
         ("Yes, I use C# at Microsoft.", "Yes, I've used C# at Microsoft."),
         (
             "At Microsoft, I use Redis, and I'm currently leading a redesign.",
             "At Microsoft, I've used Redis, and I've led a redesign.",
         ),
         (
-            "C# is my primary language at Microsoft.",
-            "C# has been my primary language at Microsoft.",
+            "Yes, I'm a Software Engineer at Microsoft.",
+            "Most recently I've been a Software Engineer at Microsoft.",
+        ),
+        (
+            "As of today, I am a Software Engineer at Microsoft.",
+            "Most recently I've been a Software Engineer at Microsoft.",
+        ),
+        (
+            "Ja, I'm a Software Engineer at Microsoft.",
+            "Most recently I've been a Software Engineer at Microsoft.",
+        ),
+        (
+            "I like cats, and I'm a Software Engineer at Microsoft.",
+            "I like cats, and most recently I've been a Software Engineer at Microsoft.",
+        ),
+        (
+            "At Microsoft, I've been a Software Engineer since May 2001.",
+            "I started at Microsoft in May 2001.",
+        ),
+        (
+            "Since May 2001, I've been a Software Engineer at Microsoft.",
+            "I started at Microsoft in May 2001.",
+        ),
+        ("Yes, I've been at Microsoft since May 2001.", "I started at Microsoft in May 2001."),
+        (
+            "At Google from 1999 to 2000, and at Microsoft since May 2001.",
+            "At Google from 1999 to 2000, and I started at Microsoft in May 2001.",
+        ),
+        (
+            "Software Engineer, Microsoft (May 2001 to present).",
+            "I started at Microsoft in May 2001.",
+        ),
+        (
+            "At Microsoft, I've been a Software Engineer from May 2001 to the present.",
+            "I started at Microsoft in May 2001.",
         ),
         (
             "My current role is Software Engineer at Microsoft.",
             "My most recent role is Software Engineer at Microsoft.",
         ),
         ("I like my current job.", "I like my most recent job."),
-        ("My stack at Microsoft includes widgets.", "My stack at Microsoft has included widgets."),
         ("I use Redis in this site.",) * 2,
         ("I work remotely.",) * 2,
         ("I'm an engineer who worked at Microsoft.",) * 2,
@@ -295,6 +391,43 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
 )
 def test_a_present_tense_that_only_needs_another_one_keeps_its_content(line, said, fixed):
     assert check_answer("What's your current role?", [], "about_me", said) == fixed
+
+
+def test_a_talk_about_the_latest_role_gets_the_other_tense_without_its_name(line):
+    said = "I build and operate services for many teams."
+    about = "What do you do at {}?"
+    assert check_answer(about.format("Microsoft"), [], "about_me", said) == (
+        "I've built and operated services for many teams."
+    )
+    assert check_answer(about.format("Google"), [], "about_me", said) == said
+
+
+def test_the_line_never_answers_for_another_employer(line):
+    question, claim = "Do you still work at Acme?", "Yes, I still work at Microsoft."
+    assert check_answer(question, [], "about_me", claim) == ABSTENTION_ANSWER
+    said = "I left Acme in 2001. "
+    assert check_answer(question, [], "about_me", said + claim) == said
+
+
+def test_a_technology_is_not_the_employer(line):
+    for question in ("Do you work with Azure?", "Do you know the clouds?"):
+        said = "I work with Azure and AWS."
+        assert check_answer(question, [], "about_me", said) == said
+
+
+def test_employment_dates_do_not_make_an_earlier_employer_the_latest(line):
+    said = (
+        "At Google, I was an engineer from 1999 to 2000. "
+        "At Microsoft, I've been an engineer since May 2001."
+    )
+    assert check_answer("Your employment dates?", [], "about_me", said) == (
+        "At Google, I was an engineer from 1999 to 2000. I started at Microsoft in May 2001."
+    )
+
+
+def test_a_start_date_is_not_made_up_from_another_date(line):
+    said = "Since May 2001, I've led 3 engineers at Microsoft."
+    assert "started" not in check_answer("Your work?", [], "about_me", said)
 
 
 def test_the_line_comes_once_and_the_rest_of_the_answer_stays(line):
@@ -333,3 +466,97 @@ def test_a_cached_answer_is_never_looked_up_for_it(harness, line, question):  # 
     stream = events(harness["post"](question=question, history=None, corpus="about_me"))
     assert [data["text"] for name, data in stream if name == "token"] == [LINE]
     assert harness["cache"].lookups == 0 and not harness["embedder"].texts
+
+
+def test_a_file_without_the_line_is_logged(tmp_path, monkeypatch, caplog):
+    path = tmp_path / "approved-answers.yaml"
+    path.write_text(FIXTURE.replace("rec-is-that-your-job-today", "another-id"))
+    monkeypatch.setenv(fewshot.APPROVED_EXAMPLES_ENV, str(path))
+    fewshot.get_examples.cache_clear()
+    fewshot.get_examples()
+    (warning,) = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert "rec-is-that-your-job-today" in warning.getMessage() and LINE not in caplog.text
+
+
+@pytest.mark.parametrize("question", ["What do you want?", "What would you expect?"])
+def test_a_question_without_money_is_not_about_pay(question):
+    assert not re.fullmatch(VOICE_EXAMPLES[PAY_ID].same, question.lower().rstrip("?"))
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How much do you want?",
+        "What salary do you want?",
+        "What do you expect to earn?",
+        "How much would you expect to be paid?",
+        "What pay would you expect?",
+    ],
+)
+def test_a_question_with_money_is_about_pay(question):
+    assert re.fullmatch(VOICE_EXAMPLES[PAY_ID].same, question.lower().rstrip("?"))
+
+
+@pytest.mark.parametrize("corpus", ["about_me", "about_system"])
+@pytest.mark.parametrize(
+    ("said", "sent"),
+    [
+        (
+            "I don't have that in my memory, but at Acme I built <system>.",
+            "I don't have that in my memory.",
+        ),
+        ("At <Company>, I built gears. I like cats a lot.", "I like cats a lot."),
+        ("It costs about <$A> a month today.", ABSTENTION_ANSWER),
+        ("The key is trace:<request_id> in Redis.", "The key is trace:<request_id> in Redis."),
+    ],
+)
+def test_a_placeholder_is_never_sent(corpus, said, sent):
+    chunks = [_chunk(1, "Keys look like trace:<request_id>.", "docs/x.md")]
+    assert check_answer("Where?", chunks, corpus, said) == sent
+
+
+SKILLS = (
+    "Kubernetes experience comes from my personal projects rather than from an employer.\n"
+    "Clouds: Azure."
+)
+HEAVY = "Azure heavy, some Kubernetes. Which of your experience is most relevant?"
+ONLY_K8S = "I've used Kubernetes only in my personal projects, never for an employer."
+
+
+def _tech_chunks():
+    return [
+        _chunk(1, SKILLS, "private/skills.md"),
+        _chunk(2, "## Microsoft\n\nI ran services on Azure.", "private/microsoft.md"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "My experience with Azure and Kubernetes is entirely from my personal projects.",
+        "I've used Azure and Kubernetes only in my personal projects.",
+        "My Azure and Kubernetes experience comes from personal projects.",
+        "I've used Kubernetes and Azure only in my personal projects, never for an employer.",
+    ],
+)
+def test_a_personal_only_fact_covers_no_other_technology(said):
+    answer = check_answer(HEAVY, _tech_chunks(), "about_me", said)
+    assert answer == f"{ONLY_K8S} Azure is on my list of skills."
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I ran services on Azure at Microsoft, and used Kubernetes only in my personal projects.",
+        "I've used Azure and Kubernetes, not only in my personal projects.",
+        "I've used Kubernetes only in my personal projects, but Azure at Microsoft.",
+    ],
+)
+def test_a_true_split_between_work_and_personal_stays(said):
+    assert check_answer(HEAVY, _tech_chunks(), "about_me", said) == said
+
+
+def test_the_prompt_limits_a_personal_only_fact_to_its_technology():
+    hint = tech_hint(HEAVY, _tech_chunks())
+    assert ONLY_K8S in hint and "That is not true of Azure" in hint
+    assert "not true of" not in tech_hint("Kubernetes at work?", _tech_chunks())

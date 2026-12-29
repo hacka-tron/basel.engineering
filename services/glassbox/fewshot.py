@@ -172,8 +172,9 @@ VOICE_EXAMPLES = {
         r"(?:what(?:s| is| are) )?your (?:expected )?(?:salary|compensation|pay) "
         r"(?:expectations?|requirements?|range)|(?:any )?salary expectations?"
         r"|what(?:s| is) your expected (?:salary|compensation|pay)"
-        r"|(?:what|how much) (?:salary |money |pay )?(?:do|would) (?:you|u) (?:want|expect)"
-        r"(?: to (?:make|earn|be paid))?",
+        r"|(?:how much(?: salary| money| pay)?|what (?:salary|money|pay)) (?:do|would) (?:you|u) "
+        r"(?:want|expect)(?: to (?:make|earn|be paid))?"
+        r"|what (?:do|would) (?:you|u) (?:want|expect) to (?:make|earn|be paid)",
         _PAY,
     ),
     "cas-how-does-this-website-work": Voice(
@@ -321,6 +322,9 @@ def get_examples() -> ExampleSet:
     first use. Logs only counts, never example text.
     """
     examples = load_examples()
+    if not examples.recent_role:
+        # A missing file or item is silent otherwise, and recent_role.py then does nothing.
+        LOGGER.warning("Approved example %s is missing", RECENT_ROLE_ID)
     LOGGER.info(
         "Answer examples: %s (%d strict, %d casual, %d playful)",
         examples.source,

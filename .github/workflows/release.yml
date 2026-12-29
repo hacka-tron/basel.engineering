@@ -96,6 +96,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
           path: corpus/about-me-private
+      # Without this answer the API runs, but skips its check on the latest role.
+      - name: Check the private examples
+        if: steps.about_me.outputs.configured == 'true'
+        run: .github/scripts/private-examples-check.sh
       - id: tag
         # Also tags with a prefixed run number: short git SHAs have no
         # inherent ordering, but Flux's ImagePolicy needs to pick "the

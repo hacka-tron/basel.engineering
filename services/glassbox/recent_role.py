@@ -1,16 +1,10 @@
 """Whether the latest role on the resume is still on: a fixed line, and a check (card #301).
 
-The notes give roles and when they started. They are not a status page, so no answer may
-read one out of them, in either direction:
-
-* a message that only asks that gets the owner's approved line from code, without an LLM
-  call. The line lives in the private examples file (``fewshot.py``, ``RECENT_ROLE_ID``);
-  without it nothing here applies;
-* in any other answer, a sentence that claims it becomes the same line (:func:`checked_role`,
-  applied by ``answer_gate.py``), because a visitor's own words can lead the model there.
-
-"What's your current role?" and "why ...?" are ordinary questions, and so is any question
-about an earlier employer.
+The notes say when a role started. They are not a status page, so no answer may read that out
+of them, in either direction. A message that only asks that gets the owner's approved line
+from code. In any other answer a sentence that claims it becomes the same line
+(:func:`checked_role`, applied by ``answer_gate.py``). The line is in the private examples file
+(``fewshot.py``, ``RECENT_ROLE_ID``); without it nothing here applies.
 """
 
 import re
@@ -18,172 +12,165 @@ import re
 from services.glassbox.fewshot import get_examples
 from services.glassbox.identity import every_sentence_matches
 
-_LATEST = r"(?:microsoft|msft|(?:the )?(?:core )?azure(?: team)?)"
+_LATEST = r"(?:microsoft|msft|(?:the )?(?:core )?azure team|core azure)"
 _EMPLOYER = re.compile(
     rf"\b(?:(?P<latest>{_LATEST})|google|youtube|fitbit|nationwide)\b", re.IGNORECASE
 )
 
 # Questions are matched in lowercase, without punctuation or apostrophes.
-_WHO = r"(?:you|u|ya|he|(?:the )?(?:real )?basel)"
+_WHO = r"(?:you|u|he|basel)"
 _WHOSE = r"(?:your|ur|his|basels|the|that|this)"
-_NOW = r"(?:still|currently|presently|now|actually|really|even|already|officially|just|both)"
+_NOW = r"(?:still|currently|presently|now|actually|really|already|just)"
 _JOB = r"(?:job|role|position|company|employer|team|gig|work)"
-_NAMED = rf"(?:(?:a |the )?{_JOB} (?:at|with) )?{_LATEST}"
 _OLD = r"(?:current|present|last|latest|most recent|recent|day)"
 _THERE = rf"(?:there|{_WHOSE} (?:{_OLD} )?{_JOB}(?: (?:at|with) (?:{_LATEST}|there))?)"
-_PLACE = rf"(?:{_WHOSE} )?(?:{_NAMED}|{_THERE})"
-_AT = rf"(?:(?:at|for|with|on|in) {_PLACE}|there)"
+_PLACE = rf"(?:{_WHOSE} )?(?:(?:(?:a |the )?{_JOB} (?:at|with) )?{_LATEST}|{_THERE})"
+# "With Azure" and "on Azure" are about the technology.
+_AT = rf"(?:(?:at|for|with|on|in) {_PLACE}|(?:at|for) azure|there)"
 _WORKING = (
     r"(?:work|works|working|employed|(?:an? )?(?:full time )?(?:employee|(?:software )?engineer))"
 )
-_GO = r"(?:leave|left|leaving|quit|quitting|resign|resigned|depart|departed|finish|finished|exit)"
-_OUT = r"(?:laid off|let go|fired|terminated|made redundant)"
-_STOP = r"(?:stop|stopped|finish|finished|end|quit) (?:working|being)"
+_GO = (
+    r"(?:leave|left|leaving|quit|quitting|resign|resigned|finish|finished|"
+    r"laid off|let go|fired|"
+    r"(?:stop|stopped|finish|finished|end|quit) (?:working|being))"
+)
 _TAIL = (
     r"(?: (?:any ?more|any longer|still|yet|currently|already|right now|at (?:the|this) moment|"
     r"these days|as of (?:now|today)|now|today|this (?:week|month|year)|recently|or (?:not|no|"
-    r"did you leave|have you left|are you gone)))*"
+    r"did you leave|have you left)))*"
 )
 _STATUS = re.compile(
     rf"(?:(?:(?:do|does|are|is|r) )?{_WHO} (?:{_NOW} )*{_WORKING}(?: {_AT})?"
     rf"|(?:(?:are|is|r) )?{_WHO} (?:{_NOW} )*(?:{_AT}|unemployed|jobless|between jobs|gone)"
     rf"|(?:{_NOW} )+(?:{_WORKING} )?{_AT}"
-    rf"|(?:(?:when|since when|what date) )?(?:did|do|does|have|has|are|is|will|had|were|was) "
-    rf"{_WHO} (?:{_NOW} )*(?:(?:be|been|get|got|gotten|being|going to) )?"
-    rf"(?:{_GO}|{_STOP}|{_OUT})(?: (?:from |{_AT}|{_PLACE}|{_WHOSE})*)?(?: ?{_PLACE}| {_AT})?"
-    rf"|{_WHO} (?:{_NOW} )*(?:left|quit|resigned)(?: (?:from )?{_PLACE})?"
-    rf"|(?:when|what|whats|when is|when was|what is|what was)(?: (?:is|was))? {_WHOSE} "
-    rf"(?:last day|end date|leave date|leaving date|final day)(?: (?:at|with|in) {_PLACE})?"
-    rf"|(?:when )?(?:did|does|has|is|will) {_WHOSE} (?:{_OLD} )?(?:{_JOB}|time|stint|contract)"
-    rf"(?: (?:at|with) (?:{_LATEST}|there))? (?:{_NOW} )*(?:end|ended|ending|over|ongoing|finish|"
-    rf"finished|active|stop)"
+    rf"|(?:when )?(?:(?:did|do|does|have|has|are|is|will|had|were|was) )?"
+    rf"{_WHO} (?:{_NOW} )*(?:(?:be|been|get|got|gotten|being|going to) )?{_GO}"
+    rf"(?: (?:from |{_AT}|{_PLACE}|{_WHOSE})*)?(?: ?{_PLACE}| {_AT})?"
+    rf"|(?:(?:when|what|whats) )?(?:(?:is|was) )?{_WHOSE} (?:last day|end date|final day)"
+    rf"(?: (?:at|with|in) {_PLACE})?"
+    rf"|(?:when )?(?:did|does|has|is|will) {_THERE} (?:{_NOW} )*(?:end|ended|ending|over|ongoing|"
+    rf"finish|finished|active|stop)"
     rf"|do {_WHO} (?:{_NOW} )*have a job"
     rf"|(?:is|are) (?:{_LATEST}|that|this|it) (?:{_NOW} )*(?:{_WHOSE} )?(?:{_OLD} )?"
-    rf"(?:{_JOB}|where {_WHO} (?:{_NOW} )*work)"
-    rf"|(?:until|till) when (?:did|do|were|are) {_WHO} (?:work |working )?{_AT})"
+    rf"(?:{_JOB}|where {_WHO} (?:{_NOW} )*work))"
     rf"{_TAIL}"
 )
 
 # "Are you still there?" alone asks whether the chat works.
 _ON_A_JOB = re.compile(
-    r"\b(?:work\w*|jobs?|role|company|employ\w*|unemployed|jobless|leav\w+|left|quit\w*|resign\w*|"
-    r"laid|fired|let go|last day|end date)\b",
+    r"\b(?:work|job|role|company|employ|unemploy|leav|left|quit|resign|laid|fired|last day|end date"
+    r")",
     re.IGNORECASE,
 )
+# These point back to an employer named before.
+_POINTS_BACK = re.compile(r"\bthere\b|\b(?:leave|left|leaving|quit)\W*$", re.IGNORECASE)
 
 # What an answer may not say. "There" counts only when the talk is about the latest role.
 _I = r"\b(?:I|he|Basel)"
 _BE = r"(?:['’]m| am|['’]s| is)"
-_ADV = r"(?:still|currently|presently|now|actually|indeed|also|officially|no longer|not)"
+_HAVE = r"(?:['’]ve| have|['’]s| has)"
+_STILL = r"(?:still|currently|presently|(?:right )?now|at the moment|these days|(?:as of )?today)"
+_ADV = rf"(?:{_STILL}|also|officially|no longer|not)"
 _TITLE = r"(?:an? |the )?(?:[\w-]+ ){0,4}(?:engineer|developer|swe|lead|employee)"
 _ASIDE = r"(?:,? (?:in|based in) [A-Z]\w+(?:, WA)?,?| \([^)]*\)|,)?"
-_PRESENTLY = r"(?:currently|still|presently|now|right now|at the moment|these days|today)"
-# "I'm a <title> at <latest>" and "I work on" only need another tense, so they keep their content.
+_NEAR = r"[^.!?,;]{0,60}?"
+_AWAY = (
+    r"(?:leav(?:e|ing)|left|quit(?:ting)?|resign(?:ed|ing)?|depart(?:ed|ing)|parted ways|"
+    r"mov(?:ed|ing) on|laid off|let go|fired|stopped working|finished(?: up)?|"
+    r"(?:no longer|not|do(?:es)?n['’]t|used to)(?: currently| still)? works?)"
+)
+_YEARS = r"(?:\d[\d.]*\+?|two|three|several|a few|half) years?"
+_DATE = r"(?:[a-z]+ )?\d{4}"
+_TODAY = r"(?:the )?(?:present|now|today)"
+
+# "I'm a <title> at <latest>" only needs another tense, so it keeps its content.
 _TITLED = re.compile(
-    rf"\bI(?:['’]m| am)(?: (?:still|currently|presently|now))?(?= (?:an? )(?:[\w-]+ ){{0,4}}"
-    rf"(?:engineer|developer){_ASIDE}(?: working)? (?:at|with|for|on) (?:the )?{_LATEST}\b)",
+    rf"\b(?:{_STILL},? )?I(?:['’]m| am)(?: {_STILL})?"
+    rf"(?= an? (?:[\w-]+ ){{0,4}}(?:engineer|developer){_ASIDE}(?: working)? "
+    rf"(?:at|with|for|on) {_LATEST}\b)",
     re.IGNORECASE,
 )
-
-
-# "I left there", not "there is ...".
-_THERE_AT = r"there\b(?!['’]s| (?:is|are|was|were)\b)"
-
-
-_GONE = (
-    r"(?:left|leaving|quit|quitting|resigned from|departed(?: from)?|parted ways with|"
-    r"moved on from|moving on from|(?:was |been |got )?(?:laid off|let go|fired)(?: from| by)?|"
-    r"stopped working|finished(?: up)?)"
+_SINCE = re.compile(rf"(?:,? where I['’]ve been)?,? since ({_DATE})\b", re.IGNORECASE)
+# Only the start is certain.
+_BEEN = rf"(?:(?:{_I}{_HAVE}? |have )(?:been|was|worked)(?: working)?(?: as)? ?(?:{_TITLE},? )?)"
+_STARTED = re.compile(
+    rf"since {_DATE},? {_BEEN}(?:at|with|for) microsoft"
+    rf"|{_BEEN}?(?:at|with|for) microsoft,? {_BEEN}?since {_DATE}"
+    rf"|(?:{_BEEN}|{_TITLE},? )?\**(?:(?:at|with|for) )?microsoft\b[^.!?;\d]{{0,60}}{_DATE} ?"
+    rf"(?:to|until|through|–|—|-) ?{_TODAY}\)?",
+    re.IGNORECASE,
 )
-_SINCE = re.compile(r"(?:,? where I['’]ve been)?,? since ((?:\w+ )?\d{4})\b")
-_WORK_ON = re.compile(r"\bI(?: currently| still)? work on\b(?=[^.!?]*\bazure\b)", re.IGNORECASE)
+_YES_NO = re.compile(r"^\W*(?:yes|no|yep|nope|yeah|ja|nein)\b\W*", re.IGNORECASE)
 # "At <latest> I use C#" says the same of today, one verb at a time.
-_DONE = {
-    "use": "used",
-    "using": "used",
-    "build": "built",
-    "building": "built",
-    "lead": "led",
-    "leading": "led",
-    "own": "owned",
-    "work": "worked",
-    "working": "worked",
-    "operate": "operated",
-    "maintain": "maintained",
-    "manage": "managed",
-    "design": "designed",
-    "write": "written",
-}
-_DOING = re.compile(
-    rf"\bI(?:['’]m| am)?(?: (?:currently|still|now|also|mainly))* "
-    rf"({'|'.join(_DONE)})\b(?: and ({'|'.join(_DONE)})\b)?"
+_DONE = dict(
+    pair.split(":")
+    for pair in "use:used using:used build:built building:built lead:led leading:led own:owned "
+    "work:worked working:worked operate:operated maintain:maintained manage:managed "
+    "design:designed write:written serve:served".split()
 )
-_CURRENT = re.compile(
-    r"\b(my) (?:current|present) (job|role|position|employer|company|team)\b", re.IGNORECASE
+_DOING = re.compile(rf"\bI(?:['’]m| am)?(?: (?:{_STILL}|also|mainly))* ({'|'.join(_DONE)})\b")
+_ALSO = re.compile(rf"(\bI(?:['’]ve)? \w+ and )({'|'.join(_DONE)})\b")  # "I built and operate"
+_CLAUSE = re.compile(r"((?:,|;)? (?:and|but|while) (?=(?:I|at|on|now|then)\b)|; )")
+_ELSEWHERE = re.compile(
+    r"\b(?:this|own) (?:web ?)?site\b|\bprojects?\b|\bgoogle\b|\.engineering\b", re.IGNORECASE
 )
-_HELD = {
-    "is": "has been",
-    "are": "have been",
-    "includes": "has included",
-    "include": "have included",
-}
-_MY_STACK = re.compile(
-    rf"\b(my (?:[\w#+./-]+ ){{1,5}}at {_LATEST}) ({'|'.join(_HELD)})\b", re.IGNORECASE
-)
-_IS_MY = re.compile(r"(?<=\S)(?: is|['’]s) (?=my (?:primary|main)\b)")
+_CURRENT = re.compile(rf"\b(my) (?:current|present) (?={_JOB}\b)", re.IGNORECASE)
 
 
 def _claims(there: bool) -> re.Pattern:
-    place = rf"(?:{_LATEST}|{_THERE_AT})" if there else _LATEST
-    at = rf"(?:at|for|with|on|in) {_LATEST}"
-    at = rf"(?:{at}|{_THERE_AT})" if there else rf"(?:{at})"
-    near = r"[^.!?,;]{0,60}?"
+    # "I left there", not "there is ...".
+    here = r"|there\b(?!['’]s| (?:is|are|was|were)\b)" if there else ""
+    place = rf"(?:{_LATEST}{here})"
+    at = rf"(?:(?:at|for|with|on|in|of) {_LATEST}{here})"
     return re.compile(
         # Still on.
-        rf"{_I}{_BE}(?: {_ADV})* (?:{_TITLE}{_ASIDE} )?(?:(?:working|employed|based) )?"
-        rf"(?:as {_TITLE} )?{at}\b"
-        rf"|{_I}(?:{_BE})? (?:still|currently|presently|now) {near}\b{at}\b"
-        rf"|\b(?:currently|right now|at the moment|these days|today|at present),? "
-        rf"{_I}{near} {at}\b"
-        rf"|{_I} (?:also )?works? (?:as {_TITLE} )?{at}\b"
-        rf"|{_I} (?!worked|was|started|joined){near} {at}\b{near} (?:right now|at the moment|"
-        r"these days|to this day|as of today|currently)\b"
-        rf"|{_I}(?:['’]ve| have|['’]s| has) (?:been|worked) {near}\b{at}\b[^.!?;]{{0,40}}?\bsince\b"
-        rf"|\bsince (?:\w+ )?\d{{4}},? {_I}(?:['’]ve| have) [^.!?;]{{0,60}}?\b{at}\b"
-        # Over.
-        rf"|{_I}(?:['’]ve| have|['’]m| am|['’]s| has| is| had)?"
-        rf"(?: (?:already|just|recently|now|since))* {_GONE}"
-        rf"(?: (?:my|the) (?:[\w-]+ ){{0,3}}{_JOB})? (?:{at}|{place})\b"
-        rf"|{_I} (?:no longer|do not|don['’]t|does not|doesn['’]t|used to) (?:currently |still )?"
-        rf"works? {at}\b"
-        rf"|{_I} (?:worked|was) {near}\b{at}\b{near} (?:until|till|up to)\b"
-        rf"|\bmy (?:last day|final day|departure|time|job|role|stint|tenure)(?: was| is)? "
-        rf"(?:at|with|from) {place}\b{near} "
-        r"(?:was in|was on|ended|came to an end|is over|is ongoing|continues)\b"
-        rf"|\bafter (?:leaving|I left) {place}\b"
-        # A date range with an end.
+        rf"{_I}{_BE}(?: {_ADV})*(?: {_TITLE})?{_ASIDE}(?: {_ADV})*"
+        rf"(?: (?:working|employed|based|part))?(?: as {_TITLE})? {at}\b"
+        rf"|{_I}(?:{_BE})? {_STILL} {_NEAR}\b{at}\b"
+        rf"|\b{_STILL}(?: {_TITLE}| works?)? (?:at|for|with|on|in) {_LATEST}\b"
+        rf"|\b{_STILL}(?:,? {_I}{_NEAR}| works?) {at}\b"
+        rf"|\ban? {_LATEST} (?:software )?(?:engineer|developer|employee)\b"
+        rf"|{_I} (?:also )?(?:works?(?! on core)|holds?) (?:(?:as )?{_TITLE} )?{at}\b"
+        rf"|{_I} (?!worked|was|started|joined){_NEAR} {at}\b{_NEAR} {_STILL}\b"
+        rf"|\b{_LATEST} is (?:my employer|where I (?:{_STILL} )?work)|\bmy employer is {_LATEST}\b"
+        rf"{'|been there since' if there else ''}"
+        # For how long.
+        rf"|{_I}{_HAVE}? (?:been|was|worked|spent)\b{_NEAR}\b"
+        rf"(?:{at}\b{_NEAR}\b(?:since|{_YEARS})|{_YEARS} {at})\b"
+        rf"|\bat {_LATEST},? {_I}{_HAVE}? (?:been|was)\b{_NEAR}\b(?:since|{_YEARS})\b"
+        rf"|\bsince {_DATE},? {_I}{_HAVE} {_NEAR}\b{at}\b"
+        # Over, or not.
+        rf"|\b{_AWAY}(?: (?:from|by|with))?(?: (?:my|the) (?:[\w-]+ ){{0,3}}{_JOB})? "
+        rf"(?:{at}|{place})\b"
+        rf"|{_I} (?:worked|was) {_NEAR}\b{at}\b{_NEAR} (?:until|till|up to)\b"
+        rf"|\b(?:last day|final day|end date|departure) (?:at|with|from) {place}\b"
+        rf"|\bmy (?:time|job|role|tenure) (?:at|with) {place}\b{_NEAR} "
+        r"(?:was (?:in|on)|ended|has been|is)\b"
+        rf"|\b(?:ex-|(?:former|previous)(?:ly)?\b{_NEAR}\b){_LATEST}\b"
         rf"|\b{place}\b[^.!?;\d]{{0,25}}(?:\w+ )?2024 ?(?:to|until|through|–|—|-) ?"
-        r"(?:the )?(?:present|now|today|(?:\w+ )?\d{4})\b",
+        rf"(?:{_TODAY}|{_DATE})\b"
+        # Of a job without a name.
+        rf"|{_I}(?: {_STILL})? have a job\b"
+        rf"|{_I}{_BE}(?: {_ADV})* (?:employed|unemployed|jobless|between jobs)\b(?! (?:at|by))"
+        rf"|\b(?:{_AWAY}|{_STILL} (?:at|in|with|on)) my {_OLD} {_JOB}\b",
         re.IGNORECASE,
     )
 
 
 _CLAIM = _claims(there=False)
 _CLAIM_THERE = _claims(there=True)
-# Said without a place, when the talk is about it: "I left in ...", "Yes, I still do."
+# Without a place: "I left in ...", "Yes, I still do."
 _BARE = re.compile(
-    rf"{_I}(?:['’]ve| have)? (?:already |just |recently )?(?:left|quit|resigned)"
-    r"(?: (?:in|on|last|this|at the end)\b|[.!]?\s*$)"
+    rf"{_I}{_HAVE}?(?: (?:already|just|recently))? (?:left|quit|resigned)"
+    r"(?: (?:in|on|last|this|at the end)\b|\W*$)"
     r"|^\W*(?:yes|no|yep|nope|yeah)\b(?:\W+(?:I|he) (?:still )?(?:do|am|did|have|does|is|has)"
-    r"(?:n['’]t| not)?(?: still)?)?\W*$",
+    r"(?:n['’]t| not)?(?: still)?|\W+still there)?\W*$",
     re.IGNORECASE,
 )
-_MY_JOB = re.compile(
-    rf"{_I}(?:['’]m| am| is|['’]s) (?:leaving|quitting|(?:still|currently) "
-    rf"(?:at|in|with|on)) my (?:[\w-]+ ){{0,2}}{_JOB}\b"
-    rf"|{_I}(?:['’]ve| have)? (?:already |just |recently )?(?:left|quit|resigned from) "
-    rf"my (?:current|present|last|latest|most recent) {_JOB}\b",
-    re.IGNORECASE,
+# "Do you still work at <another>?": the line would read as if it were the latest.
+_OTHER = re.compile(
+    rf"\b(?:work|working|still) (?:at|for) (?!(?:{_LATEST}|the|your|my|a)\b)\w", re.I
 )
 
 
@@ -200,40 +187,48 @@ def _about_latest(texts: list[str], default: bool) -> bool:
     return default
 
 
-def is_role_status_question(question: str, said: list[str] | None = None) -> bool:
+def is_role_status_question(
+    question: str, said: list[str] | None = None, corpus: str = "about_me"
+) -> bool:
     """True when the whole message only asks whether the latest role is still on.
 
-    ``said`` is the conversation before it: "do you still work there?" after a question on an
-    earlier employer is about that one.
+    ``said`` is the conversation before it. "There" may be another employer named in it, and on
+    the system's topic "the job" is a program.
     """
+    unnamed = corpus == "about_me" and not (said and _POINTS_BACK.search(question))
     return every_sentence_matches(_STATUS, question) and _about_latest(
-        [*(said or []), question], _ON_A_JOB.search(question) is not None
+        [*(said or []), question], unnamed and _ON_A_JOB.search(question) is not None
     )
+
+
+def _in_the_past(sentence: str, named: bool) -> str:
+    """Another tense, unless ``named`` from the clause that names the latest employer on."""
+    clauses = _CLAUSE.split(sentence)
+    for i, clause in enumerate(clauses):
+        named = named or any(name["latest"] for name in _EMPLOYER.finditer(clause))
+        if named and not _ELSEWHERE.search(clause):
+            clause = _DOING.sub(lambda verb: f"I've {_DONE[verb[1]]}", clause)
+            clauses[i] = _ALSO.sub(lambda verb: verb[1] + _DONE[verb[2]], clause)
+    return "".join(clauses)
 
 
 def checked_role(question: str, sent: str, sentence: str) -> str:
-    """``sentence``, or what may be said instead when it claims the role is still on or over."""
+    """``sentence``, or what is said instead when it claims the role is still on or over."""
     reply = recent_role_reply()
     if not reply:
         return sentence
-    worded = _CURRENT.sub(r"\1 most recent \2", sentence)
-    worded = _MY_STACK.sub(lambda mine: f"{mine[1]} {_HELD[mine[2].lower()]}", worded)
-    worded = _TITLED.sub("Most recently I've been", worded)
-    if "Most recently" in worded:
+    worded = _CURRENT.sub(r"\1 most recent ", sentence)
+    if _TITLED.search(worded):
+        worded = _TITLED.sub("most recently I've been", _YES_NO.sub("", worded))
+        worded = re.sub(r"(?:^|[.!?] )m(?=ost recently I)", lambda m: m[0].upper(), worded)
         worded = _SINCE.sub(r", where I started in \1", worded)
-    if _EMPLOYER.search(sentence):
-        worded = _WORK_ON.sub("I've worked on", worded)
+    elif _STARTED.search(worded):
+        worded = _STARTED.sub(
+            lambda said: f"I started at Microsoft in {re.search(_DATE, said[0], re.I)[0]}",
+            _YES_NO.sub("", worded),
+        )
     there = _about_latest([question, sent, sentence], False)
     asked = there and _STATUS.search(" ".join(re.findall(r"\w+", question.casefold())))
-    if (
-        (_CLAIM_THERE if there else _CLAIM).search(worded)
-        or _MY_JOB.search(worded)
-        or (asked and _BARE.search(worded))
-    ):
-        return reply
-    if not any(name["latest"] for name in _EMPLOYER.finditer(worded)):
-        return worded
-    worded = _IS_MY.sub(" has been ", worded)
-    return _DOING.sub(
-        lambda verbs: "I've " + " and ".join(_DONE[verb] for verb in verbs.groups() if verb), worded
-    )
+    if (_CLAIM_THERE if there else _CLAIM).search(worded) or (asked and _BARE.search(worded)):
+        return "" if _OTHER.search(question) else reply
+    return _in_the_past(worded, _about_latest([question], False))
