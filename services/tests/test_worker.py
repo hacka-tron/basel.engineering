@@ -459,13 +459,7 @@ async def test_run_worker_uses_pod_hostname_or_random_consumer(monkeypatch, host
     async def fake_ensure_group(redis_client):
         pass
 
-    trimmed = []
-
-    async def fake_trim(redis_client):
-        trimmed.append(redis_client)
-
     monkeypatch.setattr(worker, "ensure_consumer_group", fake_ensure_group)
-    monkeypatch.setattr(worker, "trim_old_jobs", fake_trim)
     monkeypatch.setattr(worker, "get_session_factory", lambda: None)
     seen = []
 
@@ -476,7 +470,7 @@ async def test_run_worker_uses_pod_hostname_or_random_consumer(monkeypatch, host
     monkeypatch.setattr(worker, "process_one_message", capture_consumer)
     with pytest.raises(asyncio.CancelledError):
         await worker.run_worker()
-    assert len(seen) == 1 and trimmed == [client]  # at startup, before any job
+    assert len(seen) == 1
     if hostname is None:
         assert seen[0].startswith("worker-") and len(seen[0]) == 15
     else:
@@ -684,3 +678,39 @@ async def test_old_jobs_are_trimmed_and_the_lag_stays_known(
     finally:
         await client.delete(isolated_stream, questions)
         await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_the_worker_trims_only_when_no_job_waits(monkeypatch):
+    """Trimming unread jobs would leave the group's lag too high for good."""
+
+    class Client:
+        async def aclose(self):
+            pass
+
+    async def nothing(redis_client):
+        pass
+
+    events = []
+    outcomes = iter([True, True, False, False])
+
+    async def fake_process(*args, **kwargs):
+        try:
+            worked = next(outcomes)
+        except StopIteration:
+            raise asyncio.CancelledError from None
+        events.append("job" if worked else "idle")
+        return worked
+
+    async def fake_trim(redis_client):
+        events.append("trim")
+
+    monkeypatch.setenv("REDIS_URL", redis_url_for())
+    monkeypatch.setattr(worker_module.redis, "from_url", lambda url: Client())
+    monkeypatch.setattr(worker_module, "ensure_consumer_group", nothing)
+    monkeypatch.setattr(worker_module, "get_session_factory", lambda: None)
+    monkeypatch.setattr(worker_module, "process_one_message", fake_process)
+    monkeypatch.setattr(worker_module, "trim_old_jobs", fake_trim)
+    with pytest.raises(asyncio.CancelledError):
+        await worker_module.run_worker()
+    assert events == ["job", "job", "idle", "trim", "idle"]

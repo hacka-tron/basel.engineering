@@ -221,7 +221,7 @@ A job queue is more than this traffic needs. It exists to demonstrate backpressu
 ### 6.3 Retrieval worker
 
 - Same codebase and image as the API, different entrypoint (`python -m services.glassbox.worker.main`).
-- Consumes `retrieval:questions` (visitors' questions), then `retrieval:jobs` (stress-test jobs), with `XREADGROUP` (group `workers`, one message per stream at a time), acks with `XACK` after publishing results. `XACK` leaves a job on its stream, so the worker deletes jobs older than an hour every ten minutes.
+- Consumes `retrieval:questions` (visitors' questions), then `retrieval:jobs` (stress-test jobs), with `XREADGROUP` (group `workers`, one message per stream at a time), acks with `XACK` after publishing results. `XACK` leaves a job on its stream, so every ten minutes, while no job waits, the worker deletes jobs older than an hour.
 - Steps: embed (cached) then hybrid search in Redis (a KNN vector query and a BM25 full-text query, 20 candidates each, filtered by corpus and embedding-model tag, merged by reciprocal rank fusion with k=10; RAG plan phase 8) then load chunk text from the chunk cache or MySQL then publish. About This System keeps 8 chunks, at most 3 per file, always including the vector leg's top 4 (its BM25 pool is 10); About Basel keeps 8, at most 2 per file, with one slot each for the best work and personal-project chunk naming the technology in a "have you used X?" question (`retrieval/search.py`, `RETRIEVAL_CONFIGS`).
 - Not built: a score threshold or a reranker (DESIGN-005 §3.3: skipped on cost).
 - Emits `stage` events for each step to `trace:{request_id}`.

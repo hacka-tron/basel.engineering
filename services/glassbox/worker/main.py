@@ -69,8 +69,9 @@ async def ensure_consumer_group(redis_client) -> None:
 async def trim_old_jobs(redis_client) -> None:
     """Delete jobs older than ``JOB_MAX_AGE_S`` from both streams.
 
-    XTRIM from the oldest end, not XDEL: a hole in the stream makes the group's lag
-    unknown, and KEDA and the backlog counter read it.
+    KEDA and the backlog counter read the group's lag. XDEL would make it unknown, and
+    trimming unread jobs would leave it too high for good, so the worker calls this
+    only when no job is waiting.
     """
     oldest = int((time.time() - JOB_MAX_AGE_S) * 1000)
     for stream in (QUESTION_STREAM_NAME, STREAM_NAME):
@@ -363,10 +364,12 @@ async def run_worker() -> None:
         next_trim = 0.0
         while True:
             try:
-                if time.monotonic() >= next_trim:
-                    next_trim = time.monotonic() + TRIM_INTERVAL_S
+                worked = await process_one_message(
+                    client, session_factory, consumer_name=consumer_name
+                )
+                if not worked and time.monotonic() >= next_trim:
                     await trim_old_jobs(client)
-                await process_one_message(client, session_factory, consumer_name=consumer_name)
+                    next_trim = time.monotonic() + TRIM_INTERVAL_S
             except Exception:
                 LOGGER.exception("Worker loop failed; retrying")
                 await asyncio.sleep(1)
