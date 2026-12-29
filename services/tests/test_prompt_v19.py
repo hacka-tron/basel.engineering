@@ -259,7 +259,7 @@ def test_about_this_system_answers_may_use_three_sentences():
 
     system = _prompt("How does the cache work?", WORK_CHUNKS, None, STRICT_ROUTE, "about_system")
     about_me = _prompt("What did you build?", WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
-    assert "two or three short sentences" in system
+    assert "one to three short sentences" in system
     assert "one or two short sentences" in about_me
     assert word_cap("about_system") == 130 and word_cap("about_me") == 90
     answer = "word " * 100
