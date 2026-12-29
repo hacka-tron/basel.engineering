@@ -32,7 +32,7 @@ Baselines are separate by embedding model (`baselines/<model>.json`) and record 
 - (v2 baselines) chunk-level recall@8 drops at all (no tolerance; DESIGN-005 §5.4 says it must not drop);
 - (v2 baselines) noise@8 rises more than 5 points.
 
-The committed `baselines/fake-v1.json` is still in the v1 format. It parses unchanged and is gated on recall@5 and its case ids only; its corpus fingerprint is stale, so the next run against it needs a reviewed `--write-baseline`, which writes the v2 fields. `baselines/amazon.titan-embed-text-v2_0.json` is v2 (refreshed 2026-10-03, RAG quality plan phase 3).
+The committed `baselines/fake-v1.json` is still in the v1 format. It parses unchanged and is gated on recall@5 and its case ids only; its corpus fingerprint is stale, so the next run against it needs a reviewed `--write-baseline`, which writes the v2 fields. `baselines/amazon.titan-embed-text-v2_0.json` is v2 (refreshed 2026-12-28 on build 166, 120 cases: recall@5 0.89, MRR@5 0.74).
 
 ### Privacy of committed answer files
 
