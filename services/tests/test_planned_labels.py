@@ -484,8 +484,8 @@ def test_marked_heading_covers_its_section_until_a_sibling_heading():
 
 
 def test_answer_prompt_asks_for_specifics_not_brevity():
-    # Prompt v15 (DESIGN-005 §6) kept the specifics; v17 keeps them inside one or two
-    # sentences, and the planned-marker text is unchanged.
+    # Prompt v15 (DESIGN-005 §6) kept the specifics; v17 made answers short, v27 moved the
+    # length to the end of the prompt, and the planned-marker text is unchanged.
     prompt = _prompt(
         "How does the stress test scale?",
         [WorkerChunk(n=1, chunk_id=1, text="t", source_path="docs/a.md", title="t", score=0.8)],
@@ -494,7 +494,6 @@ def test_answer_prompt_asks_for_specifics_not_brevity():
     assert "Lead with the direct answer in one sentence" in prompt
     assert "numbers, thresholds, limits, durations, names and conditions" in prompt
     assert "with exact values" in prompt
-    assert "use a short list" in prompt
     assert "bracketed citation markers" in prompt
     assert (
         f"Text prefixed {PLANNED_MARK} describes work that does not exist today: if asked "
@@ -502,7 +501,7 @@ def test_answer_prompt_asks_for_specifics_not_brevity():
     ) in prompt
 
 
-def test_answer_prompt_matches_tone_to_the_question_and_keeps_facts_exact():
+def test_answer_prompt_matches_tone_to_the_question():
     prompt = _prompt(
         "What is Basel's favorite color?",
         [WorkerChunk(n=1, chunk_id=1, text="t", source_path="docs/a.md", title="t", score=0.8)],
@@ -513,8 +512,8 @@ def test_answer_prompt_matches_tone_to_the_question_and_keeps_facts_exact():
     assert "general knowledge, coding help" in style
     assert "For casual, personal questions" in style
     assert "I stay plain and professional" in style
-    assert "Tone lives only in the phrasing" in style
-    assert "exactly as the sources give it" in style
+    # Prompt v27: "every fact must still be in the answer" made it copy whole paragraphs.
+    assert "every fact, number, name" not in style
     assert "Never invent anecdotes, preferences or details." in style
     assert "Examples of voice and format only (not sources; never copy their content)." in style
     assert "Name only components and features that appear in the sources" in style
@@ -546,7 +545,7 @@ def test_answer_prompt_v17_persona_brevity_dual_experience_and_factuality():
     assert "uploaded" not in style
     # Brevity replaces the v16 word range.
     assert "40 to 120 words" not in prompt
-    assert "Answer in one or two sentences unless the question asks for detail" in style
+    assert "one or two short sentences" in style
     assert "Say each point once." in style
     assert "Never state a price, count or size that is not in the sources." in style
     # Dual experience: both sides the sources support, never an invented one.
@@ -572,7 +571,7 @@ def test_answer_prompt_v17_persona_brevity_dual_experience_and_factuality():
     # The audience line, which never licenses invented impact.
     assert "My readers are mostly hiring managers, recruiters and prospective clients" in style
     assert "never invent impact, numbers or details" in style
-    assert style.index("My readers are") < style.index("Tone lives only in the phrasing")
+    assert style.index("My readers are") < style.index("- Tone: ")
     # Provisional examples: first person, placeholders only (no About Basel facts).
     examples = style.split("Examples of voice and format only", 1)[1]
     assert "A: Yes! I used <Tech> in my personal project <Project>" in examples
