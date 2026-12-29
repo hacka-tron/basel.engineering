@@ -269,9 +269,9 @@ def test_a_detailed_answer_has_its_own_cache_entries(harness, monkeypatch):  # n
         "Walk me through your resume",
     ],
 )
-def test_who_are_you_searches_for_the_current_job_and_starts_with_it(question):
-    assert "current role" in search_query(question, "about_me")
-    assert "Start with my current job" in shape_hint(question, "about_me", CHUNKS)
+def test_who_are_you_searches_for_the_most_recent_job_and_starts_with_it(question):
+    assert "most recent role" in search_query(question, "about_me")
+    assert "Start with my most recent job" in shape_hint(question, "about_me", CHUNKS)
     assert search_query(question, "about_system") == question
 
 
@@ -287,7 +287,7 @@ def test_who_are_you_searches_for_the_current_job_and_starts_with_it(question):
 )
 def test_other_questions_are_searched_as_asked(question):
     assert search_query(question, "about_me") == question
-    assert "Start with my current job" not in shape_hint(question, "about_me", CHUNKS)
+    assert "Start with my most recent job" not in shape_hint(question, "about_me", CHUNKS)
 
 
 @pytest.mark.parametrize(

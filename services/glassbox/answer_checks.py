@@ -30,9 +30,10 @@ def word_cap(corpus: str | None) -> int:
 # "Basel" as a name, not inside basel.engineering or an email address; "he/his/him"
 # (in an About Basel answer they almost always mean Basel); and the assistant
 # framings the persona replaces. Prompt v24: "I'm an AI version of Basel", "the real Basel"
-# and "Basel built me" are the honest answer to "are you a bot?", not a slip.
+# and "Basel built me" are the honest answer to "are you a bot?", and "I'm Basel" is first person.
 _THIRD_PERSON = re.compile(
-    r"(?<![\w.@/])(?<!\bAI version of )(?<!\bthe real )(?!Basel (?:built|made|created) me\b)"
+    r"(?<![\w.@/])(?<!\bAI version of )(?<!\bthe real )(?<!\bI am )(?<!\bI['’]m )"
+    r"(?!Basel (?:built|made|created) me\b)"
     r"Basel(?:'s|’s)?(?![\w.@-]*\.(?:engineering|com))\b"
     r"|\b(?:he|his|him|himself)\b"
     r"|\b(?:the|an|this|your) (?:AI )?assistant\b"

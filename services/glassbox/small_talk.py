@@ -18,8 +18,8 @@ REAL = "real"
 # No usable label: the call failed, was too slow, had no budget or said something else.
 UNKNOWN = "unknown"
 
-# Every fixed word a visitor can get, in one place so it is easy to swap. Provisional until
-# the owner approves it (card #241). A line is a quip of its kind plus an offer for the open
+# Every fixed word a visitor can get, approved by the owner word for word on 2026-12-29 (card
+# #241), so none changes without him. A line is a quip of its kind plus an offer for the open
 # topic. A quip fits every message of its kind and accepts no premise ("why were you
 # fired?"). An offer, typed back, must get a real answer.
 #
@@ -31,9 +31,9 @@ _CANT_ANSWER = (
 )
 QUIPS: dict[str, tuple[str, ...]] = {
     "greeting": (
+        "Hey! I'm the AI version of Basel. The real one needs sleep, so here we are.",
+        "Hi, I live on a server, so today was mostly electricity.",
         "Hello. All systems are normal, which is as exciting as a server's day gets.",
-        "Hey, good to have company. The server log was getting repetitive.",
-        "Hi there. I've been awake since the last restart, so I'm ready when you are.",
     ),
     "thanks": (
         "Any time. I'm not going anywhere, mostly because I can't.",
@@ -58,15 +58,15 @@ QUIPS: dict[str, tuple[str, ...]] = {
         "I'd only add dramatic pauses.",
     ),
     "teasing": (
-        "I've put that in my log, where I'll reread it at three in the morning.",
+        "Noted. I'll add it to my performance review.",
         "I'll let you be the judge of that. I'm only the software.",
     ),
     # Off-topic requests and general software questions.
     "off_topic": _CANT_ANSWER,
     "private": _CANT_ANSWER,
     "site": (
-        "This is a portfolio site you can talk to, and the diagram shows what happens "
-        "while I answer.",
+        "It's my portfolio, except you can talk to it. The diagram shows what happens "
+        "behind the scenes while I answer.",
         "It's a website about my work, and I'm the part that talks back.",
     ),
 }

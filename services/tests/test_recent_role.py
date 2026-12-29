@@ -21,7 +21,7 @@ items:
     question: Have you used Widgets?
     answer: Yes, at Acme.
     few_shot: true
-  - id: rec-recent-role
+  - id: rec-is-that-your-job-today
     category: Role fit & seniority
     question: Is it still on?
     answer: "{LINE}"
@@ -73,6 +73,7 @@ STATUS = [
     "Are you employed right now?",
     "Are you unemployed?",
     "Are you between jobs?",
+    "Do you currently have a job?",
     "Is that your current job?",
     "Have you left your current job?",
     "Are you still on the Azure team?",
@@ -178,8 +179,6 @@ CLAIMS = [
     "I'm employed at Microsoft.",
     "I've been at Microsoft since July 2024.",
     "Since July 2024, I've been working at Microsoft.",
-    "My current role is Software Engineer at Microsoft.",
-    "Microsoft is my current employer.",
     "Basel currently works at Microsoft.",
     "Basel is still at Microsoft.",
     "I left Microsoft in 2025.",
@@ -279,7 +278,15 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "C# is my primary language at Microsoft.",
             "C# has been my primary language at Microsoft.",
         ),
+        (
+            "My current role is Software Engineer at Microsoft.",
+            "My most recent role is Software Engineer at Microsoft.",
+        ),
+        ("I like my current job.", "I like my most recent job."),
+        ("My stack at Microsoft includes widgets.", "My stack at Microsoft has included widgets."),
         ("I use Redis in this site.",) * 2,
+        ("I work remotely.",) * 2,
+        ("I'm an engineer who worked at Microsoft.",) * 2,
         ("At Google I use Redis.",) * 2,
     ],
 )

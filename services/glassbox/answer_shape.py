@@ -138,7 +138,7 @@ def shape_hint(
         hint += used_for(standalone or question, chunks)
     elif corpus == "about_me" and asks_for_intro(question):
         hint += (
-            " Start with my current job title and employer, then say in a few words where I "
+            " Start with my most recent job title and employer, then say in a few words where I "
             "worked before, then one single result with its number, and stop."
         )
     asked = standalone or question
