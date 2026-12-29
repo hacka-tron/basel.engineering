@@ -247,6 +247,16 @@ def test_a_skill_from_elsewhere_leaves_a_list_about_one_employer(sheet, said, se
         ("I used Kafka, MongoDB, Java, and Loom at Google.", "I used Kafka, Java at Google."),
         ("I used Kafka and MongoDB for queues and Loom at Google.",) * 2,
         (
+            "I used Kafka at Google and Loom in my personal project Foo.",
+            "I used Kafka at Google and Loom at school.",
+        ),
+        ("I used Kafka at Google and MongoDB in my personal project Foo.",) * 2,
+        (
+            "At Google I used MongoDB, Service Fabric, and Java.",
+            "At Google I used Service Fabric, and Java.",
+        ),
+        ("At Google I used MongoDB, Loom, and Java.", "At Google I used Java."),
+        (
             "I used Lathe in my personal project Foo.",
             "I used Lathe at Google and in personal projects.",
         ),

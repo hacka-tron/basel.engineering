@@ -55,7 +55,7 @@ PARTS = {
     "runs": r"operate",
     # What a skills list or a description of the work says was used.
     "used": r"used?|(?:is|has been) my primary language|shows up in|central to|hold|running"
-    r"|comes from",
+    r"|comes from|stack|[\w-]+(?=\":)",
 }
 # "- At Acme I designed and built the parser. [f01]"
 _PART = "|".join(sorted(PARTS, key=len, reverse=True))
@@ -91,7 +91,7 @@ class Notes:
     """The files the labels quote, and where each passage of them belongs."""
 
     def __init__(self, private: Path, public: Path) -> None:
-        self._roots = {"corpus": public}
+        self._roots = {"corpus": public, "frontend": public}
         self._private = private
         self.about_me = {
             path.name: path.read_text(encoding="utf-8")
@@ -185,6 +185,13 @@ def sheet_problems(raw: str, sheet: str, labels: dict, notes: Notes) -> list[str
             role = _ROLE_LINE.match(line)
             if not role or not any(role["place"] in text for text in notes.about_me.values()):
                 problems.append(f"employer not in the notes: {line}")
+            elif languages := line.partition("Languages: ")[2].rstrip("."):
+                there = skill_places(sheet)
+                problems += [
+                    f"{name}: the skills don't put it at {role['place']}"
+                    for name in languages.split(", ")
+                    if role["place"] not in there.get(name, "").split(", ")
+                ]
     for skill, where in skill_places(sheet).items():
         if not where:
             if not any(_names(skill, text) for text in notes.about_me.values()):

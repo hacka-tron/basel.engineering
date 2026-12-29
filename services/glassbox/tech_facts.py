@@ -444,6 +444,10 @@ def _supported(skill: str, place: str, chunks: list) -> bool:
     )
 
 
+def _says(place: str, text: str) -> bool:
+    return re.search(_word(place), text, re.I) is not None
+
+
 def placed(chunks: list, sentence: str) -> str:
     """``sentence`` without a skill told at a place where the fact sheet doesn't have it (#294).
 
@@ -457,7 +461,8 @@ def placed(chunks: list, sentence: str) -> str:
         return sentence
     there = rf"(?:at|in|for|on) {_PROJECT}(?:{'|'.join(map(re.escape, known))})"
     for skill, places in skills.items():
-        one, alone = _word(skill), rf"{_ITEM_END}(?!, \S+,| and [A-Z])"
+        # "Docker, Service Fabric, and Java" goes on: Docker is not alone.
+        one, alone = _word(skill), rf"{_ITEM_END}(?!,? (?:and )?(?!I\b|(?i:in|at)\b)(?-i:[A-Z.]))"
         claim = re.match(
             rf"\W*(?:yes\b\W*)?(?:{_USED} {one}(?: \w+ly)? {there}(?:,? and {there})*"
             rf"|{there},? {_USED} {one}{alone})",
@@ -470,6 +475,17 @@ def placed(chunks: list, sentence: str) -> str:
         if any(p not in places and not _supported(skill, p, chunks) for p in said):
             yes = "Yes, " if _YES.match(sentence) else ""
             return f"{yes}I used {skill} {_spoken(', '.join(places))}."
+    # "I used A at Acme and B in Foo": the same for B.
+    for skill, places in skills.items():
+        second = re.match(
+            rf"(?P<first>\W*(?:yes\b\W*)?{_USED} [^.;]+? {there},? and (?:{_USED} )?)"
+            rf"(?P<second>{_word(skill)} {there})",
+            sentence,
+            re.I,
+        )
+        if places and second and not any(_says(place, second["second"]) for place in places):
+            if not any(_says(p, second["second"]) and _supported(skill, p, chunks) for p in named):
+                sentence = f"{second['first']}{skill} {_spoken(', '.join(places))}."
     place = named[0]
     if len(named) > 1 or place not in _split_places(place)[0]:
         return sentence
@@ -508,6 +524,7 @@ def _without_item(spelling: str, sentence: str) -> str | None:
         rf"{item} and {name_next}",
         rf"(?:,? and|,) {item}{_ITEM_END}",
         rf"{item}, {name_next}",
+        rf"{item},? and {name_next}",
     ):
         shorter, found = re.subn(pattern, "", sentence, count=1)
         if found:
