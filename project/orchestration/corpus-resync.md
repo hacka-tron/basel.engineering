@@ -4,6 +4,8 @@ Repeated owner request: "I updated my bullet bank; pick it up." Done 2026-10-03 
 
 **Sources.** The bullet bank is the Google Doc "Resume Bullet Bank: Basel Abdel-Rahman" in the owner's Drive (find it with the Drive connector: `title contains 'bullet'`). The corpus is the private repo `hacka-tron/basel.engineering-docs`, under `about-me/` (`bio`, `google`, `microsoft`, `projects`, `skills`, `personal`). No About Basel text ever goes into this public repo.
 
+**The private file is the main copy** (owner, 2026-12-28). For personal facts, `about-me/personal.md` in the private repo counts. The separate "About Me" Google Doc is left alone: don't sync it in either direction, and where the two differ, the private file is right. The bullet bank still feeds resume facts through the steps below.
+
 **Steps.**
 1. Compare the doc's `modifiedTime` with the docs repo's last commit (`gh api 'repos/hacka-tron/basel.engineering-docs/commits?per_page=3'`). If the doc is older, there is nothing to do.
 2. Read the doc once with `read_file_content` (plain text, about 15 KB; not `read_doc`, whose JSON is far larger). Clone the docs repo into the scratchpad with https: `git clone -c credential.helper='!gh auth git-credential' https://github.com/hacka-tron/basel.engineering-docs.git`.
