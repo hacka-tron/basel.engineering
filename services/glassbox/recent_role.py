@@ -96,6 +96,24 @@ _GONE = (
 )
 _SINCE = re.compile(r"(?:,? where I['’]ve been)?,? since ((?:\w+ )?\d{4})\b")
 _WORK_ON = re.compile(r"\bI(?: currently| still)? work on\b(?=[^.!?]*\bazure\b)", re.IGNORECASE)
+# "At <latest> I use C#" says the same of today, one verb at a time.
+_DONE = {
+    "use": "used",
+    "using": "used",
+    "build": "built",
+    "building": "built",
+    "lead": "led",
+    "leading": "led",
+    "own": "owned",
+    "work": "worked",
+    "working": "worked",
+    "operate": "operated",
+    "maintain": "maintained",
+}
+_DOING = re.compile(
+    rf"\bI(?:['’]m| am)?(?: (?:currently|still|now|also|mainly))* ({'|'.join(_DONE)})\b"
+)
+_IS_MY = re.compile(r"\b(?P<it>\w+)(?: is|['’]s) (?=my (?:primary|main)\b)")
 
 
 def _claims(there: bool) -> re.Pattern:
@@ -193,4 +211,7 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
         or (asked and _BARE.search(worded))
     ):
         return reply
-    return worded
+    if not any(name["latest"] for name in _EMPLOYER.finditer(worded)):
+        return worded
+    worded = _IS_MY.sub(r"\g<it> has been ", worded)
+    return _DOING.sub(lambda match: f"I've {_DONE[match[1]]}", worded)
