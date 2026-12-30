@@ -452,6 +452,12 @@ def named_technologies(question: str) -> list[str]:
     return [name for name in TECH_ALIASES if find_technology(name, question)]
 
 
+def asks_about_use(question: str) -> bool:
+    """An experience cue, or a bare "Kafka?": what makes a named thing a "have you used X?"."""
+    text = question.casefold()
+    return bool(_EXPERIENCE_CUE.search(text)) or len(text.split()) <= _SHORT_QUESTION_WORDS
+
+
 def tech_question_terms(question: str) -> list[str]:
     """The lexical terms of the technologies a "have you used X?" question names, or [].
 
@@ -460,15 +466,8 @@ def tech_question_terms(question: str) -> list[str]:
     Redis engineer role?") or is at most three words long; a question like
     "Where do you work?" or "What do you do for fun?" names none.
     """
-    text = question.casefold()
     named = named_technologies(question)
-    if not named:
-        return []
-    if (
-        not _EXPERIENCE_CUE.search(text)
-        and not is_role_fit_question(question)
-        and len(text.split()) > _SHORT_QUESTION_WORDS
-    ):
+    if not named or not (asks_about_use(question) or is_role_fit_question(question)):
         return []
     return [alias for name in named for alias in TECH_ALIASES[name]]
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from services.glassbox import fewshot
+from services.glassbox import fact_sheet, fewshot
 
 
 @pytest.fixture(autouse=True)
@@ -14,6 +14,15 @@ def placeholder_examples(monkeypatch, tmp_path):
     fewshot.get_examples.cache_clear()
     yield
     fewshot.get_examples.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def no_fact_sheet(monkeypatch, tmp_path):
+    """Prompt v28: no test sees the private fact sheet; test_prompt_v28 brings its own."""
+    monkeypatch.setenv(fact_sheet.FACT_SHEET_ENV, str(tmp_path / "no-fact-sheet.md"))
+    fact_sheet.get_sheet.cache_clear()
+    yield
+    fact_sheet.get_sheet.cache_clear()
 
 
 @pytest.fixture(autouse=True)

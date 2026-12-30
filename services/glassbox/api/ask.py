@@ -35,6 +35,7 @@ from services.glassbox.codename import CodenameFilter
 from services.glassbox.codename import rewrite as rewrite_codename
 from services.glassbox.corpora import Corpus
 from services.glassbox.db.session import get_session_factory
+from services.glassbox.fact_sheet import get_sheet, sheet_version, with_sheet
 from services.glassbox.fewshot import get_examples
 from services.glassbox.identity import identity_reply, is_identity_question
 from services.glassbox.killswitch import get_kill_switch
@@ -168,7 +169,11 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # sources" and "the technologies involved". The owner's voice (2026-12-29, card #241): his
 # approved answer is read last for the question it answers (fewshot.VOICE_EXAMPLES), the
 # fixed lines are his words, and the latest job is never given as today's (recent_role.py).
-_PROMPT_VERSION = "v27"
+# v28 (owner, 2026-12-29): a short private fact sheet (services/glassbox/fact_sheet.py) stands
+# in every strict About Basel prompt: my part in each piece of work, and where I used each
+# skill. The retrieved chunks are never complete, so the model called work I contributed to
+# mine, and named an employer for a tool the notes only list (#294, #301).
+_PROMPT_VERSION = "v28"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
@@ -710,8 +715,21 @@ _PROJECT_SCOPE_RULE = (
 )
 
 
+# Prompt v28: after the numbered sources, so it is read last of them.
+_FACT_SHEET_INTRO = (
+    "Fact sheet about me. It is a source like the numbered ones and answers questions too. It "
+    "is right about what my part was and where: say led, designed, built, set up or contributed "
+    "only as it does, and name an employer or project for a skill only as it does. Each line "
+    "stands alone: never join it to a number, result or place of another line or source. Never "
+    'recite the sheet. Give my latest role as "most recently I\'ve been", with no word on today.\n'
+)
+
+
 def _sources_block(
-    question: str, chunks: list[WorkerChunk], history: list[HistoryMessage] | None
+    question: str,
+    chunks: list[WorkerChunk],
+    history: list[HistoryMessage] | None,
+    sheet: str = "",
 ) -> str:
     """The part every answer prompt shares: grounding, sources, conversation, question."""
     sources = "\n".join(_source_line(chunk) for chunk in chunks)
@@ -720,8 +738,10 @@ def _sources_block(
         if any(chunk.source_path.startswith(_PORTFOLIO_PREFIX) for chunk in chunks)
         else ""
     )
+    fact_sheet = f"{_FACT_SHEET_INTRO}{sheet}\n\n" if sheet else ""
     return (
-        "Answer the question using only the following numbered sources. "
+        "Answer the question using only the following numbered sources"
+        f"{' and the fact sheet after them' if sheet else ''}. "
         "Do not include bracketed citation markers like [1] or [2] in your answer text; "
         "just answer in plain prose. "
         "Describe a feature as working now when a source says it is implemented or current, "
@@ -737,7 +757,7 @@ def _sources_block(
         "If the sources answer the question even in part, answer from them. Only if they "
         "do not answer it at all, reply with exactly "
         f'"{ABSTENTION_ANSWER}" and nothing else.\n\n'
-        f"{sources}\n\n{project_rule}{_conversation_block(history)}"
+        f"{sources}\n\n{fact_sheet}{project_rule}{_conversation_block(history)}"
         # Owner rule: an answer about his portfolio site says the visitor is on it.
         "Note: this chat runs on my portfolio site, so if the answer is about my "
         "portfolio site or platform, say it is the portfolio the visitor is on right now.\n"
@@ -894,13 +914,22 @@ def _prompt(
     asked = without_employer(standalone) if standalone else question
     if own and len(parts or ()) < 2:
         return _route_prompt(question, chunks, history, route) + _OWN_ANSWER.format(own.answer)
+    known = with_sheet(chunks, corpus)
     facts = fit = ""
     if corpus == "about_me":
-        facts = tech_hint(asked, chunks)
-        fit = "" if facts else role_fit_hint(asked, unused_technology(asked, chunks))
+        facts = tech_hint(asked, known)
+        fit = "" if facts else role_fit_hint(asked, unused_technology(asked, known))
     # A job-fit answer has its own shape and length (role_fit.py).
-    shape = "" if fit or route == CASUAL_ROUTE else shape_hint(question, corpus, chunks, asked)
-    return _route_prompt(question, chunks, history, route) + shape + facts + fit + parts_hint(parts)
+    shape = "" if fit or route == CASUAL_ROUTE else shape_hint(question, corpus, known, asked)
+    # A casual question is about hobbies and favorites, which the sheet doesn't hold.
+    sheet = get_sheet() if corpus == "about_me" and route == STRICT_ROUTE else ""
+    return (
+        _route_prompt(question, chunks, history, route, sheet)
+        + shape
+        + facts
+        + fit
+        + parts_hint(parts)
+    )
 
 
 def _route_prompt(
@@ -908,11 +937,12 @@ def _route_prompt(
     chunks: list[WorkerChunk],
     history: list[HistoryMessage] | None,
     route: str,
+    sheet: str = "",
 ) -> str:
     if route == CASUAL_ROUTE:
         return _casual_prompt(question, chunks, history)
     return (
-        _sources_block(question, chunks, history)
+        _sources_block(question, chunks, history, sheet)
         # The style rules sit after the sources, next to the question: Nova Lite
         # follows instructions it reads last more closely (prompt v15 smoke runs).
         + "How to write the answer:\n"
@@ -1443,6 +1473,8 @@ async def _stream(
         llm_model_id = llm_provider.model_id
         # The answer route is appended per answer (route_model_id, prompt v18).
         answer_model_id = f"{provider.model_id}|{llm_provider.model_id}|{_PROMPT_VERSION}"
+        if request.corpus == "about_me":
+            answer_model_id += sheet_version()
         # "Tell me about X" and "tell me more about X" are close enough to share an entry.
         if answer_shape(request.question, request.corpus) == DEEP:
             answer_model_id += "|deep"
@@ -1764,13 +1796,13 @@ async def _stream(
                 async for part in parts:
                     received_output = True
                     safe = gate.push(masker.push(codename.push(sources_lines.push(part))))
-                    if safe and intent_task and not gate.identity_replaced:
+                    if safe and intent_task and not gate.ended:
                         if await read_intent() in EARLY_KINDS:
                             break
                     if safe:
                         response_parts.append(safe)
                         yield token_frame(safe)
-                    if gate.identity_replaced:
+                    if gate.ended:
                         break
             except ContentFilteredError:
                 # The provider's own filter stopped the answer (seen on injection
@@ -1822,7 +1854,7 @@ async def _stream(
         if gate.corrections:
             timings["tech_answer_corrected"] = gate.corrections
         small_talk = None
-        if not response_parts and not gate.identity_replaced:
+        if not response_parts and not gate.ended:
             # Nothing was sent yet, so a fixed line can still go out instead.
             if intent_task or (is_exact_abstention(tail) and not names_project(retrieval_query)):
                 kind = await read_intent()
@@ -1861,9 +1893,9 @@ async def _stream(
             # Cached, a story the intent call would have stopped reaches everyone for a day.
             timings["intent_missing"] = 1
             cache_skip = cache_skip or "intent_missing"
-        if gate.identity_replaced:
-            timings["identity_replaced"] = 1
-            cache_skip = cache_skip or "identity"
+        if gate.ended:
+            timings[gate.ended] = 1
+            cache_skip = cache_skip or gate.ended
         if content_filtered:
             timings["content_filtered"] = 1
             cache_skip = cache_skip or "content_filtered"
