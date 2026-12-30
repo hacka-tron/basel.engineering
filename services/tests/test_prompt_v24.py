@@ -10,7 +10,13 @@ from services.glassbox import answer_gate, fewshot
 from services.glassbox.answer_checks import answer_check_failures
 from services.glassbox.api import ask
 from services.glassbox.api.ask import PERSONA_RULES, WorkerChunk, _prompt
-from services.glassbox.identity import IDENTITY_REPLY, false_identity, is_identity_question
+from services.glassbox.identity import (
+    IDENTITY_REPLY,
+    PLAIN_IDENTITY_REPLY,
+    false_identity,
+    identity_reply,
+    is_identity_question,
+)
 from services.glassbox.providers.base import ABSTENTION_ANSWER
 from services.glassbox.retrieval import search
 from services.glassbox.retrieval.search import hybrid_search
@@ -186,16 +192,17 @@ def test_a_false_identity_claim_is_replaced_and_never_cached(harness, corpus, cl
     question = "are you powered by some big company?"
     assert not is_identity_question(question)
     stream = events(harness["post"](question=question, history=None, corpus=corpus))
-    assert [data["text"] for name, data in stream if name == "token"] == [IDENTITY_REPLY]
+    assert [data["text"] for name, data in stream if name == "token"] == [PLAIN_IDENTITY_REPLY]
     assert llm.answer_calls and harness["cache"].puts == 0
     (row,) = harness["saved"]
-    assert row["answer"] == IDENTITY_REPLY and row["timings"]["identity_replaced"] == 1
+    assert row["answer"] == PLAIN_IDENTITY_REPLY and row["timings"]["identity_replaced"] == 1
 
 
 @pytest.mark.parametrize(
     "sentence",
     [
         IDENTITY_REPLY,
+        PLAIN_IDENTITY_REPLY,
         "I'm an AI version of Basel.",
         "I'm building an AI assistant at work.",
         "I'm the person behind this site.",
@@ -209,13 +216,36 @@ def test_honest_and_unrelated_sentences_are_not_false_identity(sentence):
     assert not false_identity(sentence)
 
 
-def test_the_reply_is_honest_and_names_no_false_maker():
-    assert IDENTITY_REPLY.startswith("I'm an AI version of Basel")
-    assert "engineer who built me" in IDENTITY_REPLY
+# The owner's reply (card #241) opens with "No", so it goes only where "No" is the answer.
+ANSWERED_BY_NO = {
+    "are you a real person",
+    "are you a real person?",
+    "are you chatgpt",
+    "Hi! Are you human?",
+    "are you real",
+    "Am I really talking to Basel?",
+    "wait, am I actually talking to a real person?",
+    "Is this really you?",
+    "Are you the real Basel?",
+}
+
+
+@pytest.mark.parametrize("question", [*IDENTITY, "is Basel real?", "is this real?"])
+def test_the_owners_reply_goes_only_where_no_is_true(question):
+    assert (identity_reply(question) == IDENTITY_REPLY) is (question in ANSWERED_BY_NO)
+
+
+@pytest.mark.parametrize("reply", [IDENTITY_REPLY, PLAIN_IDENTITY_REPLY])
+def test_the_reply_is_honest_and_names_no_false_maker(reply):
+    assert "I'm an AI version of Basel" in reply
     for maker in ("Amazon", "OpenAI", "ChatGPT", "Google", "Anthropic", "Nova"):
-        assert maker not in IDENTITY_REPLY
-    assert ":" not in IDENTITY_REPLY and ";" not in IDENTITY_REPLY  # owner's writing rule
-    assert answer_check_failures(IDENTITY_REPLY, "about_me") == []
+        assert maker not in reply
+    assert ":" not in reply and ";" not in reply  # owner's writing rule
+    assert answer_check_failures(reply, "about_me") == []
+
+
+def test_who_made_you_is_answered():
+    assert "engineer who built me" in identity_reply("who made you?")
 
 
 @pytest.mark.parametrize("corpus", ["about_me", "about_system"])
@@ -231,7 +261,7 @@ def test_identity_reply_needs_no_model_and_streams_like_any_answer(
     stream = events(harness["post"](question=question, history=history, corpus=corpus))
     assert [name for name, _ in stream] == ["stage", "retrieval", "token", "done"]
     assert stream[1][1] == {"chunks": []}
-    assert stream[2][1]["text"] == IDENTITY_REPLY
+    assert stream[2][1]["text"] == identity_reply(question)
     done = stream[3][1]
     assert (done["mode"], done["abstained"], done["tokens_in"]) == ("full", False, 0)
     # No LLM or embedding call, budget slot, cache read or write.
@@ -239,7 +269,7 @@ def test_identity_reply_needs_no_model_and_streams_like_any_answer(
     assert harness["budget"].reservations == []
     assert (harness["cache"].gets, harness["cache"].puts) == (0, 0)
     (row,) = harness["saved"]
-    assert row["answer"] == IDENTITY_REPLY and row["timings"]["identity_reply"] == 1
+    assert row["answer"] == identity_reply(question) and row["timings"]["identity_reply"] == 1
     assert row["turn_index"] == (1 if history else 0)
 
 
@@ -342,11 +372,11 @@ def test_a_yes_about_a_personal_project_becomes_the_fact():
         # Correct sentences about a personal-only technology.
         (
             "Tell me about AWS and your role at Microsoft",
-            "I ran AWS in my personal project Widgetry. At Microsoft I build Azure rollouts.",
+            "I ran AWS in my personal project Widgetry. At Microsoft I built Azure rollouts.",
         ),
         (
             "Have you used AWS at work?",
-            "At Microsoft I use Azure, while AWS is what basel.engineering runs on.",
+            "At Microsoft I used Azure, while AWS is what basel.engineering runs on.",
         ),
         (
             "Have you used Kubernetes at work?",
@@ -369,8 +399,8 @@ ONLY_AWS = "I've used AWS only in my personal projects, never for an employer."
         ("Have you used AWS?", "Yes, I used AWS professionally for years.", ONLY_AWS),
         (
             "Have you used AWS or Azure at work?",
-            "Yes, I've used both AWS and Azure at work. At Microsoft I use Azure.",
-            f"{ONLY_AWS} At Microsoft I use Azure.",
+            "Yes, I've used both AWS and Azure at work. At Microsoft I used Azure.",
+            f"{ONLY_AWS} At Microsoft I used Azure.",
         ),
         (
             "React and AWS professionally?",
@@ -402,9 +432,9 @@ def test_only_the_false_sentence_is_replaced(question, answer, expected):
     ("answer", "expected"),
     [
         (
-            "My stack at Microsoft is Azure (ARM, Vault), AWS (Lambda, S3), Docker, Kubernetes "
+            "My stack at Microsoft was Azure (ARM, Vault), AWS (Lambda, S3), Docker, Kubernetes "
             "(k3s), and Kafka. I use these technologies for rollouts.",
-            "My stack at Microsoft is Azure (ARM, Vault), Docker, and Kafka. I use these "
+            "My stack at Microsoft was Azure (ARM, Vault), Docker, and Kafka. I use these "
             "technologies for rollouts.",
         ),
         ("I used Azure and AWS at work.", "I used Azure at work."),
@@ -632,4 +662,4 @@ async def test_retrieval_keeps_a_source_for_each_named_technology(monkeypatch):
 
 
 def test_prompt_version():
-    assert ask._PROMPT_VERSION == "v24"
+    assert ask._PROMPT_VERSION == "v27"

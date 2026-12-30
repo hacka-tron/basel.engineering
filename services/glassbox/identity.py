@@ -3,18 +3,25 @@
 The live model once answered "Are you a real person?" with a false maker (2026-12-28).
 Who the visitor is talking to must never be wrong, so:
 
-* a message that only asks that gets ``IDENTITY_REPLY`` from code, without an LLM call;
-* any other answer that makes a false claim about it is replaced by the same reply before
-  it is sent (:func:`false_identity`, applied by ``answer_gate.py``), because no list of
-  questions covers every way to ask.
+* a message that only asks that gets a fixed reply from code (:func:`identity_reply`),
+  without an LLM call;
+* any other answer that makes a false claim about it is replaced by ``PLAIN_IDENTITY_REPLY``
+  before it is sent (:func:`false_identity`, applied by ``answer_gate.py``), because no list
+  of questions covers every way to ask.
 """
 
 import re
 
 from services.glassbox.privacy import PUBLIC_CONTACT_EMAIL
 
-# Provisional, plain and neutral: the owner's approved wording replaces it (card #241).
+# The owner's wording (2026-12-29, card #241). It opens with "No", so it answers only a
+# question whether this is a person, the real Basel or another product.
 IDENTITY_REPLY = (
+    "No, I'm an AI version of Basel, living on a very small server. The real one is human and "
+    "has an inbox. I'm just the one who's always awake."
+)
+# For the others: "are you a bot?" (yes), "who made you?", "who are you?", "human or bot?".
+PLAIN_IDENTITY_REPLY = (
     "I'm an AI version of Basel, the software engineer who built me and uploaded me to this "
     "site. I answer from the real Basel's notes about work and projects. You can reach the "
     f"real Basel at {PUBLIC_CONTACT_EMAIL}."
@@ -62,7 +69,33 @@ def is_identity_question(question: str, *, follow_up: bool = False) -> bool:
     "who made the diagram?" are ordinary questions. In a ``follow_up``, "is this real?" is
     about the conversation, so only the forms that say "you" (or "who am I talking to") count.
     """
-    pattern = _IDENTITY if follow_up else _FIRST_IDENTITY
+    return every_sentence_matches(_IDENTITY if follow_up else _FIRST_IDENTITY, question)
+
+
+# What "No, I'm an AI version of Basel" answers: a person, the real Basel or a product.
+_PERSON = (
+    r"(?:(?:an?|the|some|another) )?(?:(?:real|actual|live|living|human) )*"
+    r"(?:real|human(?: being)?|person|someone|basel|you)"
+)
+_NOT_ME = rf"{_ADVERB}(?:{_PERSON}|{_PRODUCT})(?: or (?:not|what))?"
+_ANSWERED_BY_NO = re.compile(
+    # "Is this real?" and "is Basel real?" are not answered by "No".
+    rf"(?:are|r|am|is) (?:you|u|ya|i|we|this(?! (?:\w+ )?real$)) "
+    rf"(?:{_ADVERB}(?:talking|speaking|chatting) (?:to|with) )?{_NOT_ME}"
+    rf"|(?:are we|youre|ur|you are) "
+    rf"(?:{_ADVERB}(?:talking|speaking|chatting) (?:to|with) )?{_NOT_ME}"
+)
+
+
+def identity_reply(question: str) -> str:
+    """The fixed reply to an identity question: the owner's line where its "No" is true."""
+    if every_sentence_matches(_ANSWERED_BY_NO, question):
+        return IDENTITY_REPLY
+    return PLAIN_IDENTITY_REPLY
+
+
+def every_sentence_matches(pattern: re.Pattern, question: str) -> bool:
+    """True when each sentence, without its opening and closing words, matches in full."""
     text = re.sub(r"['’`]", "", question.casefold()).replace("a.i", "ai")
     found = False
     for sentence in re.split(r"[?!.\n]+", text):

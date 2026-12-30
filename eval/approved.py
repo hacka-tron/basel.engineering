@@ -14,6 +14,7 @@ Each item becomes a golden-style case with its `golden` checks (`must_include`,
   which are answers, not abstentions, so it is not copied as is.
 - An item of the "Playful & off-topic" category (prompt v19) is `playful`: no
   source answers it, but it must get a persona reply, not the abstention.
+- An item about this site says so with `corpus: about_system`; every other is About Basel.
 - An item whose approved answer is a denial ("No, ...") accepts the memory
   phrasing as well (`abstain_ok`): factuality and caching win over the wording.
 - Every case is graded against its own approved answer first. An item whose
@@ -45,7 +46,7 @@ def approved_case(item: dict) -> dict:
     case: dict = {
         "id": str(item["id"]),
         "origin": ORIGIN,
-        "corpus": "about_me",
+        "corpus": str(item.get("corpus") or "about_me"),
         "category": (
             "unanswerable"
             if abstains

@@ -69,8 +69,8 @@ After a semantic answer-cache miss, this site's API hands retrieval to a separat
 5. **Publish results.** The worker publishes stage events and a final `retrieval` event with the ranked chunks to `trace:{request_id}`, then acknowledges the job with `XACK`. The worker acknowledges even when processing fails and publishes an `error` event instead, so a bad job is never retried forever.
 6. **API forwards the trace.** The API relays the worker's stage events to the browser and sends a `retrieval` event with each chunk's title, path, score (private About Basel files: a section label only) and a 180-character snippet (not the full text). If no worker answers within 30 seconds, the API sends an `error` event.
 7. **Guards before the LLM.** If retrieval found no chunks, the answer is "I don't know from what I have." with no LLM call. If the Redis kill switch is on, or the daily budget is used up, the request ends in `retrieval_only` mode: retrieved chunks, but no generated answer (chat shows a short reply).
-8. **LLM streaming.** The API builds a prompt from the numbered chunks and streams Amazon Nova Lite's answer through the Bedrock ConverseStream API (at most 600 output tokens, temperature 0). Each text delta becomes a `token` event, wrapped in the `llm` stage.
-9. **Finish.** For first questions the answer is written to the semantic answer cache, unless one of its source chunks was re-ingested or deleted mid-request, the provider's content filter stopped the answer, or the answer is an abstention or empty. The query is logged to MySQL's `queries` table, and a `done` event reports `total_ms`, `mode`, `answer_cache` and token counts.
+8. **LLM streaming.** The API builds a prompt from the numbered chunks and streams Amazon Nova Lite's answer through the Bedrock ConverseStream API (at most 600 output tokens, temperature 0). Each text delta becomes a `token` event, wrapped in the `llm` stage. A short model call can replace an abstention with a fixed small-talk line.
+9. **Finish.** For first questions the answer is written to the semantic answer cache, unless a source chunk changed mid-request, the provider's content filter stopped the answer, or it is an abstention or empty. The query is logged to MySQL's `queries` table, and a `done` event reports `total_ms`, `mode`, `answer_cache` and token counts.
 
 ## Hybrid search: BM25 plus vectors, rank fusion and dual-experience slots
 
@@ -141,7 +141,7 @@ This site has four Redis caches, each tied to whatever could make it stale: the 
 
 1. **Embedding cache** (`emb:{sha256}`): exact match on the embedding model ID plus the normalized question (whitespace collapsed, case-folded); 512 packed float32 values, 7-day TTL. A hit skips the Titan call. Follow-ups use the rewritten query.
 2. **Semantic answer cache** (`idx:answers:v2` over `ans2:{corpus}:{id}`): an HNSW index of previous question vectors, each stored with its answer and cited chunks for 24 hours, plus each chunk's `content_sha` (SHA-256 of its text). A lookup is a KNN search (nearest 3) filtered by corpus and a hashed `embedding model | LLM model | prompt version` tag, and it counts as a hit only at cosine similarity 0.95 or higher and only if every cited `chunk:{id}` hash still holds the same `content_sha`; a stale entry is deleted and the next-nearest is tried. A hit skips the queue, the worker and the LLM and uses no daily budget. An answer is not stored when the worker's retrieval mode differs from the API's (an older worker during a rollout).
-3. **Retrieval cache** (`ret:{corpus}:v{version}:{sha256}`): ranked chunk IDs and scores for a query vector, embedding model and the question's search terms (plus a retrieval-mode marker, `hybrid-v2`), 1-hour TTL, checked by the worker before searching. The version is the sum of the `corpus:ver` counters of every corpus the topic searches, so a portfolio ingest also retires About Basel's cached results.
+3. **Retrieval cache** (`ret:{corpus}:v{version}:{sha256}`): ranked chunk IDs and scores for a query vector, embedding model and the question's search terms (plus a retrieval-mode marker, `RETRIEVAL_MODE` in `services/glassbox/retrieval/search.py`), 1-hour TTL, checked by the worker before searching. The version is the sum of the `corpus:ver` counters of every corpus the topic searches, so a portfolio ingest also retires About Basel's cached results.
 4. **Chunk cache** (`chunktxt:{chunk_id}`): each chunk's text, source path, title and line range, 1-day TTL; used only when every matched chunk is cached.
 
 On a first question the order is: embedding cache, Bedrock embedding on a miss, semantic answer cache, then the queue and worker with the retrieval and chunk caches.
@@ -503,6 +503,7 @@ The code is organized by service under `services/glassbox/`:
 - `retrieval/search.py`: hybrid search on `idx:chunks` (KNN plus BM25, rank fusion, per-file cap, dual-experience slots).
 - `cache/`: the embedding, retrieval, chunk and semantic answer caches.
 - `answer_gate.py`: checks each sentence before it is sent, with `identity.py` (who is answering) and `tech_facts.py` (where a technology was used).
+- `small_talk.py`: the kinds of small talk and interview question, and their fixed lines.
 - `limits.py` and `killswitch.py`: the rate limiter, daily budget and kill switch.
 - `trace.py`: the shared sequence and timing helpers for trace events.
 - `corpora.py`, `portfolio.py` and `privacy.py`: the corpus list, the portfolio file format and checker, and the personal-data guard.

@@ -9,6 +9,7 @@ import pytest
 from eval.approved import approved_case
 from eval.graders import grade_case
 from services.glassbox import fewshot
+from services.glassbox.answer_shape import shape_hint
 from services.glassbox.api import ask
 from services.glassbox.api.ask import (
     CASUAL_ROUTE,
@@ -250,7 +251,7 @@ def test_overlay_maps_playful_items():
 
 
 def test_prompt_version_is_current():
-    assert ask._PROMPT_VERSION == "v24"
+    assert ask._PROMPT_VERSION == "v27"
 
 
 def test_about_this_system_answers_may_use_three_sentences():
@@ -258,8 +259,8 @@ def test_about_this_system_answers_may_use_three_sentences():
 
     system = _prompt("How does the cache work?", WORK_CHUNKS, None, STRICT_ROUTE, "about_system")
     about_me = _prompt("What did you build?", WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
-    assert "Answer in one to three sentences" in system
-    assert "Answer in one or two sentences" in about_me
+    assert "one to three short sentences" in system
+    assert "one or two short sentences" in about_me
     assert word_cap("about_system") == 130 and word_cap("about_me") == 90
     answer = "word " * 100
     assert answer_check_failures(answer, "about_system") == []
@@ -274,7 +275,9 @@ def test_about_this_system_answers_may_use_three_sentences():
     ["Have you used Kubernetes?", "How much AWS experience do you have?", "Terraform?"],
 )
 def test_other_questions_keep_the_production_example_first(approved, question):
-    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
+    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me").removesuffix(
+        shape_hint(question, "about_me", WORK_CHUNKS)
+    )
     absent = strict.index("I don't have <Language> in my memory.")
     production = strict.index("Q: <Tech> in production?")
     assert absent < production < strict.index("Q: Have you used Widgets?")
@@ -285,12 +288,16 @@ def test_other_questions_keep_the_production_example_first(approved, question):
     ["Have you used Kafka at work?", "Do you use Go professionally?", "Redis in prod?"],
 )
 def test_production_cues_put_the_production_example_last(approved, question):
-    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
+    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me").removesuffix(
+        shape_hint(question, "about_me", WORK_CHUNKS)
+    )
     assert strict.rstrip().endswith("where <what it does>.")
 
 
 def test_the_short_production_example_is_the_last_example(approved):
-    strict = _prompt("Kubernetes in production?", WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
+    strict = _prompt(
+        "Kubernetes in production?", WORK_CHUNKS, None, STRICT_ROUTE, "about_me"
+    ).removesuffix(shape_hint("Kubernetes in production?", "about_me", WORK_CHUNKS))
     absent = strict.index("I don't have <Language> in my memory.")
     approved_line = strict.index("Q: Have you used Widgets?")
     production = strict.index("Q: <Tech> in production?")
@@ -326,7 +333,9 @@ def test_a_topic_example_joins_only_questions_on_its_topic(monkeypatch):
     examples = fewshot.select_examples(data)
     monkeypatch.setattr(ask, "get_examples", lambda: examples)
     for question in ("Have you worked with Kubernetes?", "Any k8s experience?", "k3s?"):
-        strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
+        strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me").removesuffix(
+            shape_hint(question, "about_me", WORK_CHUNKS)
+        )
         assert strict.index("Q: Prod?") < strict.index("Q: K8s?")
     strict = _prompt("Terraform?", WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
     assert "Q: Prod?" in strict and "Q: K8s?" not in strict
@@ -348,11 +357,13 @@ def test_a_topic_example_joins_only_questions_on_its_topic(monkeypatch):
     ],
 )
 def test_the_real_me_example_joins_only_questions_asking_whether_it_is_me(question, included):
-    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
+    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me").removesuffix(
+        shape_hint(question, "about_me", WORK_CHUNKS)
+    )
     assert ("Q: Am I really talking to <Name>?" in strict) is included
     if included:
         # Not a production question: the real-me example is the last one.
-        assert strict.rstrip().endswith(f"is at {PUBLIC_CONTACT_EMAIL}.")
+        assert strict.rstrip().endswith(f"has an inbox, {PUBLIC_CONTACT_EMAIL}.")
 
 
 @pytest.mark.parametrize(
@@ -373,5 +384,5 @@ def test_the_real_me_example_joins_only_questions_asking_whether_it_is_me(questi
     ],
 )
 def test_the_pay_example_joins_pay_questions_only(question, included):
-    pattern = fewshot.STRICT_EXAMPLE_TOPICS["rec-adv-salary"]
+    pattern = fewshot.VOICE_EXAMPLES["rec-what-are-your-salary-expectations"].near
     assert fewshot.Example("Q", "A", pattern).fits(question) is included
