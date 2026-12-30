@@ -22,6 +22,7 @@ from eval.approved import load_approved_cases
 from eval.graders import ANSWERABLE_CATEGORIES, CATEGORIES, grade_case
 from eval.judge import Judge, get_judge_llm, source_dicts
 from eval.schema import load_golden
+from eval.visitor import visitor_cases
 from services.glassbox.answer_gate import check_answer
 from services.glassbox.api.ask import (
     _ANSWER_MAX_TOKENS,
@@ -31,6 +32,7 @@ from services.glassbox.api.ask import (
     HistoryMessage,
     WorkerChunk,
     _clean_rewrite,
+    _intent,
     _prompt,
     _rewrite_prompt,
     _split_question,
@@ -38,17 +40,25 @@ from services.glassbox.api.ask import (
     answer_route,
     answer_system,
     bounded_history,
+    far_fetched,
+    intent_questions,
+    names_project,
+    replaces_answer,
     route_temperature,
 )
 from services.glassbox.cache.embedding import normalize_question
-from services.glassbox.identity import IDENTITY_REPLY, is_identity_question
+from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
+from services.glassbox.identity import PLAIN_IDENTITY_REPLY, identity_reply, is_identity_question
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
     ContentFilteredError,
     EmbeddingProvider,
     LLMProvider,
+    is_exact_abstention,
 )
-from services.glassbox.question_parts import looks_multi_part
+from services.glassbox.question_parts import looks_multi_part, search_query
+from services.glassbox.recent_role import is_role_status_question, recent_role_reply
+from services.glassbox.small_talk import pick_line
 from services.glassbox.sources_line import strip_sources_lines
 
 HERE = Path(__file__).resolve().parent
@@ -175,8 +185,9 @@ async def run_case(
             chunks = replay_chunks(replay)
             row["replayed_from"] = replay.get("prompt_version")
         else:
-            vector = (await embedder.embed([normalize_question(retrieval_query)]))[0]
-            chunks = await retrieve(vector, retrieval_query, case["corpus"], embedder.model_id)
+            searched = search_query(retrieval_query, case["corpus"])
+            vector = (await embedder.embed([normalize_question(searched)]))[0]
+            chunks = await retrieve(vector, searched, case["corpus"], embedder.model_id)
         usage: dict = {}
         first_token_ms = None
         route = answer_route(chunks, case["corpus"], case["question"])
@@ -187,9 +198,16 @@ async def run_case(
             # Like the API: a follow-up splits its standalone rewrite.
             parts = await _split_question(llm, case["id"], rewrite or case["question"])
         row["question_parts"] = parts
+        intent, intent_tokens, small_talk = None, (0, 0), None
         if is_identity_question(case["question"], follow_up=bool(history)):
             # Same as the API (prompt v24): a fixed reply, no LLM call.
-            answer, tokens_in, tokens_out = IDENTITY_REPLY, 0, 0
+            answer, tokens_in, tokens_out = identity_reply(case["question"]), 0, 0
+        elif is_privacy_question(case["question"]):
+            answer, tokens_in, tokens_out = PRIVACY_REPLY, 0, 0
+        elif recent_role_reply() and is_role_status_question(
+            case["question"], [turn.content for turn in history], case["corpus"]
+        ):
+            answer, tokens_in, tokens_out = recent_role_reply(), 0, 0
         elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0
@@ -229,6 +247,23 @@ async def run_case(
             row["uncorrected_answer"] = answer if checked != answer else None
             answer = checked
             tokens_in, tokens_out = _token_counts(prompt, raw_answer, usage)
+            # Same as the API (prompt v25), except that the intent call comes after the
+            # answer instead of beside it.
+            query = rewrite or case["question"]
+            early = far_fetched(chunks, query)
+            if not answer.startswith(PLAIN_IDENTITY_REPLY) and (
+                early or (is_exact_abstention(answer) and not names_project(query))
+            ):
+                intent_started = time.monotonic()
+                intent, intent_tokens = await _intent(
+                    llm, case["id"], intent_questions(parts, query)
+                )
+                row["intent_ms"] = round((time.monotonic() - intent_started) * 1000)
+                if replaces_answer(intent, answer):
+                    small_talk = intent
+                    said = [turn.content for turn in history if turn.role == "assistant"]
+                    row["replaced_answer"] = answer
+                    answer = pick_line(intent, case["corpus"], said)
         row.update(
             {
                 "rewrite": rewrite,
@@ -245,6 +280,9 @@ async def run_case(
                 "sources": source_dicts(chunks),
                 "answer": answer,
                 "answer_words": len(answer.split()),
+                "intent": intent,
+                "small_talk": small_talk,
+                "intent_tokens": list(intent_tokens),
                 "tokens_in": tokens_in,
                 "tokens_out": tokens_out,
                 "tokens_measured": isinstance(usage.get("outputTokens"), int),
@@ -632,9 +670,17 @@ def main(argv: list[str] | None = None) -> int:
         help="reuse the rewrites and retrieved chunks of an earlier run (JSONL with sources): "
         "compares prompts or models on identical sources, without MySQL or Redis",
     )
+    parser.add_argument(
+        "--visitor",
+        choices=("tuning", "holdout"),
+        help="ask the visitor questions instead (eval/visitor.py scores the output)",
+    )
     args = parser.parse_args(argv)
     check_paid_allowed(args.paid)
-    cases = load_golden() + ([] if args.no_approved else load_approved_cases())
+    if args.visitor:
+        cases = visitor_cases(holdout=args.visitor == "holdout")
+    else:
+        cases = load_golden() + ([] if args.no_approved else load_approved_cases())
     cases = select_cases(
         cases,
         ids=args.cases.split(",") if args.cases else None,

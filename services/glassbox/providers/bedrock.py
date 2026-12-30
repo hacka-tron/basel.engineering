@@ -109,6 +109,10 @@ class BedrockEmbeddingProvider(EmbeddingProvider):
 TEMPERATURE = 0.0
 
 
+# Models that refuse a request with a temperature (each tested or documented, #244).
+_NO_TEMPERATURE = ("kimi-k3.1", "claude-haiku-5-5")
+
+
 class BedrockLLMProvider(LLMProvider):
     reports_usage = True
 
@@ -131,6 +135,9 @@ class BedrockLLMProvider(LLMProvider):
         stream reaches its final metadata event (it does not when stopped early)."""
         if not 1 <= max_tokens <= MAX_OUTPUT_TOKENS:
             raise ValueError(f"max_tokens must be between 1 and {MAX_OUTPUT_TOKENS}")
+        config: dict[str, float] = {"maxTokens": max_tokens}
+        if not self.model_id.endswith(_NO_TEMPERATURE):
+            config["temperature"] = TEMPERATURE if temperature is None else temperature
         # The call runs in a worker thread that cannot be interrupted. If the
         # client stops while it is still waiting for response headers, the
         # cancellation skips the `finally` below, so the stream that arrives
@@ -142,10 +149,7 @@ class BedrockLLMProvider(LLMProvider):
                 modelId=self.model_id,
                 system=[{"text": GROUNDING_RULES if system is None else system}],
                 messages=[{"role": "user", "content": [{"text": prompt}]}],
-                inferenceConfig={
-                    "maxTokens": max_tokens,
-                    "temperature": TEMPERATURE if temperature is None else temperature,
-                },
+                inferenceConfig=config,
             )
         )
         try:

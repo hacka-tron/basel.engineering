@@ -53,9 +53,16 @@ _PERSONAL = re.compile(
 _NEGATED = re.compile(r"\b(?:not(?! only)|never|no|rather than|outside)\b|n['’]t\b")
 # "At <Company>, I used Python to power the backend of basel.engineering" puts a personal
 # project in a job. It is dropped: the rest of the answer stands without it.
+_PROJECT_NAME = re.compile(r"basel\.engineering|goal buddy|cryptoking", re.IGNORECASE)
 _PROJECT_AT_WORK = re.compile(
     r"\bat (?:microsoft|google)\b(?:(?!\b(?:personal|side|own|while|but|and I)\b).)*"
     r"\bto (?:power|build|run) (?:\w+ ){0,4}(?:basel\.engineering|goal buddy|cryptoking)",
+    re.IGNORECASE,
+)
+# "My experience with X and Y is entirely from my personal projects."
+_ALL_PERSONAL = re.compile(
+    r"\b(?:(?<!not )(?:only|solely|entirely|exclusively|purely)\b|experience (?:is|comes|came))"
+    r"[^.;]*\bpersonal projects?\b|\bpersonal projects? only\b",
     re.IGNORECASE,
 )
 _CLAUSE = re.compile(r";|\b(?:while|but|whereas|although|though)\b")
@@ -126,6 +133,99 @@ def _project_use(name: str, chunks: list) -> str | None:
     )
 
 
+# Another spelling of the same thing. Any other word is looked for as the visitor typed it:
+# TECH_ALIASES also groups related things ("sql" holds MySQL and PostgreSQL), and the use of
+# one was told as the use of the other.
+_SAME = {
+    "postgres": r"postgres(?:ql)?",
+    "postgresql": r"postgres(?:ql)?",
+    "nodejs": r"node(?:\.| )?js",
+    "node.js": r"node(?:\.| )?js",
+    "node": r"node(?:\.| )?js",
+    ".net": r"(?:\.net|dotnet)",
+    "dotnet": r"(?:\.net|dotnet)",
+    "reactjs": "react",
+}
+_WHOLE_GROUP = {"kubernetes", "aws", "golang", "springboot"}
+
+
+def _uses(name: str, question: str, chunks: list) -> list[tuple[str, str]]:
+    """(source path, sentence) wherever the sources name the technology as asked."""
+    asked = find_technology(name, question).group(0)
+    same = _SAME.get(asked, re.escape(asked))
+    word = re.compile(rf"(?<![\w-]){same}(?![\w-])", re.IGNORECASE)
+    return [
+        (chunk.source_path, sentence.strip())
+        for chunk in chunks
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+|;\s", chunk.text)
+        if not sentence.startswith("#")
+        and (find_technology(name, sentence) if name in _WHOLE_GROUP else word.search(sentence))
+    ]
+
+
+def _at_work(name: str, question: str, chunks: list) -> bool:
+    return any(
+        experience_of(path) == PROFESSIONAL
+        or (path == SKILLS_SOURCE and _WORK.search(text.casefold()))
+        for path, text in _uses(name, question, chunks)
+    )
+
+
+def used_for(question: str, chunks: list) -> str:
+    """What to say about the one technology a question names, from one source sentence: my use
+    at work, else in a personal project, else only that I have used it. "" when no source
+    names anything like it, or ``tech_hint`` settles it."""
+    names, settled = _names(question), personal_only(chunks)
+    if len(names) != 1 or names[0] in settled:
+        return ""
+    name, at_work = names[0], PRODUCTION_QUESTION.search(question)
+    uses = _uses(name, question, chunks)
+    # A sentence that also names a personal-only technology made the answer tie that to work,
+    # and answer_gate.py then replaced the answer.
+    clean = [use for use in uses if not any(find_technology(other, use[1]) for other in settled)]
+    # Retrieval puts the best employer chunk for a named technology last.
+    work = [
+        use[1]
+        for chunk in reversed(chunks)
+        for use in _uses(name, question, [chunk])
+        if use in clean and experience_of(use[0]) == PROFESSIONAL
+    ]
+    # The skills file ties some to an employer in a sentence of their own.
+    work += [t for path, t in clean if path == SKILLS_SOURCE and _WORK.search(t.casefold())]
+    project = next(
+        (
+            (match.group(0), text)
+            for path, text in sorted(uses, key=lambda use: use not in clean)
+            if experience_of(path) == PERSONAL_PROJECT
+            for chunk in chunks
+            if text in chunk.text and (match := _PROJECT_NAME.search(chunk.text))
+        ),
+        None,
+    )
+    if work:
+        hint = f" Start with my use at work, only from this: {work[0]}"
+        if project and not at_work:
+            hint += f" Then add only that I also use it in my personal project {project[0]}."
+        return hint
+    if project:
+        first = "Say first that I have not used it at work. " if at_work else ""
+        # "It answers questions ..." was copied without saying what "it" is.
+        if project[1].startswith("It ") or project[1] not in [text for _, text in clean]:
+            return f" {first}Say only that I use it in my personal project {project[0]}."
+        return (
+            f" {first}Say that it is in my personal project {project[0]} and what for, only from "
+            f"this, and name no employer: {project[1]}"
+        )
+    if uses:
+        return (
+            " The sources only list it, so say in one sentence that I have used it, and name no "
+            "employer or project."
+        )
+    if any(find_technology(name, chunk.text) for chunk in chunks):
+        return " No source names it, so do not claim it and name nothing similar instead."
+    return ""
+
+
 def _listed(name: str, chunks: list) -> str | None:
     """How the skills file spells a technology, or None when no retrieved part names it."""
     return next(
@@ -153,6 +253,13 @@ def tech_hint(question: str, chunks: list) -> str:
         shown = [settled[name] for name in only]
         lines.append(f"Facts from the sources: {_only_fact(shown)}")
         lines.append(f"Never connect {_and(shown)} to an employer.")
+        # Said of a technology no work source names, it made the model name an employer for it.
+        if others := [
+            _shown(name, question)
+            for name in names
+            if name not in settled and _at_work(name, question, chunks)
+        ]:
+            lines.append(f"That is not true of {_and(others)}: say what the sources say about it.")
         if only == names and _work_yes_no(question):
             lines.append('Start the answer with "No, but".')
             # Without the sentence Nova Lite gave one project's tool to another project.
@@ -164,6 +271,15 @@ def tech_hint(question: str, chunks: list) -> str:
         elif only == names and _YES_NO.search(question):
             lines.append("Say what I used it for there.")  # the fact alone was the whole answer
     return f"\n{' '.join(lines)}\n" if lines else ""
+
+
+def unused_technology(question: str, chunks: list) -> str:
+    """The technology a "do you fit a <X> job" question names when no source names any it
+    asks for, else "". The search looks for a named technology on its own, so none was found."""
+    names = _names(question)
+    if not names or any(find_technology(name, chunk.text) for name in names for chunk in chunks):
+        return ""
+    return _shown(names[0], question)
 
 
 def _ties_to_work(name: str, sentence: str) -> bool:
@@ -223,6 +339,12 @@ def corrected(question: str, chunks: list, sentence: str, *, first: bool) -> str
         return ""
     names = _names(question)
     settled = personal_only(chunks)
+    if wrong := _covers_too_much(sentence, settled, chunks):
+        right = [shown for name, shown in settled.items() if find_technology(name, sentence)]
+        used = [
+            f"{listed} is on my list of skills." for n in wrong if (listed := _listed(n, chunks))
+        ]
+        return _only_fact(right) if right else " ".join(used)
     false = [name for name in settled if _ties_to_work(name, sentence)]
     shorter = sentence if false and not set(false) & set(names) else None
     while shorter and (left := [name for name in false if _ties_to_work(name, shorter)]):
@@ -235,6 +357,27 @@ def corrected(question: str, chunks: list, sentence: str, *, first: bool) -> str
             none_named = not named_technologies(sentence)
             false = [name for name in asked if none_named or find_technology(name, sentence)]
     return _only_fact([settled[name] for name in false]) if false else sentence
+
+
+def _covers_too_much(sentence: str, settled: dict[str, str], chunks: list) -> list[str]:
+    """The technologies a sentence wrongly says I used only in personal projects."""
+    claim = sentence.casefold().replace("never for an employer", "")
+    if not _ALL_PERSONAL.search(claim) or _WORK.search(claim):
+        return []
+    mixed = any(find_technology(name, sentence) for name in settled)
+    return [
+        name
+        for name in named_technologies(sentence)
+        if name not in settled
+        and (
+            mixed
+            or any(
+                experience_of(chunk.source_path) == PROFESSIONAL
+                and find_technology(name, chunk.text)
+                for chunk in chunks
+            )
+        )
+    ]
 
 
 def skipped(question: str, chunks: list, answer: str) -> str:
