@@ -118,7 +118,7 @@ Clicking or tapping empty diagram space deselects the component, on desktop and 
 
 The footer has an orange **Stress test** button (a bolt icon on phones). Tapping or clicking it shakes the screen briefly, opens the diagram and runs the test. Hovering, keyboard focus, or holding it for about half a second on touch says first whether the run will be real or simulated, and releasing a long press does not start a test. While the short cooldown runs, the button shows the remaining seconds.
 
-A real run enqueues a burst of synthetic retrieval jobs (no LLM calls, so it costs nothing), and the worker node shows its pods multiplying from 1 up to 3, then shrinking back after about a minute. When the node has no room for a real burst, or the global 5-minute cooldown after one is still running, the button plays a simulation instead: the same animation, with no jobs queued. Where there is no live cluster view, a real burst also uses the simulated animation so it never looks like nothing happened.
+Today every click plays the simulation, because the node has no room for a real run, and autoscaling is paused (§9.3). A real run enqueues a burst of synthetic retrieval jobs (no LLM calls, so it costs nothing), and the worker node shows its pods multiplying from 1 up to 3, then shrinking back after about a minute. When the node has no room for a real burst, or the global 5-minute cooldown after one is still running, the button plays a simulation instead: the same animation, with no jobs queued. Where there is no live cluster view, a real burst also uses the simulated animation so it never looks like nothing happened.
 
 During either kind of run the tiger on the ask box and the tigers on the worker node turn into bunnies, and a line under the diagram says which kind it is ("Simulated stress test. No jobs are queued and nothing scales." or "Real stress test. 3 workers, 160 jobs left.") (owner, 2026-12-18). The tiger comes back when a simulation ends, or when a real run's backlog has drained.
 
@@ -529,14 +529,14 @@ spec:
 
 ### 9.4 Stress test flow
 
+Today the stress test does not scale the workers. The live free memory is below the 512 MiB gate, so the capacity check says no, and every click plays a simulation and queues no jobs. KEDA is suspended too (§9.3), so nothing autoscales. The steps below are the real run, for when there is room and KEDA is back on.
+
 1. Visitor clicks **Stress test**. The frontend rechecks `GET /api/demo/capacity`, which reports the cooldown if `demo:load:lock` is held, or otherwise the node's live free memory. If a cooldown is running or there isn't room, the click plays the simulated animation and sends no load request. Otherwise the frontend calls `POST /api/demo/load`, which rechecks capacity before taking the lock.
 2. API tries `SET demo:load:lock 1 NX EX 300`. If the lock exists, returns the remaining cooldown.
 3. API adds 300 synthetic jobs to `retrieval:jobs` (flag `synthetic=1`, about 200 ms simulated work each). No LLM calls, no Bedrock calls (embeddings come from cache). Visitors' questions use their own stream, which workers read first, so a question waits for one synthetic job at most, not for the backlog (a shared stream made questions time out during a stress test, 2026-12-18).
-4. Backlog exceeds the KEDA target; workers scale up toward 3 within 10 to 20 seconds.
+4. With KEDA on, the backlog exceeds its target and workers scale up toward 3 within 10 to 20 seconds.
 5. Frontend watches `/api/cluster/stream`; each worker pod appears as a small face on the worker node (a tiger, or a bunny during a stress test), with a live backlog counter.
 6. Backlog drains; after the HPA's 45-second scale-down stabilization window, workers drop back to 1 and the extra faces disappear (about a minute).
-
-While KEDA is suspended (§9.3) the live free memory is also below the 512 MiB gate, so the capacity check says no and every click plays the simulation.
 
 ### 9.5 Cluster view and RBAC
 
