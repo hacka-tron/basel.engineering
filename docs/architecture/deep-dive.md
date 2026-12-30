@@ -324,11 +324,11 @@ This site has one personal-data detector (`services/glassbox/privacy.py`) used a
 
 ## Stress test and KEDA autoscaling of retrieval workers
 
-This site's stress-test button is built to show queue-driven autoscaling live. It floods the Redis Stream `retrieval:jobs` with synthetic work so KEDA scales the `retrieval-worker` Deployment from 1 to 3 pods and back. Visitors' questions wait in their own stream, which workers read first, so the chat keeps answering.
+Today this site's stress-test button plays a simulation and does not scale the workers, because KEDA autoscaling is paused. It is built to show queue-driven autoscaling live: a real run floods the Redis Stream `retrieval:jobs` with synthetic work so KEDA scales the `retrieval-worker` Deployment from 1 to 3 pods and back. Visitors' questions wait in their own stream, which workers read first, so the chat keeps answering.
 
 **Capacity gate.** The node has only 2 GiB of memory, so a real burst runs only when the node has room. `GET /api/demo/capacity` uses the api ServiceAccount to list nodes and read live node memory usage from metrics-server (bundled with k3s). It approves a burst only when there is exactly one node, its `MemoryPressure` condition is `False`, and live free memory (allocatable minus current usage) is at least 512 MiB: two extra workers at their 128 MiB limit plus a 256 MiB safety margin. Anything it cannot confirm counts as a denial. The Stress test button's tooltip says whether a run will be real or simulated.
 
-**Real burst.** `POST /api/demo/load` rechecks capacity, then takes the global Redis lock `demo:load:lock` with `SET NX EX 300`. That is a 5-minute cooldown shared by every visitor. The endpoint then enqueues 300 synthetic jobs. A synthetic job carries `synthetic=1` and a 200 ms delay. The worker just sleeps for the delay and acknowledges the job: no embedding, no Bedrock call, no MySQL query, and nothing published to any trace channel. Stress tests therefore cost nothing in model spend.
+**Real burst (not while KEDA is paused).** `POST /api/demo/load` rechecks capacity, then takes the global Redis lock `demo:load:lock` with `SET NX EX 300`. That is a 5-minute cooldown shared by every visitor. The endpoint then enqueues 300 synthetic jobs. A synthetic job carries `synthetic=1` and a 200 ms delay. The worker just sleeps for the delay and acknowledges the job: no embedding, no Bedrock call, no MySQL query, and nothing published to any trace channel. Stress tests therefore cost nothing in model spend.
 
 **Simulated burst.** If capacity is insufficient, the cooldown is active, or the cluster view is unavailable (for example in local development), a click plays a visual-only simulation instead: the worker node's pods grow from 1 to 3 and shrink back while a backlog counter falls from 300. No jobs are queued. Every click also triggers a short screen-shake effect (skipped when the visitor prefers reduced motion), and the button has a 9-second client-side cooldown.
 
@@ -346,7 +346,7 @@ This site runs on k3s, a certified Kubernetes distribution, installed as a singl
 
 Namespaces and workloads:
 
-- **`app`**: `api` (Deployment, 1 replica, container port 8000, requests 100m CPU and 120 MiB, limit 256 MiB), `retrieval-worker` (Deployment, 1 to 3 replicas managed by KEDA, requests 50m and 64 MiB, limit 128 MiB), `migrate` (Job running `alembic upgrade head`, limit 192 MiB), `ingest` (Job, limit 384 MiB), and `warm-answers` (CronJob every 2 hours, request 32 MiB, limit 48 MiB).
+- **`app`**: `api` (Deployment, 1 replica, container port 8000, requests 100m CPU and 120 MiB, limit 256 MiB), `retrieval-worker` (Deployment, 1 replica today, 1 to 3 when KEDA is on, requests 50m and 64 MiB, limit 128 MiB), `migrate` (Job running `alembic upgrade head`, limit 192 MiB), `ingest` (Job, limit 384 MiB), and `warm-answers` (CronJob every 2 hours, request 32 MiB, limit 48 MiB).
 - **`data`**: `mysql` (StatefulSet, MySQL 8.0, 4 GiB volume, requests 200 MiB, limit 350 MiB) and `redis` (StatefulSet, redis-stack-server 7.2, 1 GiB volume, limit 150 MiB), each with a headless Service and a ClusterIP Service.
 - **`keda`**: the KEDA operator, metrics server and admission webhooks, capped at 150 MiB, 100 MiB and 64 MiB so KEDA fits its share of the node. These Deployments are currently scaled to 0 (KEDA is suspended).
 - **`flux-system`**: the Flux controllers, including the source, kustomize, helm, image-reflector and image-automation controllers.
