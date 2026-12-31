@@ -81,12 +81,13 @@ _AWAY = (
     r"mov(?:ed|ing) on|laid off|let go|fired|stopped working|finished(?: up)?|"
     r"(?:no longer|not|do(?:es)?n['’]t|used to)(?: currently| still)? works?)"
 )
-_YEARS = r"(?:\d[\d.]*\+?|two|three|several|a few|half) years?"
+_YEARS = r"(?:\d[\d.]*\+?|two|three|several|few|couple of|half) years?"
 _DATE = (
     r"(?:(?:early|mid|late)[ -])?"
-    r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* )?\d{4}"
+    r"(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+    r"|(?:the )?(?:spring|summer|fall|autumn|winter))(?: of)? |\d{1,2}/)?\d{4}"
 )
-_TODAY = r"(?:the )?(?:present|now|today)"
+_TODAY = r"(?:the )?(?:present|now|today|date|ongoing|current)"
 
 # "I'm a <title> at <latest>" only needs another tense, so it keeps its content.
 _TITLED = re.compile(
@@ -101,18 +102,28 @@ _BEEN = rf"(?:(?:{_I}{_HAVE}? |have )(?:been|was|worked)(?: working)?(?: as)? ?(
 _STARTED = re.compile(
     rf"since {_DATE},? {_BEEN}(?:at|with|for) microsoft"
     rf"|(?:{_BEEN}|(?:^|(?<=, )|(?<=; )|(?<=and )))(?:at|with|for) microsoft,? {_BEEN}?"
-    rf"since {_DATE}"
-    rf"|(?:{_BEEN}|{_TITLE},? )?\**(?:(?:at|with|for) )?microsoft\b[^.!?;\d]{{0,60}}{_DATE} ?"
-    rf"(?:to|until|through|–|—|-) ?{_TODAY}\)?",
+    rf"since {_DATE}",
     re.IGNORECASE,
 )
-# Any other "since" next to the latest employer. "Starting in" is true of every sentence.
-_SINCE_DATE = re.compile(rf"(?<!\bthere )\bsince (?={_DATE}\b)", re.IGNORECASE)
-_SINCE_THEN = re.compile(r"(?<!\bthere),? (?:ever )?since(?: then)?(?=\W*$|[,;)])", re.IGNORECASE)
+# Any other start: "starting in" is true whatever came later, but not after a "not".
+_START = re.compile(
+    rf"(?<!\bthere )(?<!\bever )\bsince ({_DATE})\b|\bfrom ({_DATE}) onwards?\b"
+    rf"|(?:\bfrom )?\b({_DATE}) ?(?:to|until|through|–|—|-) ?{_TODAY}\b",
+    re.IGNORECASE,
+)
+_HELD = re.compile(rf"\bI['’]ve held since (?={_DATE}\b)", re.IGNORECASE)
+_SINCE_THEN = re.compile(
+    r", since then,|(?<!\bthere)(?<!\bever),? (?:(?<!\bthere )ever )?since(?: then)?(?=\W*$|[,;)])",
+    re.IGNORECASE,
+)
+_FOR = rf"(?:for|over|in) (?:[a-z]+ ){{0,3}}{_YEARS}(?: now)?\b"
 _FOR_YEARS = re.compile(
-    rf"(\b{_LATEST},(?:(?!\b(?:I|google)\b)[^.!?;])*?),? for (?:[a-z]+ ){{0,3}}{_YEARS}(?: now)?\b",
+    rf"(\b{_LATEST},(?:(?!\b(?:I|he|Basel|google|youtube|fitbit|nationwide)\b)[^.!?;])"
+    rf"{{0,200}}?),? {_FOR}",
     re.IGNORECASE,
 )
+_FOR_YEARS_FIRST = re.compile(rf"^(\W*){_FOR},? (\w)", re.IGNORECASE)
+_NOT = re.compile(r"n['’]t\b|\b(?:not|never)\b", re.IGNORECASE)
 _YES_NO = re.compile(r"^\W*(?:yes|no|yep|nope|yeah|ja|nein)\b\W*", re.IGNORECASE)
 # "At <latest> I use C#" says the same of today, one verb at a time.
 _DONE = dict(
@@ -146,12 +157,13 @@ def _claims(there: bool) -> re.Pattern:
         rf"|{_I} (?:also )?(?:works?(?! on core)|holds?|remains?) (?:(?:as )?{_TITLE} )?{at}\b"
         rf"|{_I} (?!worked|was|started|joined){_NEAR} {at}\b{_NEAR} {_STILL}\b"
         rf"|\b{_LATEST} is (?:my employer|where I (?:{_STILL} )?work)|\bmy employer is {_LATEST}\b"
-        rf"{'|been there since' if there else ''}"
+        rf"{'|been there (?:ever )?since' if there else ''}"
         # For how long.
         rf"|{_I}{_HAVE}? (?:been|was|worked|spent)\b{_NEAR}\b"
         rf"(?:{at}\b{_NEAR}\b(?:since|{_YEARS})|{_YEARS} {at})\b"
         rf"|\bat {_LATEST},? {_I}{_HAVE}? (?:been|was)\b{_NEAR}\b(?:since|{_YEARS})\b"
         rf"|\bsince {_DATE},? {_I}{_HAVE} {_NEAR}\b{at}\b"
+        rf"|\bbeen in (?:this|that|the|my) (?:{_OLD} )?{_JOB} {_FOR}"
         # Over, or not.
         rf"|\b{_AWAY}(?: (?:from|by|with))?(?: (?:my|the) (?:[\w-]+ ){{0,3}}{_JOB})? "
         rf"(?:{at}|{place})\b"
@@ -224,6 +236,11 @@ def _in_the_past(sentence: str, named: bool) -> str:
     return "".join(clauses)
 
 
+def _starting(said: re.Match) -> str:
+    first = not re.search(r"\w", said.string[: said.start()])
+    return f"{'Starting' if first else 'starting'} in {said[1] or said[2] or said[3]}"
+
+
 def checked_role(question: str, sent: str, sentence: str) -> str:
     """``sentence``, or what is said instead when it claims the role is still on or over."""
     reply = recent_role_reply()
@@ -240,11 +257,12 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
             lambda said: f"I started at Microsoft in {re.search(_DATE, said[0], re.I)[0]}",
             _YES_NO.sub("", worded),
         )
-    elif there or any(name["latest"] for name in _EMPLOYER.finditer(worded)):
-        worded = _SINCE_DATE.sub(
-            lambda said: "Starting in " if said[0][0] == "S" else "starting in ", worded
-        )
+    named = {name["latest"] is not None for name in _EMPLOYER.finditer(worded)}
+    if (True in named or (there and not _ELSEWHERE.search(worded))) and not _NOT.search(worded):
+        worded = _START.sub(_starting, _HELD.sub("I started in ", worded))
         worded = _FOR_YEARS.sub(r"\1", _SINCE_THEN.sub("", worded))
+        if named == {True}:
+            worded = _FOR_YEARS_FIRST.sub(lambda said: said[1] + said[2].upper(), worded)
     asked = there and _STATUS.search(" ".join(re.findall(r"\w+", question.casefold())))
     if (_CLAIM_THERE if there else _CLAIM).search(worded) or (asked and _BARE.search(worded)):
         return "" if _OTHER.search(question) else reply
