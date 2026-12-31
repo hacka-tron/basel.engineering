@@ -23,8 +23,8 @@ sniff.
 
 One CSP header, enforced: ``Content-Security-Policy`` restricts scripts,
 styles, images, fonts and connections to the site's own origin, plus the one
-Cloudflare Web Analytics script, forbids plugins
-and framing (``frame-ancestors``), and reports what it blocks to
+Cloudflare Web Analytics script, forbids plugins and framing
+(``frame-ancestors``), and reports what it blocks to
 ``/api/csp-report`` (csp_report.py). See docs/DESIGN.md §11.
 """
 
@@ -70,7 +70,8 @@ CSP_REPORT_GROUP = "csp"
 # Flow and the self-hosted fonts all run under this policy. Anything new that
 # loads from another origin, or inline, is blocked until it is listed here.
 # The one outside script is Cloudflare Web Analytics, which Cloudflare adds to the
-# page for browser user agents (plain curl does not show it). It reports to /cdn-cgi/rum on this site.
+# page for browser user agents (plain curl does not show it). It reports to
+# /cdn-cgi/rum on this site.
 ANALYTICS_SCRIPT = "https://static.cloudflareinsights.com/beacon.min.js/"
 CSP_DIRECTIVES: tuple[str, ...] = (
     "default-src 'self'",
