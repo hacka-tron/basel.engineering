@@ -254,3 +254,10 @@ def test_a_route_can_override_a_header():
     asyncio.run(scenario())
     values = [v for k, v in sent[0]["headers"] if k == b"x-frame-options"]
     assert values == [b"SAMEORIGIN"]
+
+
+def test_api_docs_pages_are_off_because_the_policy_would_blank_them():
+    client = TestClient(app)
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 200
