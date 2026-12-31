@@ -100,9 +100,17 @@ _SINCE = re.compile(rf"(?:,? where I['’]ve been)?,? since ({_DATE})\b", re.IGN
 _BEEN = rf"(?:(?:{_I}{_HAVE}? |have )(?:been|was|worked)(?: working)?(?: as)? ?(?:{_TITLE},? )?)"
 _STARTED = re.compile(
     rf"since {_DATE},? {_BEEN}(?:at|with|for) microsoft"
-    rf"|{_BEEN}?(?:at|with|for) microsoft,? {_BEEN}?since {_DATE}"
+    rf"|(?:{_BEEN}|(?:^|(?<=, )|(?<=; )|(?<=and )))(?:at|with|for) microsoft,? {_BEEN}?"
+    rf"since {_DATE}"
     rf"|(?:{_BEEN}|{_TITLE},? )?\**(?:(?:at|with|for) )?microsoft\b[^.!?;\d]{{0,60}}{_DATE} ?"
     rf"(?:to|until|through|–|—|-) ?{_TODAY}\)?",
+    re.IGNORECASE,
+)
+# Any other "since" next to the latest employer. "Starting in" is true of every sentence.
+_SINCE_DATE = re.compile(rf"(?<!\bthere )\bsince (?={_DATE}\b)", re.IGNORECASE)
+_SINCE_THEN = re.compile(r"(?<!\bthere),? (?:ever )?since(?: then)?(?=\W*$|[,;)])", re.IGNORECASE)
+_FOR_YEARS = re.compile(
+    rf"(\b{_LATEST},(?:(?!\b(?:I|google)\b)[^.!?;])*?),? for (?:[a-z]+ ){{0,3}}{_YEARS}(?: now)?\b",
     re.IGNORECASE,
 )
 _YES_NO = re.compile(r"^\W*(?:yes|no|yep|nope|yeah|ja|nein)\b\W*", re.IGNORECASE)
@@ -221,6 +229,7 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
     reply = recent_role_reply()
     if not reply:
         return sentence
+    there = _about_latest([question, sent, sentence], False)
     worded = _CURRENT.sub(r"\1 most recent ", sentence)
     if _TITLED.search(worded):
         worded = _TITLED.sub("most recently I've been", _YES_NO.sub("", worded))
@@ -231,7 +240,11 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
             lambda said: f"I started at Microsoft in {re.search(_DATE, said[0], re.I)[0]}",
             _YES_NO.sub("", worded),
         )
-    there = _about_latest([question, sent, sentence], False)
+    elif there or any(name["latest"] for name in _EMPLOYER.finditer(worded)):
+        worded = _SINCE_DATE.sub(
+            lambda said: "Starting in " if said[0][0] == "S" else "starting in ", worded
+        )
+        worded = _FOR_YEARS.sub(r"\1", _SINCE_THEN.sub("", worded))
     asked = there and _STATUS.search(" ".join(re.findall(r"\w+", question.casefold())))
     if (_CLAIM_THERE if there else _CLAIM).search(worded) or (asked and _BARE.search(worded)):
         return "" if _OTHER.search(question) else reply

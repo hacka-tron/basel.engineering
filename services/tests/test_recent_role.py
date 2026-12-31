@@ -368,6 +368,40 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "Since May 2001, I've been a Software Engineer at Microsoft.",
             "I started at Microsoft in May 2001.",
         ),
+        # Any other "since" becomes a start, which stays true.
+        (
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team since May 2001.",
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team starting in May 2001.",
+        ),
+        (
+            "Since May 2001, I've worked on the core Azure team at Microsoft.",
+            "Starting in May 2001, I've worked on the core Azure team at Microsoft.",
+        ),
+        (
+            "I've been building services at Microsoft since May 2001.",
+            "I've been building services at Microsoft starting in May 2001.",
+        ),
+        (
+            "I've worked at Google and, since May 2001, at Microsoft.",
+            "I've worked at Google and, starting in May 2001, at Microsoft.",
+        ),
+        (
+            "Software Engineer, Microsoft (since May 2001)",
+            "Software Engineer, Microsoft (starting in May 2001)",
+        ),
+        (
+            "I joined Microsoft in May 2001 and have worked on the core Azure team since then.",
+            "I joined Microsoft in May 2001 and have worked on the core Azure team.",
+        ),
+        (
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team for over two years.",
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team.",
+        ),
+        ("I've worked on this site since May 2001.",) * 2,
         ("Yes, I've been at Microsoft since May 2001.", "I started at Microsoft in May 2001."),
         ("I've been at Microsoft since 2001.", "I started at Microsoft in 2001."),
         ("I've been at Microsoft since early 2001.", "I started at Microsoft in early 2001."),
@@ -405,6 +439,16 @@ def test_a_talk_about_the_latest_role_gets_the_other_tense_without_its_name(line
         "I've built and operated services for many teams."
     )
     assert check_answer(about.format("Google"), [], "about_me", said) == said
+
+
+def test_a_start_date_stays_a_start_without_the_name(line):
+    about = "What do you do at {}?"
+    said = "I've been in that role since May 2001."
+    fixed = "I've been in that role starting in May 2001."
+    assert check_answer(about.format("Microsoft"), [], "about_me", said) == fixed
+    assert check_answer(about.format("Google"), [], "about_me", said) == said
+    there = "I've been there since May 2001."
+    assert check_answer(about.format("Microsoft"), [], "about_me", there) == LINE
 
 
 def test_the_line_never_answers_for_another_employer(line):
