@@ -34,7 +34,7 @@ Read the board's **In progress** and **Needs owner** columns and each card's Sta
 - **Dropped (owner, 2026-10-03):** self-healing ASG (AWS alarms and daily snapshots cover it, phases 2-4 of the plan deferred), the M4 content pipeline and Google Drive, load-test numbers while KEDA is off, the About Basel to About This System fallback, and chat bubble tightening.
 - **Workflows pin `ubuntu-24.04`** (release `ubuntu-24.04-arm`) on purpose. Revisit in #268.
 - **Origin protection is IP-range-only.** Revisit only if abuse becomes a concern.
-- **CSP ships as Report-Only** until a week of clean reports (`docs/DESIGN.md` §11).
+- **CSP is enforced** (`docs/DESIGN.md` §11), 2026-12-31. The Cloudflare Web Analytics script stays allowed (owner, 2026-12-31). Cloudflare adds it only for browser user agents, so plain curl does not show it. The log prefix stays `csp-report-only violation` and the Diagnose section title stays as it is, because changing the runbook needs a Terraform apply.
 - **Private-repo edits need a Release run to go live** (Actions → Release, or any push to `main`).
 
 ## Known limitations

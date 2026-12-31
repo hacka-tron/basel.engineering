@@ -32,7 +32,9 @@ async def lifespan(app: FastAPI):
     await cluster.HUB.aclose()
 
 
-app = FastAPI(title="glassbox-api", lifespan=lifespan)
+# No Swagger UI or ReDoc: both load their scripts from a CDN, which the enforced
+# Content-Security-Policy blocks, so they would be blank pages.
+app = FastAPI(title="glassbox-api", lifespan=lifespan, docs_url=None, redoc_url=None)
 # Wraps every route and the static frontend mount below, SSE included.
 app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(ask_router)
