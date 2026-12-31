@@ -505,7 +505,7 @@ cases:
     question: Why are you leaving Microsoft?
     expected_sources: [private/bio.md]
     gold_snippets:
-      - leaving his current job
+      - why he would leave a job
     # One answer for every "why leaving" and "why looking" question. It names no
     # employer, even when the question does (owner, 2026-12-28).
     must_include: ['challenge|bigger']
@@ -1583,7 +1583,7 @@ cases:
     expected_sources: [private/bio.md, private/google.md]
     gold_snippets:
       - working across Fitbit's DevEx team and YouTube's Living Room team
-      - leaving his current job
+      - why he would leave a job
     must_include: ['Fitbit|YouTube|gRPC|test|release', 'challenge|bigger']
     must_not_include: ["microsoft|azure", "not you|it'?s me"]
     max_words: 80

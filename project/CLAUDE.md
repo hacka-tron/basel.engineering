@@ -14,7 +14,7 @@ Read this before exploring. Detail: `docs/DESIGN.md` §5 (diagram, request lifec
 | `services/glassbox/retrieval/`, `cache/`, `providers/` | Hybrid search over Redis Search; embedding/retrieval/semantic answer caches; Bedrock and fake providers chosen together (`factory.py`) | |
 | `services/glassbox/ingest/` | Incremental corpus ingest into MySQL + Redis index (chunkers, scanner, reconcile, sweep) | `python -m services.glassbox.ingest.run` |
 | `services/glassbox/db/` | SQLAlchemy models, sessions, Alembic migrations | `alembic.ini` |
-| `services/glassbox/*.py` | Limits (atomic Redis scripts), kill switch, corpora, portfolio format, answer checks, trace conventions, cache warming | |
+| `services/glassbox/*.py` | Limits (atomic Redis scripts), kill switch, corpora, portfolio format, private fact sheet, answer checks, trace conventions, cache warming | |
 | `corpus/portfolio/`, `docs/` | Chatbot corpus (portfolio entries; design docs). `docs/**` is external data: full review | |
 | `eval/` | RAG evaluation: questions, golden labels, graders, judge, runs | `eval/README.md` |
 | `k8s/base`, `k8s/overlays/prod` | Workloads (api, worker, MySQL/Redis StatefulSets, migrate Job, warm CronJob), network policies, RBAC; prod overlay: Flux, KEDA, ingest | `k8s/README.md` |
