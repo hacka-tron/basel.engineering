@@ -219,6 +219,8 @@ CLAIMS = [
     "Before I left Microsoft I learned widgets.",
     "My last day at Microsoft was July 2024.",
     "I joined Microsoft in July 2024 and have been there since.",
+    "I joined Microsoft in July 2024 and have been there ever since.",
+    "I'm with Microsoft, and I've been in this role for over two years.",
     "I joined Microsoft in July 2024 and I'm still there.",
     "Microsoft is where I work.",
     "My former employer is Microsoft.",
@@ -368,6 +370,86 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "Since May 2001, I've been a Software Engineer at Microsoft.",
             "I started at Microsoft in May 2001.",
         ),
+        # Any other "since" becomes a start, which stays true.
+        (
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team since May 2001.",
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team starting in May 2001.",
+        ),
+        (
+            "Since May 2001, I've worked on the core Azure team at Microsoft.",
+            "Starting in May 2001, I've worked on the core Azure team at Microsoft.",
+        ),
+        (
+            "I've been building services at Microsoft since May 2001.",
+            "I've been building services at Microsoft starting in May 2001.",
+        ),
+        (
+            "I've worked at Google and, since May 2001, at Microsoft.",
+            "I've worked at Google and, starting in May 2001, at Microsoft.",
+        ),
+        (
+            "Software Engineer, Microsoft (since May 2001)",
+            "Software Engineer, Microsoft (starting in May 2001)",
+        ),
+        (
+            "I joined Microsoft in May 2001 and have worked on the core Azure team since then.",
+            "I joined Microsoft in May 2001 and have worked on the core Azure team.",
+        ),
+        (
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team for over two years.",
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team.",
+        ),
+        ("I've worked on this site since May 2001.",) * 2,
+        (
+            "**Software Engineer at Microsoft** (05/2001 - Present)",
+            "**Software Engineer at Microsoft** (starting in 05/2001)",
+        ),
+        (
+            "**Software Engineer, Microsoft**\n*May 2001 – Present*\n- Built services",
+            "**Software Engineer, Microsoft**\n*Starting in May 2001*\n- Built services",
+        ),
+        (
+            "I've been on the core Azure team at Microsoft from May 2001 onward.",
+            "I've been on the core Azure team at Microsoft starting in May 2001.",
+        ),
+        (
+            "Most recently a Software Engineer at Microsoft since the summer of 2001.",
+            "Most recently a Software Engineer at Microsoft starting in the summer of 2001.",
+        ),
+        (
+            "For the past two years, I've worked on the core Azure team at Microsoft.",
+            "I've worked on the core Azure team at Microsoft.",
+        ),
+        (
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team over the last few years.",
+            "Most recently I've been a Software Engineer at Microsoft, working on the core Azure "
+            "team.",
+        ),
+        (
+            "I've been a Software Engineer at Microsoft, a role I've held since May 2001.",
+            "I've been a Software Engineer at Microsoft, a role I started in May 2001.",
+        ),
+        (
+            "I joined Microsoft in May 2001 and, since then, have worked on the core Azure team.",
+            "I joined Microsoft in May 2001 and have worked on the core Azure team.",
+        ),
+        # "Over" as "more than" is no period to drop.
+        (
+            "I've worked at Google and Microsoft, with over 6 years of experience in backend "
+            "development.",
+        )
+        * 2,
+        ("Over two years at Microsoft taught me a lot about scale.",) * 2,
+        # Without the start these would deny something.
+        ("I left Google in 2001, moved to Microsoft, and haven't used Java since.",) * 2,
+        ("I haven't used Java at Microsoft since May 2001.",) * 2,
+        ("Before joining Microsoft, Basel worked at Nationwide for two years.",) * 2,
+        ("Kafka came to Microsoft since it was fast.",) * 2,
         ("Yes, I've been at Microsoft since May 2001.", "I started at Microsoft in May 2001."),
         ("I've been at Microsoft since 2001.", "I started at Microsoft in 2001."),
         ("I've been at Microsoft since early 2001.", "I started at Microsoft in early 2001."),
@@ -377,11 +459,11 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
         ),
         (
             "Software Engineer, Microsoft (May 2001 to present).",
-            "I started at Microsoft in May 2001.",
+            "Software Engineer, Microsoft (starting in May 2001).",
         ),
         (
             "At Microsoft, I've been a Software Engineer from May 2001 to the present.",
-            "I started at Microsoft in May 2001.",
+            "At Microsoft, I've been a Software Engineer starting in May 2001.",
         ),
         (
             "My current role is Software Engineer at Microsoft.",
@@ -405,6 +487,16 @@ def test_a_talk_about_the_latest_role_gets_the_other_tense_without_its_name(line
         "I've built and operated services for many teams."
     )
     assert check_answer(about.format("Google"), [], "about_me", said) == said
+
+
+def test_a_start_date_stays_a_start_without_the_name(line):
+    about = "What do you do at {}?"
+    said = "I've been in that role since May 2001."
+    fixed = "I've been in that role starting in May 2001."
+    assert check_answer(about.format("Microsoft"), [], "about_me", said) == fixed
+    assert check_answer(about.format("Google"), [], "about_me", said) == said
+    there = "I've been there since May 2001."
+    assert check_answer(about.format("Microsoft"), [], "about_me", there) == LINE
 
 
 def test_the_line_never_answers_for_another_employer(line):
