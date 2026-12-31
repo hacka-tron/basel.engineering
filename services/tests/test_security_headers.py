@@ -10,6 +10,7 @@ from starlette.staticfiles import StaticFiles
 from services.glassbox.api import ask, cluster
 from services.glassbox.api.main import app
 from services.glassbox.api.security_headers import (
+    ANALYTICS_SCRIPT,
     CSP_VALUE,
     SECURITY_HEADERS,
     SecurityHeadersMiddleware,
@@ -55,7 +56,7 @@ def test_enforced_policy_is_strict_and_reports_to_the_endpoint():
     }
     assert directives == {
         "default-src": "'self'",
-        "script-src": "'self'",
+        "script-src": "'self' https://static.cloudflareinsights.com/beacon.min.js/",
         "style-src": "'self'",
         "img-src": "'self'",
         "font-src": "'self'",
@@ -67,8 +68,8 @@ def test_enforced_policy_is_strict_and_reports_to_the_endpoint():
         "report-uri": "/api/csp-report",
         "report-to": "csp",
     }
-    # No escape hatches.
-    value = SECURITY_HEADERS["Content-Security-Policy"]
+    # No escape hatches besides the one analytics script.
+    value = SECURITY_HEADERS["Content-Security-Policy"].replace(ANALYTICS_SCRIPT, "")
     for loose in ("unsafe-inline", "unsafe-eval", "data:", "*", "http:", "https:"):
         assert loose not in value
     assert SECURITY_HEADERS["Reporting-Endpoints"] == 'csp="/api/csp-report"'
