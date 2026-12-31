@@ -173,7 +173,10 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # in every strict About Basel prompt: my part in each piece of work, and where I used each
 # skill. The retrieved chunks are never complete, so the model called work I contributed to
 # mine, and named an employer for a tool the notes only list (#294, #301).
-_PROMPT_VERSION = "v28"
+# v29 (2026-12-31): the prompt is v28's. The version is part of the answer cache key, so a
+# release that changes what the answer checks rewrite (recent_role.py) needs a new one, or the
+# old wording is replayed for up to 24 hours.
+_PROMPT_VERSION = "v29"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
