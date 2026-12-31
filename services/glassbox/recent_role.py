@@ -116,7 +116,7 @@ _SINCE_THEN = re.compile(
     r", since then,|(?<!\bthere)(?<!\bever),? (?:(?<!\bthere )ever )?since(?: then)?(?=\W*$|[,;)])",
     re.IGNORECASE,
 )
-_FOR = rf"(?:for|over|in) (?:[a-z]+ ){{0,3}}{_YEARS}(?: now)?\b"
+_FOR = rf"(?:for|(?:over|in) the (?:past|last)) (?:[a-z]+ ){{0,3}}{_YEARS}(?: now)?\b(?! of\b)"
 _FOR_YEARS = re.compile(
     rf"(\b{_LATEST},(?:(?!\b(?:I|he|Basel|google|youtube|fitbit|nationwide)\b)[^.!?;])"
     rf"{{0,200}}?),? {_FOR}",

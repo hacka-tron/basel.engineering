@@ -438,6 +438,13 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "I joined Microsoft in May 2001 and, since then, have worked on the core Azure team.",
             "I joined Microsoft in May 2001 and have worked on the core Azure team.",
         ),
+        # "Over" as "more than" is no period to drop.
+        (
+            "I've worked at Google and Microsoft, with over 6 years of experience in backend "
+            "development.",
+        )
+        * 2,
+        ("Over two years at Microsoft taught me a lot about scale.",) * 2,
         # Without the start these would deny something.
         ("I left Google in 2001, moved to Microsoft, and haven't used Java since.",) * 2,
         ("I haven't used Java at Microsoft since May 2001.",) * 2,
