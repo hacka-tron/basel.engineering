@@ -70,7 +70,7 @@ CSP_REPORT_GROUP = "csp"
 # Flow and the self-hosted fonts all run under this policy. Anything new that
 # loads from another origin, or inline, is blocked until it is listed here.
 # The one outside script is Cloudflare Web Analytics, which Cloudflare adds to the
-# page for real browsers (not for curl). It reports to /cdn-cgi/rum on this site.
+# page for browser user agents (plain curl does not show it). It reports to /cdn-cgi/rum on this site.
 ANALYTICS_SCRIPT = "https://static.cloudflareinsights.com/beacon.min.js/"
 CSP_DIRECTIVES: tuple[str, ...] = (
     "default-src 'self'",
