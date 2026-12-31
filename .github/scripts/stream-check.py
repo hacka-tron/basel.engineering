@@ -44,7 +44,6 @@ SECURITY_HEADERS = (
     "x-frame-options",
     "content-security-policy",
     "permissions-policy",
-    "content-security-policy-report-only",
     "reporting-endpoints",
 )
 # cf-cache-status values that mean Cloudflare did not cache the response.
