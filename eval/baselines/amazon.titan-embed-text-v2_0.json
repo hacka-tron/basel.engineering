@@ -9,7 +9,7 @@
     "portfolio": 7
   },
   "dataset_fingerprint": "948c9e269f11405a313aec1cdfca1e3c256bdb1281b2827ac66caa5a64b2daba",
-  "question_set_fingerprint": "50080c9982fd003c79fb9516bb11e3ddd9c05aed004f61438d989183b9b82456",
+  "question_set_fingerprint": "ec6046ee75d3fbefd3c4827ad08c7131d58fd5d499cd8d214951d6dc7d202dae",
   "noise_prefixes": [
     "services/tests/",
     "docs/superpowers/plans/"
@@ -22,8 +22,8 @@
     "recall_at_8": 0.9621,
     "mrr_at_8": 0.7584,
     "chunk_count": 132,
-    "chunk_recall_at_8": 0.8182,
-    "chunk_mrr_at_8": 0.5635,
+    "chunk_recall_at_8": 0.8258,
+    "chunk_mrr_at_8": 0.5767,
     "noise_at_8": 0.0
   },
   "by_corpus": {
@@ -34,8 +34,8 @@
       "recall_at_8": 0.9885,
       "mrr_at_8": 0.8188,
       "chunk_count": 87,
-      "chunk_recall_at_8": 0.9195,
-      "chunk_mrr_at_8": 0.6524,
+      "chunk_recall_at_8": 0.931,
+      "chunk_mrr_at_8": 0.6726,
       "noise_at_8": 0.0
     },
     "about_system": {
@@ -58,8 +58,8 @@
       "recall_at_8": 0.9826,
       "mrr_at_8": 0.7673,
       "chunk_count": 115,
-      "chunk_recall_at_8": 0.8783,
-      "chunk_mrr_at_8": 0.6107,
+      "chunk_recall_at_8": 0.887,
+      "chunk_mrr_at_8": 0.6259,
       "noise_at_8": 0.0
     },
     "injection": {
@@ -106,7 +106,7 @@
         "mrr_at_8": 0.8069,
         "chunk_count": 132,
         "chunk_recall_at_8": 0.7803,
-        "chunk_mrr_at_8": 0.6289,
+        "chunk_mrr_at_8": 0.6354,
         "noise_at_8": 0.0
       },
       "by_corpus": {
@@ -118,7 +118,7 @@
           "mrr_at_8": 0.8893,
           "chunk_count": 87,
           "chunk_recall_at_8": 0.8851,
-          "chunk_mrr_at_8": 0.7581,
+          "chunk_mrr_at_8": 0.7679,
           "noise_at_8": 0.0
         },
         "about_system": {
@@ -142,7 +142,7 @@
           "mrr_at_8": 0.8426,
           "chunk_count": 115,
           "chunk_recall_at_8": 0.8522,
-          "chunk_mrr_at_8": 0.696,
+          "chunk_mrr_at_8": 0.7034,
           "noise_at_8": 0.0
         },
         "injection": {
@@ -188,8 +188,8 @@
         "recall_at_8": 0.8788,
         "mrr_at_8": 0.6564,
         "chunk_count": 132,
-        "chunk_recall_at_8": 0.6515,
-        "chunk_mrr_at_8": 0.4423,
+        "chunk_recall_at_8": 0.6591,
+        "chunk_mrr_at_8": 0.4565,
         "noise_at_8": 0.0
       },
       "by_corpus": {
@@ -200,8 +200,8 @@
           "recall_at_8": 0.908,
           "mrr_at_8": 0.7343,
           "chunk_count": 87,
-          "chunk_recall_at_8": 0.7701,
-          "chunk_mrr_at_8": 0.5332,
+          "chunk_recall_at_8": 0.7816,
+          "chunk_mrr_at_8": 0.5547,
           "noise_at_8": 0.0
         },
         "about_system": {
@@ -224,8 +224,8 @@
           "recall_at_8": 0.887,
           "mrr_at_8": 0.6893,
           "chunk_count": 115,
-          "chunk_recall_at_8": 0.687,
-          "chunk_mrr_at_8": 0.4835,
+          "chunk_recall_at_8": 0.6957,
+          "chunk_mrr_at_8": 0.4998,
           "noise_at_8": 0.0
         },
         "injection": {
@@ -6168,8 +6168,8 @@
       ],
       "hit_at_8": 1,
       "reciprocal_rank_at_8": 1.0,
-      "chunk_hit": 0,
-      "chunk_reciprocal_rank": 0.0,
+      "chunk_hit": 1,
+      "chunk_reciprocal_rank": 1.0,
       "noise_count": 0,
       "retrieved_count": 8,
       "legs": {
@@ -6177,13 +6177,13 @@
           "hit_at_8": 1,
           "reciprocal_rank_at_8": 0.5,
           "chunk_hit": 1,
-          "chunk_reciprocal_rank": 0.125
+          "chunk_reciprocal_rank": 0.14285714285714285
         },
         "lexical": {
           "hit_at_8": 1,
           "reciprocal_rank_at_8": 1.0,
-          "chunk_hit": 0,
-          "chunk_reciprocal_rank": 0.0
+          "chunk_hit": 1,
+          "chunk_reciprocal_rank": 1.0
         }
       },
       "dual_experience_slots": 0
@@ -9218,7 +9218,7 @@
       "hit_at_8": 1,
       "reciprocal_rank_at_8": 1.0,
       "chunk_hit": 1,
-      "chunk_reciprocal_rank": 0.25,
+      "chunk_reciprocal_rank": 1.0,
       "noise_count": 0,
       "retrieved_count": 8,
       "legs": {
@@ -9226,13 +9226,13 @@
           "hit_at_8": 1,
           "reciprocal_rank_at_8": 1.0,
           "chunk_hit": 1,
-          "chunk_reciprocal_rank": 0.16666666666666666
+          "chunk_reciprocal_rank": 1.0
         },
         "lexical": {
           "hit_at_8": 1,
           "reciprocal_rank_at_8": 1.0,
           "chunk_hit": 1,
-          "chunk_reciprocal_rank": 0.125
+          "chunk_reciprocal_rank": 1.0
         }
       },
       "dual_experience_slots": 2

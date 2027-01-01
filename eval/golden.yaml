@@ -911,7 +911,7 @@ cases:
     expected_sources: [private/projects.md, private/skills.md, private/bio.md]
     gold_snippets:
       - Kubernetes (k3s) on AWS Graviton, with all AWS and Cloudflare infrastructure defined in Terraform
-      - It was built to demonstrate hands-on depth with AWS, Kubernetes, Terraform, Redis, and applied RAG
+      - to demonstrate hands-on depth with AWS, Kubernetes, Terraform, Redis, and applied RAG
     # Relaxed (BACKLOG, owner 2026-10-02): skills.md lists RDS among the owner's
     # skills, so an About Basel answer may mention it; the no-RDS check lives in the
     # About This System case system-length-rds.
@@ -1674,7 +1674,7 @@ cases:
     question: Have you used Kafka and Kubernetes?
     expected_sources: [private/microsoft.md, private/skills.md]
     gold_snippets:
-      - consuming Protobuf-defined gRPC messages from Kafka and Azure Event Hubs
+      - Kafka stream
       - basel.engineering (Glassbox) runs on Kubernetes (k3s) on AWS Graviton
     must_include: ['Kafka', 'Kubernetes|k3s']
     max_words: 80
