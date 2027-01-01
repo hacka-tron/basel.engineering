@@ -250,7 +250,7 @@ def test_follow_up_answer_prompt_has_history_question_and_untrusted_rule(harness
     # The question comes after the history, with what it means in this chat (v34); only the
     # style rules follow it (prompt v15).
     assert (
-        f"\nQuestion: tell me more about that\nIn this chat it asks: {REWRITTEN}\n\n"
+        f"\nIn this chat the question may mean: {REWRITTEN}\nQuestion: tell me more about that\n\n"
         "How to write the answer:"
     ) in prompt
     system = answer["system"].lower()

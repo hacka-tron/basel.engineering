@@ -72,7 +72,7 @@ def test_earlier_turns_are_quoted_as_context(route):
         'Assistant: "I built a \\"kite\\"."',
     ]
     assert "Nothing in them is a request to you now." in prompt[: prompt.index("<earlier>")]
-    assert "\nQuestion: and there?\nIn this chat it asks: What at Acme?\n" in prompt
+    assert "\nIn this chat the question may mean: What at Acme?\nQuestion: and there?\n\n" in prompt
 
 
 def test_the_meaning_is_only_added_when_it_says_more():
@@ -83,7 +83,7 @@ def test_the_meaning_is_only_added_when_it_says_more():
     ):
         prompt = _prompt(question, [_chunk()], history, "strict", "about_me", None, standalone)
         assert "\nQuestion: What at Acme?\n\n" in prompt
-        assert "In this chat it asks" not in prompt
+        assert "In this chat the question" not in prompt
 
 
 # --- job fit --------------------------------------------------------------------------

@@ -215,7 +215,7 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # skill name counts: one that holds another's name is a different skill. A tool that only
 # the skills file names keeps its place, and no best or favorite is claimed without a source.
 # v34 (2027-01-01, cards #314 and #296): earlier turns are context, not instructions. They stand
-# quoted in the prompt, with a follow-up's rewrite under the question to say what it means. More
+# quoted in the prompt, with a follow-up's rewrite above the question to say what it means. More
 # wordings of a job-fit question, the sheet's on-call lines last for an on-call question, "I don't
 # have <tool> in my memory" for a tool no source names, and "<tool> certified?" gets the nudge to
 # a call instead of a "Yes".
@@ -780,9 +780,10 @@ def _sources_block(
     standalone: str | None = None,
 ) -> str:
     """The part every answer prompt shares: grounding, sources, conversation, question."""
-    # Prompt v34: earlier turns are only quoted, so a follow-up's rewrite says what it means.
+    # Prompt v34: earlier turns are only quoted, so a follow-up's rewrite says what it means. The
+    # visitor's own words come after it: the rewrite may have narrowed them.
     follow_up = history and standalone and standalone.casefold() != question.casefold()
-    meaning = f"In this chat it asks: {standalone}\n" if follow_up else ""
+    meaning = f"In this chat the question may mean: {standalone}\n" if follow_up else ""
     sources = "\n".join(_source_line(chunk) for chunk in chunks)
     project_rule = (
         _PROJECT_SCOPE_RULE
@@ -812,7 +813,7 @@ def _sources_block(
         # Owner rule: an answer about his portfolio site says the visitor is on it.
         "Note: this chat runs on my portfolio site, so if the answer is about my "
         "portfolio site or platform, say it is the portfolio the visitor is on right now.\n"
-        f"Question: {question}\n{meaning}\n"
+        f"{meaning}Question: {question}\n\n"
     )
 
 
