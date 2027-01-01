@@ -36,8 +36,8 @@ _ROLE_FIT = re.compile(
     # "Are you a good fit for a <job>?", "Is your background a match for <job>?", "Fit for <job>?"
     rf"(?:\b{_WHO}\b{_GAP}|^\W*(?:good |great )?)\b"
     rf"{_FIT} (?:for|as|with|4|to (?:be|do|fill|become|work|an?|the))\b{_GAP}{_JOB}"
-    # "Do your skills match a <job> role?"
-    rf"|\b{_WHO} (?:fit|match) an?\b{_GAP}\b(?:role|position|job)\b"
+    # "Do your skills match a <job> role?", "Would you fit our <job> opening?"
+    rf"|\b{_WHO} (?:fit|match) (?:an?|our)\b{_GAP}\b(?:role|position|job|opening)\b"
     # "We're hiring a <job>, would you fit?"
     rf"|{_JOB}.{{0,200}}\b{_WHO} (?:be )?(?:a )?(?:good |great |strong )?"
     r"(?:fit|match|qualify|qualified)\s*\?*$"
@@ -49,6 +49,9 @@ _ROLE_FIT = re.compile(
     rf"|\bhire {_WHO} (?:for|as)\b{_GAP}{_JOB}"
     # "Opening for a <job>. Would that suit you?"
     rf"|{_JOB}.{{0,200}}\b(?:would|does) (?:that|this|it) (?:suit|fit) you\s*\?*$"
+    # "We're hiring a <job>, is that you?", but not "the engineer who built this, is that you?"
+    rf"|\b(?:hiring|(?:looking for|need|want) an?)\b{_GAP}{_JOB}(?:(?!\bwho\b).){{0,200}}"
+    r"\b(?:is|could|would) (?:that|this|it) (?:be )?(?:you|u)\s*\?*$"
     # "Mobile developer?", "Are you a data engineer?": only fields, as "a Microsoft engineer" or
     # "a self-taught developer" asks something else.
     r"|^\W*(?:(?:are|r) (?:you|u) (?:an? )?)?(?:(?:senior |site )?"

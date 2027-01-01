@@ -24,6 +24,7 @@ from services.glassbox.fact_sheet import recites_sheet, with_sheet
 from services.glassbox.identity import PLAIN_IDENTITY_REPLY, false_identity
 from services.glassbox.providers.base import ABSTENTION_ANSWER, is_exact_abstention
 from services.glassbox.recent_role import checked_role, recent_role_reply
+from services.glassbox.role_fit import is_role_fit_question
 from services.glassbox.tech_facts import corrected, placed, skipped
 
 _SENTENCE_END = re.compile(
@@ -46,6 +47,7 @@ class AnswerGate:
     def __init__(self, question: str, chunks: list, corpus: str) -> None:
         self._question, self._chunks = question, with_sheet(chunks, corpus)
         self._about_me = corpus == "about_me"
+        self._job_fit = self._about_me and is_role_fit_question(question)
         self._sent = ""
         # Text of the unfinished sentence (the API logs it when the visitor stops).
         self.held = ""
@@ -58,6 +60,8 @@ class AnswerGate:
         self.held += text
         out, start = "", 0
         for end in _SENTENCE_END.finditer(self.held):
+            if not self._sent and is_exact_abstention(self.held) and not out:
+                break  # a line may still replace it (small_talk.py)
             if len(self.held[start : end.end()].split()) >= _MIN_WORDS:
                 out += self._check(self.held[start : end.end()])
                 start = end.end()
@@ -99,6 +103,9 @@ class AnswerGate:
         elif role and role == recent_role_reply():
             self.corrections += role != body
             sentence = "" if role in self._sent else role + space
+        elif self._job_fit and is_exact_abstention(sentence):
+            self.corrections += 1  # "... I don't know from what I have." beside the answer
+            sentence = ""
         elif not self._about_me:
             self.corrections += role != body
             sentence = role + space
