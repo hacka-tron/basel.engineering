@@ -431,7 +431,7 @@ _EXPERIENCE_CUE = re.compile(
     r"skilled|comfortable|built|build|run|ran|deploy(?:ed)?|write|writes|written|wrote|"
     r"code[ds]? in|"
     r"program(?:med)? in|production|professionally|at work|on the job|expert(?:ise)?|"
-    r"skills?)\b"
+    r"skills?|your work|did you do|how much \S+ (?:did|do|have) you)\b"
 )
 # Short bare questions ("Kafka?", "Redis experience") count without a cue.
 _SHORT_QUESTION_WORDS = 3

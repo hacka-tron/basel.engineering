@@ -16,6 +16,7 @@ from itertools import chain
 from services.glassbox.fact_sheet import SHEET_SOURCE, skill_places
 from services.glassbox.question_parts import looks_multi_part
 from services.glassbox.retrieval.search import (
+    EXPERIENCE_BY_SOURCE,
     PERSONAL_PROJECT,
     PROFESSIONAL,
     SKILLS_SOURCE,
@@ -26,6 +27,7 @@ from services.glassbox.retrieval.search import (
     named_technologies,
     tech_question_terms,
 )
+from services.glassbox.role_fit import is_role_fit_question
 
 PRODUCTION_QUESTION = re.compile(
     r"\b(production|in prod|at work|professionally|on the job|for an employer)\b",
@@ -50,7 +52,7 @@ _YES_NO = re.compile(
 )
 _WORK = re.compile(
     r"\b(?:microsoft|google|youtube|fitbit|nationwide|at work|professionally|on the job|"
-    r"for an employer|at my (?:current |last |previous )?job)\b"
+    r"for an employer|at my (?:current |last |previous |day )?job)\b"
 )
 _PERSONAL = re.compile(
     r"\b(?:personal|side|own|portfolio)\b|\bthis site\b|basel\.engineering|cryptoking"
@@ -76,13 +78,41 @@ _YES = re.compile(r"\s*yes\b", re.IGNORECASE)
 _ITEM_END = r"(?=[,.;:!?]|$| (?:and|or|at|for|in|on|to|with|as|while|but|across|professionally)\b)"
 
 
-def _names(question: str) -> list[str]:
-    """The technologies a "have you used X?" question names, in the question's order."""
+def _spelled(skill: str) -> str:
+    """A skill as a pattern: "Foo Bar" is also written "Foo-Bar"."""
+    return rf"(?<![\w.-]){re.escape(skill).replace(chr(92) + ' ', '[ -]?')}(?![\w#+-])"
+
+
+def _longer(chunks: list, name: str = "") -> list[str]:
+    """Skills of the fact sheet whose name holds another skill's ("React Native"), or
+    ``name``: a different skill, not a use of the shorter one."""
+    skills = _skill_places(chunks)
+    return [
+        skill
+        for skill in skills
+        for part in ([name] if name else skills)
+        if part.casefold() != skill.casefold() and re.search(_word(part), skill, re.IGNORECASE)
+    ]
+
+
+def _found(skills: list[str], question: str) -> tuple[dict[str, int], str]:
+    """Where a question names each skill, the longest first, and the question without them."""
+    at = {}
+    for skill in sorted(set(skills), key=len, reverse=True):
+        if match := re.search(_spelled(skill), question, re.IGNORECASE):
+            at[skill] = match.start()
+            question = re.sub(re.escape(match[0]), "_" * len(match[0]), question)
+    return at, question
+
+
+def _names(question: str, chunks: list | tuple = ()) -> list[str]:
+    """The technologies a "have you used X?" question names, in the question's order. With
+    ``chunks`` the longest skill name of the fact sheet counts, not a shorter one inside it."""
     if not tech_question_terms(question):
         return []
-    return sorted(
-        named_technologies(question), key=lambda name: find_technology(name, question).start()
-    )
+    at, question = _found(_longer(chunks), question)
+    at |= {name: find_technology(name, question).start() for name in named_technologies(question)}
+    return sorted(at, key=at.get)
 
 
 def _shown(name: str, text: str) -> str:
@@ -93,6 +123,21 @@ def _shown(name: str, text: str) -> str:
 
 def _and(items: list[str]) -> str:
     return " and ".join(filter(None, [", ".join(items[:-1]), items[-1]]))
+
+
+# My hobbies and opinions. A cheer there ("Go Team!") names no programming language.
+_HOBBIES_SOURCE = "private/personal.md"
+
+
+def _named(name: str, chunks: list) -> bool:
+    """True when a source names a technology."""
+    return any(
+        find_technology(name, chunk.text)
+        if name in TECH_ALIASES
+        else re.search(_spelled(name), chunk.text, re.IGNORECASE)
+        for chunk in chunks
+        if chunk.source_path != _HOBBIES_SOURCE
+    )
 
 
 def personal_only(chunks: list) -> dict[str, str]:
@@ -150,6 +195,7 @@ _SAME = {
     ".net": r"(?:\.net|dotnet)",
     "dotnet": r"(?:\.net|dotnet)",
     "reactjs": "react",
+    "elasticsearch": r"(?:elasticsearch|elk)",
 }
 # Places of the sheet that name no project.
 _UNNAMED = {"personal projects": "in personal projects", "school": "at school"}
@@ -158,7 +204,9 @@ _WHOLE_GROUP = {"kubernetes", "aws", "golang", "springboot"}
 
 
 def _asked_word(name: str, question: str) -> re.Pattern:
-    asked = find_technology(name, question).group(0) if name in TECH_ALIASES else name
+    if name not in TECH_ALIASES:
+        return re.compile(_spelled(name), re.IGNORECASE)
+    asked = find_technology(name, question).group(0)
     same = _SAME.get(asked, re.escape(asked))
     return re.compile(rf"(?<![\w-]){same}(?![\w#+-])", re.IGNORECASE)
 
@@ -168,33 +216,53 @@ def _asked_name(name: str, question: str) -> str:
     return _shown(name, question) if name in TECH_ALIASES else name
 
 
+# A name inside a sentence of the skills file: "..., Widgetry, ..." or "(Widgetry, ...)".
+_NAME_IN_LIST = re.compile(
+    r"(?:(?<=[a-z,(] )|(?<=\())[A-Z][\w+#-]{2,}(?: [A-Z][\w+#-]+)*(?![\w+#-])"
+)
+
+
 def listed_skills(question: str, chunks: list) -> list[str]:
-    """Skills of the fact sheet that a "have you used X?" question names and TECH_ALIASES lacks."""
-    if named_technologies(question) or not asks_about_use(question):
+    """What a "have you used X?" question names and TECH_ALIASES lacks: skills of the fact
+    sheet, else a name in the skills file, which the model placed at a project of its choice."""
+    if named_technologies(question) or not (
+        asks_about_use(question) or is_role_fit_question(question)
+    ):
         return []
-    return [
-        skill
-        for chunk in chunks
-        if chunk.source_path == SHEET_SOURCE
-        for skill in skill_places(chunk.text)
-        if _asked_word(skill, question).search(question)
+    at, _ = _found(list(_skill_places(chunks)), question)
+    on_sheet = sorted(at, key=at.get)
+    return on_sheet or [
+        name
+        for name in dict.fromkeys(
+            name
+            for chunk in chunks
+            if chunk.source_path == SKILLS_SOURCE
+            for name in _NAME_IN_LIST.findall(chunk.text)
+        )
+        if re.search(_word(name), question, re.IGNORECASE)
+        and not _WORK.search(name.casefold())
+        and not _PROJECT_NAME.search(name)
     ]
 
 
-def _on_sheet(name: str, question: str, chunks: list) -> str | None:
-    """Where the fact sheet says the technology was used, "" when it is only listed there,
-    None when the sheet doesn't have it."""
+def _sheet_skill(name: str, question: str, chunks: list) -> tuple[str, str] | None:
+    """The fact sheet's skill for a technology and where it was used, "" when it is only
+    listed there. None when the sheet doesn't have it."""
     word = _asked_word(name, question)
-    return next(
-        (
-            places
-            for chunk in chunks
-            if chunk.source_path == SHEET_SOURCE
-            for skill, places in skill_places(chunk.text).items()
-            if word.search(skill) or (name in _WHOLE_GROUP and find_technology(name, skill))
-        ),
-        None,
-    )
+    found = [
+        (skill, places)
+        for chunk in chunks
+        if chunk.source_path == SHEET_SOURCE
+        for skill, places in skill_places(chunk.text).items()
+        if word.search(skill) or (name in _WHOLE_GROUP and find_technology(name, skill))
+    ]
+    # "React", not "React Native".
+    return next((item for item in found if word.fullmatch(item[0])), found[0] if found else None)
+
+
+def _on_sheet(name: str, question: str, chunks: list) -> str | None:
+    found = _sheet_skill(name, question, chunks)
+    return found[1] if found else None
 
 
 def _split_places(places: str) -> tuple[list[str], list[str]]:
@@ -218,13 +286,19 @@ def _spoken(places: str) -> str:
 def _uses(name: str, question: str, chunks: list) -> list[tuple[str, str]]:
     """(source path, sentence) wherever the sources name the technology as asked."""
     word = _asked_word(name, question)
+    longer = [] if name in _WHOLE_GROUP else _longer(chunks, _asked_name(name, question))
+    other = re.compile("|".join(map(_spelled, longer)) or r"(?!)", re.IGNORECASE)
     return [
         (chunk.source_path, sentence.strip())
         for chunk in chunks
-        if chunk.source_path != SHEET_SOURCE
+        if chunk.source_path not in (SHEET_SOURCE, _HOBBIES_SOURCE)
         for sentence in re.split(r"(?<=[.!?])\s+|\n+|;\s", chunk.text)
         if not sentence.startswith("#")
-        and (find_technology(name, sentence) if name in _WHOLE_GROUP else word.search(sentence))
+        and (
+            find_technology(name, sentence)
+            if name in _WHOLE_GROUP
+            else word.search(other.sub("", sentence))
+        )
     ]
 
 
@@ -261,9 +335,9 @@ def _several(names: list[str], question: str, chunks: list) -> str:
         places, asked = _on_sheet(name, question, chunks), _asked_name(name, question)
         if places:
             said.append(f"I used {asked} {_spoken(places)}.")
-        elif places == "":
+        elif places == "" or name not in TECH_ALIASES:  # the skills file has it
             said.append(f"I used {asked}. (Name no place for {asked}.)")
-        elif not any(find_technology(name, chunk.text) for chunk in chunks):
+        elif not _named(name, chunks):
             said.append(f"I don't have {asked} in my memory.")
     return f" Say all of this, and no other place: {' '.join(said)}" if said else ""
 
@@ -282,7 +356,8 @@ def used_for(question: str, chunks: list) -> str:
     """What to say about the one technology a question names, from one source sentence: my use
     at work, else in a personal project, else only that I have used it. "" when no source
     names anything like it, or ``tech_hint`` settles it."""
-    names, settled = _names(question) or listed_skills(question, chunks), personal_only(chunks)
+    names = _names(question, chunks) or listed_skills(question, chunks)
+    settled = personal_only(chunks)
     if len(names) > 1:
         return _several(names, question, chunks)
     if not names or names[0] in settled:
@@ -324,7 +399,12 @@ def used_for(question: str, chunks: list) -> str:
     if places and (jobs or not project):
         # No retrieved source says it: the sheet does.
         first = _NOT_AT_WORK if at_work and not jobs else ""
-        return f" {first}Say that I have used it {_spoken(places)}, and nothing more about it."
+        skill, asked = _sheet_skill(name, question, chunks)[0], _asked_name(name, question)
+        # A word that no source has made the model say it doesn't know.
+        other = asked.casefold() not in skill.casefold()
+        called = f' The sources call it "{skill}".' if other else ""
+        said = f"Say that I have used it {_spoken(places)}, and nothing more about it."
+        return f"{called} {first}{said}"
     if project:
         first = _NOT_AT_WORK if at_work else ""
         # "It answers questions ..." was copied without saying what "it" is.
@@ -339,7 +419,7 @@ def used_for(question: str, chunks: list) -> str:
             " The sources only list it, so say in one sentence that I have used it, and name no "
             "employer or project."
         )
-    if any(find_technology(name, chunk.text) for chunk in chunks):
+    if _named(name, chunks):
         return " No source names it, so do not claim it and name nothing similar instead."
     return ""
 
@@ -358,14 +438,14 @@ def _listed(name: str, chunks: list) -> str | None:
 
 def tech_hint(question: str, chunks: list) -> str:
     """The lines the answer prompt ends with, or "" when there is nothing settled to say."""
-    names = _names(question)
+    names = _names(question, chunks)
     settled = personal_only(chunks)
     only = [name for name in names if name in settled]
     lines = []
     if settled and not names and PRODUCTION_QUESTION.search(question):
         lines.append(
             f"I used {_and(list(settled.values()))} only in personal projects, so leave them out. "
-            "Answer with what the sources say I used at work."
+            "Answer with what the sources say I used at work, only the kind of thing it asks for."
         )
     if only:
         shown = [settled[name] for name in only]
@@ -373,7 +453,7 @@ def tech_hint(question: str, chunks: list) -> str:
         lines.append(f"Never connect {_and(shown)} to an employer.")
         # Said of a technology no work source names, it made the model name an employer for it.
         if others := [
-            _shown(name, question)
+            _asked_name(name, question)
             for name in names
             if name not in settled and _at_work(name, question, chunks)
         ]:
@@ -389,20 +469,98 @@ def tech_hint(question: str, chunks: list) -> str:
             uses = dict.fromkeys(filter(None, (_project_use(name, chunks) for name in only)))
             if uses:
                 lines.append(f"Then say how I used it, only from this: {' '.join(uses)}")
-        elif len(names) == 1 and re.search(r"\band\b", question):
-            lines.append("Then answer the rest of the question.")  # it was left out otherwise
+        elif len(names) == 1 and (rest := re.search(r"\band\b(.*)", question)):
+            # It was left out without these words, and for an employer without its name.
+            place = re.search(r"\b(?:microsoft|google|youtube|fitbit|nationwide)\b", rest[1], re.I)
+            about = f", about my work at {place[0]}" if place else ""
+            lines.append(f"Then answer the rest of the question{about}.")
         elif only == names and _YES_NO.search(question):
             lines.append("Say what I used it for there.")  # the fact alone was the whole answer
     return f"\n{' '.join(lines)}\n" if lines else ""
 
 
+def job_technology(question: str, chunks: list) -> str:
+    """For "do you fit a <X> job", with an X I have used: what to answer, else ""."""
+    names = _names(question, chunks) or listed_skills(question, chunks)
+    places = {name: _on_sheet(name, question, chunks) for name in names}
+    name = next((name for name in names if places[name]), None)
+    if name is None:
+        return ""
+    jobs = _split_places(places[name])[0]
+    shown, side = _asked_name(name, question), PROFESSIONAL if jobs else PERSONAL_PROJECT
+    used = f"I've used {shown} {_spoken(', '.join(jobs) or places[name])}"
+    told = [chunk for chunk in chunks if experience_of(chunk.source_path) == side]
+    uses = list(dict.fromkeys(text for _, text in _uses(name, question, told)))
+    uses.sort(key=lambda text: not _BUILT.search(text))
+    what = (
+        f"Then say in a few plain words what I built with it, only from this: {_brief(uses[0])}"
+        if uses
+        else "Say nothing of what I built with it: no source does."
+    )
+    if jobs:
+        return f'Start with "Yes. {used}." {what}'
+    return (
+        f'Start with "{used}, not at work." {what} End with one sentence like "At <Company> I '
+        f'<the nearest work its source describes>." Never connect {shown} to an employer.'
+    )
+
+
+def _field(word: str) -> re.Pattern:
+    """A word of a job's field with other endings: "payments" finds "payment", but "operating"
+    not "operate"."""
+    stem = re.sub(r"(?<=\w{4})(?:ing|s)$", "", word)
+    return re.compile(rf"(?<!\w){re.escape(stem)}(?:s|ing)?(?!\w)", re.IGNORECASE)
+
+
+# What I built says more about a job than how it runs.
+_BUILT = re.compile(
+    r"\bI (?:also |have )?(?:built|designed|led|wrote|rewrote|added|hardened|extended|configured)\b"
+)
+
+
+def _brief(line: str) -> str:
+    """A source sentence without its topic words, and a long one cut at a comma: the model
+    copies it whole."""
+    line = re.sub(r"^(?:On|In) [^,]{1,60} at ([A-Z]\w+), ", r"At \1, ", line)
+    line = re.sub(r"^(At [A-Z]\w+), on [^,]{1,60}, I ", r"\1, I ", line).replace(
+        " I also ", " I ", 1
+    )
+    if len(line.split()) <= 25:
+        return line
+    parts = line.split(", ")
+    starts = (", ".join(parts[:n]) for n in range(1, len(parts)))
+    return next((f"{start}." for start in starts if len(start.split()) > 8), line)
+
+
+def job_work(topic: list[str], chunks: list) -> str:
+    """One sentence on work of the kind a job is about: the fact sheet's line on it, else the
+    start of a section headed with it. A word anywhere else may mean something else."""
+    lines = {path: [] for path in (SHEET_SOURCE, *EXPERIENCE_BY_SOURCE)}
+    for chunk in chunks:
+        if chunk.source_path == SHEET_SOURCE:
+            told = re.findall(r"^- ((?:At|In) .+?[.])(?:\s|$)", chunk.text, re.MULTILINE)
+            lines[SHEET_SOURCE] += [(line, line) for line in told]
+        elif chunk.source_path in lines:
+            section = re.search(r"^## (.+)\n+(.+?[.!?])(?:\s|$)", chunk.text, re.MULTILINE)
+            lines[chunk.source_path] += [section.groups()] if section else []
+    words = [_field(word) for word in topic]
+    return next(
+        (
+            _brief(line)
+            for named, line in chain(*lines.values())
+            if words and all(word.search(named) for word in words)
+        ),
+        "",
+    )
+
+
 def unused_technology(question: str, chunks: list) -> str:
     """The technology a "do you fit a <X> job" question names when no source names any it
     asks for, else "". The search looks for a named technology on its own, so none was found."""
-    names = _names(question)
-    if not names or any(find_technology(name, chunk.text) for name in names for chunk in chunks):
+    names = _names(question, chunks)
+    if not names or any(_named(name, chunks) for name in names):
         return ""
-    return _shown(names[0], question)
+    return _asked_name(names[0], question)
 
 
 def _ties_to_work(name: str, sentence: str) -> bool:
@@ -488,6 +646,7 @@ def placed(chunks: list, sentence: str) -> str:
         one, alone = _word(skill), rf"{_ITEM_END}(?!,? (?:and )?(?!I\b|(?i:in|at)\b)(?-i:[A-Z.]))"
         claim = re.match(
             rf"\W*(?:yes\b\W*)?(?:{_USED} {one}(?: \w+ly)? {there}(?:,? and {there})*"
+            rf"(?P<own>,? and in (?:my )?personal projects\b)?"
             rf"|{there},? {_USED} {one}{alone})",
             sentence,
             re.I,
@@ -495,7 +654,8 @@ def placed(chunks: list, sentence: str) -> str:
         if not (places and claim):
             continue
         said = [place for place in named if re.search(_word(place), claim[0])]
-        if any(p not in places and not _supported(skill, p, chunks) for p in said):
+        invented = claim["own"] and not _split_places(", ".join(places))[1]
+        if invented or any(p not in places and not _supported(skill, p, chunks) for p in said):
             yes = "Yes, " if _YES.match(sentence) else ""
             return f"{yes}I used {skill} {_spoken(', '.join(places))}."
     # "I used A at Acme and B in Foo": the same for B.
@@ -551,7 +711,8 @@ def _without_item(spelling: str, sentence: str) -> str | None:
     ):
         shorter, found = re.subn(pattern, "", sentence, count=1)
         if found:
-            return shorter
+            # "both AWS and Azure" leaves one.
+            return re.sub(r"\bboth (?=[A-Z][\w.+#]*\b(?!,? and\b))", "", shorter)
     return None
 
 

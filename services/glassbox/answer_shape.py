@@ -46,7 +46,16 @@ _ROLE = re.compile(
 _PAST = re.compile(r"\b(?:did|took|why)\b", re.IGNORECASE)
 _WANTED = re.compile(r"\b(?:looking for|open to)\b.*\broles\b|\broles work for me\b", re.IGNORECASE)
 # "What's your favorite <thing>?", "your strongest <thing>?"
-_FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
+_FAVORITE = re.compile(
+    r"\b(?P<kind>favou?rite|strongest) (?:(?:programming|coding) )?(?P<thing>\w{3,})"
+    r"(?: for (?P<use>\w{4,}))?"
+    # "What languages do you know best?", "Which framework do you like the most?", but not "What
+    # work do you enjoy most?" or "Which language do you use the most?", which the sources say.
+    r"|\b(?:what|which) (?:programming )?(?P<ranked>languages?|frameworks?|librar(?:y|ies)|tools?"
+    r"|databases?|clouds?|technolog(?:y|ies)) "
+    r"(?:do you (?P<verb>know|like|love|enjoy|prefer)|are you) (?:the )?(?:best|most|strongest)\b",
+    re.IGNORECASE,
+)
 # "What did you do at <employer>?" as the whole message: the overview section was copied, a list
 # of areas (prompt v30). In lowercase without punctuation. A title, a technology, a reason or
 # two employers is another question. Fitbit is left out: its answers named one result already,
@@ -95,9 +104,9 @@ _HINTS = {
         "I built with it, and no other technology. Claim no use that a source does not state."
     ),
     LIST: (
-        "This asks for a list. Name the items in one sentence, the main ones first, and do not "
-        "explain them. Claim nothing the sources don't say. If the question is about one "
-        "employer or project, name only what a source ties to it."
+        "This asks for a list. Name the items in one sentence, the main ones first, only those of "
+        "the kind it asks for, and do not explain them. Claim nothing the sources don't say. If "
+        "the question is about one employer or project, name only what a source ties to it."
     ),
     DEEP: (
         "This asks for detail. Explain it in three to five short sentences, at most 100 words, "
@@ -125,7 +134,13 @@ def unnamed_favorite(question: str, chunks: list | tuple) -> str:
     match = _FAVORITE.search(question)
     if not match:
         return ""
-    kind, thing = match.groups()
+    kind, thing = match["kind"], match["thing"]
+    if match["ranked"]:
+        liked = (match["verb"] or "know").casefold() != "know"
+        kind, thing = "favorite" if liked else "strongest", match["ranked"]
+    if match["use"]:  # a favorite AI tool is no favorite tool for testing
+        thing = f"{match['use']} {thing}"
+    thing = re.sub(r"(?<=\w{3})s$", "", re.sub(r"ies$", "y", thing))
     # Without its last letter a word matches its plural ("library", "libraries").
     named = re.compile(rf"\b{kind}\b[^.\n]{{0,40}}\b{re.escape(thing[:-1])}", re.IGNORECASE)
     return "" if any(named.search(chunk.text) for chunk in chunks) else f"{kind} {thing}"
@@ -180,7 +195,7 @@ def shape_hint(
     if missing := unnamed_favorite(asked, chunks):
         # A short, direct answer was "Redis is my favorite <thing>", which no source says.
         hint += (
-            f" No source names a {missing}, so claim none: list the ones I have used in one "
-            "sentence, and name no employer or project."
+            f" No source names a {missing}, so claim none: say \"I can't name one {missing}, but "
+            'I have used" then name the ones I have used, and name no employer or project.'
         )
     return f"\n{hint}\n"

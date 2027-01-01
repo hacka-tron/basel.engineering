@@ -126,7 +126,10 @@ _FALSE_IDENTITY = re.compile(
     # "I was built by ...", "this chatbot was made by ...": only Basel did.
     r"|\b(?:I(?: was| am|['’]m)|(?:chat ?bot|assistant|this AI|this bot) (?:was|is))"
     r"(?: (?:originally|actually|an AI))? "
-    r"(?:built|made|created|trained|developed|programmed) by (?!(?:the real )?(?:Basel|me)\b)",
+    r"(?:built|made|created|trained|developed|programmed) by (?!(?:the real )?(?:Basel|me)\b)"
+    # Without "made": "Learning AWS made me a better engineer."
+    r"|\b(?:Amazon|AWS|OpenAI|Anthropic|Meta) "
+    r"(?:built|created|trained|developed|programmed) me\b",
     re.IGNORECASE,
 )
 
