@@ -113,7 +113,7 @@ jobs:
         run: |
           echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           echo "build_number=build-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: us-east-1
           role-to-assume: arn:aws:iam::404379474987:role/glassbox-ci-release
@@ -126,7 +126,7 @@ jobs:
       # runs). ECR sidesteps that whole class of problem rather than
       # working around it.
       - id: ecr-login
-        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Two mutually exclusive build steps rather than one with a computed
       # cache-to: a GitHub expression like `cond && '' || 'x'` always yields
