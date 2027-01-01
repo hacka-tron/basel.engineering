@@ -19,6 +19,7 @@ PLAIN = "plain"
 TECH = "tech"
 LIST = "list"
 SYSTEM = "system"
+BROAD = "broad"
 DEEP = "deep"
 
 _DEEP = re.compile(
@@ -70,6 +71,27 @@ _WORK_AT = re.compile(
     rf"what was|how was) {_MY} (?:time|work|experience){_AT_EMPLOYER}(?: like)?"
 )
 
+# "How does retrieval work on this site?" as the whole message: four terms of the source in
+# every sentence (prompt v32). A part missing here keeps the system line.
+_PART = (
+    r"(?:the |your |this sites )?(?:(?:hybrid )?search|retrieval"
+    r"|(?:(?:semantic|answer) )*cach(?:e|es|ing)"
+    r"|stress test|(?:(?:answer|token|response) )?streaming|rate limit(?:ing|er)?"
+    r"|auto ?scaling)"
+)
+_ON_SITE = r"(?: (?:here|(?:on|in|for) (?:this|the|your) (?:web ?site|site|system|chat ?bot)))?"
+_ANSWERS = r"(?:answers|responses|replies|tokens)"
+_TO_ME = r"(?: to (?:me|(?:the|my) (?:browser|screen|page)))?"
+_BROAD = re.compile(
+    rf"(?:(?:(?:can|could) you )?(?:explain|tell me|describe) )?how (?:do|does|is) {_PART}"
+    rf" (?:actually |really )?(?:works?|done){_ON_SITE}"
+    rf"|(?:(?:can|could) you )?(?:explain|tell me|describe) how {_PART} works?{_ON_SITE}"
+    rf"|(?:(?:can|could) you )?(?:explain|tell me about|describe) {_PART}{_ON_SITE}"
+    rf"|ask me how {_PART} works?{_ON_SITE}"
+    rf"|how (?:do|are) (?:(?:the|your) )?{_ANSWERS} (?:get )?stream(?:ed)?{_TO_ME}"
+    rf"|how do (?:you|u) stream (?:(?:the|your) )?{_ANSWERS}{_TO_ME}"
+)
+
 _CALL = "This is a plain question, so answer it the way I would say it out loud"
 _LEAVE_OUT = "in plain words. Shorten by leaving things out, and"
 _HINTS = {
@@ -87,6 +109,17 @@ _HINTS = {
         f"{_CALL} to a visitor on a quick call: one to three short sentences, {_LEAVE_OUT} say "
         "each thing exactly as the sources do: a budget as a budget, a plan as a plan. Claim no "
         "other number and nothing else the sources don't say."
+    ),
+    # Ends its own short prompt (api/ask.py, _BROAD_RULES). Asked for the most impressive
+    # detail too, the model copied the source again, and "step by step" made it invent steps.
+    BROAD: (
+        "This asks for the big picture of one part of this site, from someone who does not write "
+        "code. Say it out loud to them, never in a source's own sentences: two to four short "
+        "sentences, at most 50 words. First what it does for the person asking, then how it does "
+        "that, in everyday words, then stop. Keep one number at most. Leave out every name of an "
+        "algorithm, protocol, product, key, index, file or path. What the search finds are "
+        "passages from my notes, not answers. If a source says it is paused or only simulated "
+        "today, say so. Claim no layer, step, benefit or result the sources don't state."
     ),
     # Asked for my own words or for the most impressive fact here, the model gave one
     # employer's work to another ("React at <Company>").
@@ -116,7 +149,7 @@ def answer_shape(question: str, corpus: str | None = None, standalone: str | Non
     if _LIST.search(asked):
         return LIST
     if corpus == "about_system":
-        return SYSTEM
+        return BROAD if every_sentence_matches(_BROAD, asked) else SYSTEM
     return TECH if tech_question_terms(asked) and named_technologies(asked) else PLAIN
 
 

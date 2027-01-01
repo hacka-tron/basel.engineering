@@ -31,6 +31,7 @@ from pathlib import Path
 import yaml
 
 from services.glassbox.identity import every_sentence_matches
+from services.glassbox.question_parts import CONTRACT_TERMS
 
 LOGGER = logging.getLogger(__name__)
 
@@ -125,6 +126,8 @@ _ANSWERS = (
     r"(?:answer(?: (?:me|people|visitors|(?:a |my |the |our |peoples )?questions?))?"
     r"|come up with (?:(?:an|the|its|your|ur|these|those|all the) )?(?:answers?|replies))"
 )
+_PROJECT = r"(?:(?:personal|side) )?project"
+_WHICH_PROJECT = rf"(?:what|which)(?: (?:one )?of (?:your|ur|basels))? {_PROJECT}s?"
 _AT_WORK = r"(?: (?:in prod(?:uction)?|at work|professionally|in a professional setting))?"
 
 
@@ -186,13 +189,16 @@ VOICE_EXAMPLES = {
         r"|what (?:do|would) (?:you|u) (?:want|expect) to (?:make|earn|be paid)",
         _PAY,
     ),
+    "rec-logistics-freelance": Voice(CONTRACT_TERMS.pattern),
     # "proudest" alone took any project found (prompt v31). "... at work" is another question.
     "rec-fun-fav-project": Voice(
-        r"(?:ask me )?(?:what|which) project (?:(?:are|r) (?:you|u)|im|i am|is basel) "
+        rf"(?:ask me )?{_WHICH_PROJECT} (?:(?:are|r) (?:you|u)|im|i am|is basel) "
         r"(?:the )?(?:proudest|most proud) of"
-        r"|what(?:s| is) the project (?:(?:you|u)(?:re| are)|basel is) (?:the )?"
-        r"(?:proudest|most proud) of"
-        r"|(?:what(?:s| is)|which is) (?:your|ur|basels) (?:favou?rite|proudest) project"
+        rf"|{_WHICH_PROJECT} is (?:your|ur|basels) favou?rite"
+        rf"|(?:what(?:s| is)|tell (?:me|us) about) the {_PROJECT} "
+        r"(?:(?:you|u)(?:re| are)|basel is) (?:the )?(?:proudest|most proud) of"
+        rf"|(?:what(?:s| is)|which is|tell (?:me|us) about) (?:your|ur|basels) "
+        rf"(?:favou?rite|proudest) {_PROJECT}"
         r"(?: (?:that )?(?:(?:you|u)(?:ve| have)|basel has) "
         r"(?:ever )?(?:worked on|built|done|made))?"
     ),

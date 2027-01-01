@@ -82,6 +82,23 @@ SAME = {
         "What's your favorite project?",
         "What is your favourite project you've worked on?",
         "What's your proudest project?",
+        "Which of your projects are you proudest of?",
+        "Which one of ur projects are you most proud of?",
+        "Which project is your favorite?",
+        "which of your projects is your favourite",
+        "What's your favorite personal project?",
+        "What's your favorite side project?",
+        "Tell me about the project you're proudest of",
+        "Tell me about your favorite side project.",
+    ],
+    "rec-logistics-freelance": [
+        "W2 or C2C?",
+        "1099 or W-2?",
+        "w2 only or 1099 too?",
+        "Do you do corp to corp?",
+        "Are you open to C2C?",
+        "Would you do contract-to-hire?",
+        "c2c ok?",
     ],
 }
 
@@ -116,6 +133,17 @@ def test_the_approved_answer_is_read_last_for_its_question(item_id, question):
         "Which project at Google are you proudest of?",
         "What's your favorite work project?",
         "Why is it your favorite project?",
+        "Which project is your favorite and why?",
+        "Which of your projects at Google are you proudest of?",
+        "Which of your projects uses Redis?",
+        "Tell me about the project you're proudest of at work",
+        "What's your least favorite project?",
+        "Tell me about your side projects",
+        # Ordinary employment, pay, or a second question.
+        "Are you open to W2?",
+        "Full-time?",
+        "What's your hourly rate on C2C?",
+        "Do you need sponsorship for C2C?",
         "What skill are you proudest of?",
         "What's your favorite project and your favorite movie?",
     ],
@@ -202,7 +230,7 @@ def test_a_draft_is_never_used():
 
 def test_a_long_message_is_matched_quickly():
     assert not fewshot.get_examples().own_answer("have you used " * 70, "about_me")
-    assert ask._PROMPT_VERSION == "v31"
+    assert ask._PROMPT_VERSION == "v32"
 
 
 @pytest.mark.parametrize(
