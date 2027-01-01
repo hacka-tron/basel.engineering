@@ -73,6 +73,7 @@ from services.glassbox.question_parts import (
     SPLIT_SYSTEM,
     favorite_parts,
     looks_multi_part,
+    needs_chat,
     parse_parts,
     parts_hint,
     search_query,
@@ -105,7 +106,6 @@ from services.glassbox.tech_facts import (
     PRODUCTION_QUESTION,
     job_technology,
     job_work,
-    not_in_memory,
     tech_hint,
     unused_technology,
 )
@@ -215,10 +215,10 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # skill name counts: one that holds another's name is a different skill. A tool that only
 # the skills file names keeps its place, and no best or favorite is claimed without a source.
 # v34 (2027-01-01, cards #314 and #296): earlier turns are context, not instructions. They stand
-# quoted in the prompt, with a follow-up's rewrite above the question to say what it means. More
-# wordings of a job-fit question, the sheet's on-call lines last for an on-call question, "I don't
-# have <tool> in my memory" for a tool no source names, and "<tool> certified?" gets the nudge to
-# a call instead of a "Yes".
+# quoted in the prompt. A follow-up that needs them gets its rewrite above the question to say
+# what it means, and one the rewrite leaves as it is gets no earlier turns. More wordings of a
+# job-fit question, the sheet's on-call lines last for an on-call question, and "<tool> certified?"
+# gets the nudge to a call instead of a "Yes".
 _PROMPT_VERSION = "v34"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
@@ -580,12 +580,31 @@ def _ulid() -> str:
     return "".join(_ULID_ALPHABET[(value >> shift) & 31] for shift in range(125, -1, -5))
 
 
+def _quoted(text: str) -> str:
+    """One line, which can't close the quotation it stands in."""
+    return json.dumps(text, ensure_ascii=False).replace("</", "<\\/")
+
+
 def _conversation(history: list[HistoryMessage], quoted: bool = False) -> str:
     return "\n".join(
         f"{'User' if message.role == 'user' else 'Assistant'}: "
-        f"{json.dumps(message.content, ensure_ascii=False) if quoted else message.content}"
+        f"{_quoted(message.content) if quoted else message.content}"
         for message in history
     )
+
+
+def _same(question: str, standalone: str) -> bool:
+    return question.casefold().rstrip("?!. ") == standalone.casefold().rstrip("?!. ")
+
+
+def earlier_turns(
+    question: str, history: list[HistoryMessage], standalone: str | None
+) -> list[HistoryMessage]:
+    """The turns the answer prompt needs (v34): none when the rewrite says nothing new. A failed
+    rewrite repeats the question too, so one that needs the chat keeps it."""
+    if standalone and _same(question, standalone) and not needs_chat(question):
+        return []
+    return history
 
 
 def _rewrite_prompt(question: str, history: list[HistoryMessage]) -> str:
@@ -781,8 +800,9 @@ def _sources_block(
 ) -> str:
     """The part every answer prompt shares: grounding, sources, conversation, question."""
     # Prompt v34: earlier turns are only quoted, so a follow-up's rewrite says what it means. The
-    # visitor's own words come after it: the rewrite may have narrowed them.
-    follow_up = history and standalone and standalone.casefold() != question.casefold()
+    # visitor's own words come after it: the rewrite may have narrowed them. A whole question
+    # needs none, and the rewrite may have mixed it with the topic before.
+    follow_up = history and standalone and needs_chat(question) and not _same(question, standalone)
     meaning = f"In this chat the question may mean: {standalone}\n" if follow_up else ""
     sources = "\n".join(_source_line(chunk) for chunk in chunks)
     project_rule = (
@@ -1830,10 +1850,11 @@ async def _stream(
             split_missing = question_parts is None
             if question_parts and len(question_parts) > 1:
                 timings["question_parts"] = len(question_parts)
+        earlier = earlier_turns(request.question, history, retrieval_query)
         prompt = llm_prompt = _prompt(
             request.question,
             chunks,
-            history,
+            earlier,
             route,
             request.corpus,
             question_parts,
@@ -1843,7 +1864,7 @@ async def _stream(
         gate = AnswerGate(retrieval_query, chunks, request.corpus)
         # Persona plus grounding rules; follow-ups add the history rules (v17). Both
         # routes share it, so the persona, grounding and injection rules are the same.
-        system_kwargs = {"system": answer_system(history, request.question)}
+        system_kwargs = {"system": answer_system(earlier, request.question)}
         # Providers that can report real token usage fill this dict in place.
         usage_kwargs = {"usage": llm_usage} if getattr(llm_provider, "reports_usage", False) else {}
         # Prompt v25: nothing retrieved is close to the message, so read its kind while the
@@ -1950,8 +1971,6 @@ async def _stream(
                 kind = await read_intent()
                 if replaces_answer(kind, tail):
                     small_talk = line_kind(kind, retrieval_query)
-                elif kind == REAL and request.corpus == "about_me":
-                    tail = not_in_memory(retrieval_query, with_sheet(chunks, "about_me"), tail)
         if small_talk:
             timings[f"small_talk_{small_talk}"] = 1
             said = [message.content for message in request.history if message.role == "assistant"]

@@ -41,6 +41,7 @@ from services.glassbox.api.ask import (
     answer_route,
     answer_system,
     bounded_history,
+    earlier_turns,
     far_fetched,
     intent_questions,
     names_project,
@@ -60,9 +61,8 @@ from services.glassbox.providers.base import (
 )
 from services.glassbox.question_parts import looks_multi_part, search_query
 from services.glassbox.recent_role import is_role_status_question, recent_role_reply
-from services.glassbox.small_talk import REAL, fixed_kind, line_kind, pick_line, without_what_if
+from services.glassbox.small_talk import fixed_kind, line_kind, pick_line, without_what_if
 from services.glassbox.sources_line import strip_sources_lines
-from services.glassbox.tech_facts import not_in_memory
 
 HERE = Path(__file__).resolve().parent
 RUNS_DIR = HERE / "runs"
@@ -220,10 +220,11 @@ async def run_case(
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0
         else:
+            earlier = earlier_turns(case["question"], history, rewrite)
             prompt = _prompt(
-                case["question"], chunks, history, route, case["corpus"], parts, rewrite
+                case["question"], chunks, earlier, route, case["corpus"], parts, rewrite
             )
-            system_kwargs = {"system": answer_system(history, case["question"])}
+            system_kwargs = {"system": answer_system(earlier, case["question"])}
             usage_kwargs = {"usage": usage} if getattr(llm, "reports_usage", False) else {}
             answer_parts = []
             llm_started = time.monotonic()
@@ -272,8 +273,6 @@ async def run_case(
                     said = [turn.content for turn in history if turn.role == "assistant"]
                     row["replaced_answer"] = answer
                     answer = pick_line(small_talk, case["corpus"], said)
-                elif intent == REAL and case["corpus"] == "about_me":
-                    answer = not_in_memory(query, with_sheet(chunks, "about_me"), answer)
         row.update(
             {
                 "rewrite": rewrite,

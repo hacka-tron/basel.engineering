@@ -35,6 +35,27 @@ _INTERROGATIVE = (
 _JOINED_QUESTION = re.compile(
     rf"(?:,|\b(?:and|also|plus)\b)\s+(?:(?:and|also)\s+)?{_INTERROGATIVE}\b", re.IGNORECASE
 )
+# A follow-up that says what it is about only together with the chat (prompt v34): it points at
+# an earlier turn ("that", "there", "the second one"), or it is no whole question of its own
+# ("and at <Company>?", "shorter please", "what was the stack?").
+_POINTS_BACK = re.compile(
+    r"\b(?:that(?! (?:you|u|basel|he)\b)|it|its|there|this(?! (?:site|chat|page|website)\b)|those"
+    r"|these|them|they|their|ones?|else|another|same|instead|again|previous|above|former|latter)\b",
+    re.IGNORECASE,
+)
+_AUXILIARY = (
+    r"(?:is|are|was|were|am|do|does|did|have|has|had|can|could|would|will|should)(?:n['’]?t)?"
+)
+_WHOLE_QUESTION = re.compile(
+    r"\W*(?:(?:and|so|but|ok(?:ay)?|also|then|now|thanks|hi|hello|hey|please)\b\W*)*"
+    r"(?!\w+ (?:you|u) (?:really )?(?:sure|certain|serious)\b)"
+    # "what was the stack?", "were you the lead?": of what, the chat says.
+    r"(?!\w+ (?:is|are|was|were|you) the \w+(?: \w+)?\W*$)"
+    rf"(?:(?:what|who|where|when|how)['’]?s \w+ \w+"
+    rf"|(?:(?:what|which|who|where|when|why|how)\b(?: [\w-]+){{0,3}}? )?{_AUXILIARY} [\w-]+ ?\w+"
+    r"|(?:tell me (?:more )?about|describe|list|explain) \w+)",
+    re.IGNORECASE,
+)
 _LIST_MARKER = re.compile(r"^\s*(?:[-*•]|\(?\d+[.)])\s*")
 
 
@@ -66,6 +87,12 @@ def favorite_parts(question: str) -> list[str]:
     """The two questions in "your favorite <thing> and your favorite <other>", else none."""
     match = _TWO_FAVORITES.fullmatch(question)
     return [f"What's your favorite {thing}?" for thing in match.groups()] if match else []
+
+
+def needs_chat(question: str) -> bool:
+    """True when a follow-up can't be understood without the chat before it."""
+    last = re.split(r"[?!.]+\s+", question.strip().rstrip("?!. "))[-1]
+    return bool(_POINTS_BACK.search(question)) or not _WHOLE_QUESTION.match(last)
 
 
 def looks_multi_part(question: str) -> bool:
