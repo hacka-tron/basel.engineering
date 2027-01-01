@@ -53,7 +53,8 @@ _FAVORITE = re.compile(
     # work do you enjoy most?" or "Which language do you use the most?", which the sources say.
     r"|\b(?:what|which) (?:programming )?(?P<ranked>languages?|frameworks?|librar(?:y|ies)|tools?"
     r"|databases?|clouds?|technolog(?:y|ies)) "
-    r"(?:do you (?P<verb>know|like|love|enjoy|prefer)|are you) (?:the )?(?:best|most|strongest)\b",
+    r"(?:do you (?P<verb>know|like|love|enjoy|prefer) (?:the )?(?:best|most|strongest)"
+    r"|are you (?:the )?(?:best|strongest))\b",
     re.IGNORECASE,
 )
 # "What did you do at <employer>?" as the whole message: the overview section was copied, a list

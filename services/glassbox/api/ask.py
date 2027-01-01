@@ -219,8 +219,9 @@ _INTENT_WAIT_S = 1.5
 # tuning and golden questions the sources answered score under 0.26), so the label decides.
 _FAR_FETCHED_SCORE = 0.26
 # "why should we hire you" scores as low as a made-up story and is easily labelled an
-# interview question, so an answer to it is never replaced. Nor is one about on-call (v33).
-_HIRING = re.compile(r"\b(?:hir(?:e|ing)|on[- ]?call)\b", re.IGNORECASE)
+# interview question, so an answer to it is never replaced. Nor is one about "on-call" (v33).
+# Without the hyphen the model made up which services the shifts were for, so that stays as in v32.
+_HIRING = re.compile(r"\b(?:hir(?:e|ing)|on-call)\b", re.IGNORECASE)
 # Keyword-based, not tense-aware, so it only names what is still unbuilt (as of
 # M1 and M2 shipped, M3 partly): explicit status wording, the self-healing Auto
 # Scaling Group (M3), and the M4 content pipeline (Drive connector, S3 raw zone, SQS).
