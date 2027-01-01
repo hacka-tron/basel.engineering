@@ -107,7 +107,8 @@ _ASKS_ON_CALL = re.compile(
     re.IGNORECASE,
 )
 _ON_CALL_WISH = re.compile(
-    r"\b(?:would|will|can|could|ok|okay|fine|willing|open|comfortable|happy|mind|like|how)\b",
+    r"\b(?:would|will|can|could|ok|okay|fine|willing|open|comfortable|happy|mind|like|hate|how"
+    r"|this site)\b",
     re.IGNORECASE,
 )
 

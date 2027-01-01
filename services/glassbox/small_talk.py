@@ -156,6 +156,7 @@ _TELL = (
 )
 _TIME = rf"{_TELL} (?:an?|one|the last) (?:time|situation|example|moment)(?: when| where)?"
 _ADJ = r"(?:(?:biggest|greatest|main|worst|top|single|one|professional|own) )*"
+_CERTIFIER = r"(?:aws|azure|gcp|(?:\w+ )?cloud|kubernetes|terraform|oracle|cisco|scrum|security)"
 _INTERVIEW = re.compile(
     rf"(?:{_TELL} {_DISPUTE}|{_TIME} (?:you|u) had {_DISPUTE}"
     rf"|(?:have|did) (?:you|u) (?:ever )?(?:had|have) {_DISPUTE})"
@@ -176,9 +177,9 @@ _INTERVIEW = re.compile(
     r"|(?:what(?:s| is) (?:your|ur)|do (?:you|u) have an?|tell (?:me|us) about (?:your|ur)) "
     r"(?:five|5|ten|10) year plan"
     # "AWS certified?" is as close to the sources as "AWS?", so it got a "Yes" (v34). "Is k3s
-    # certified?" is about the tool.
-    r"|(?:(?:are|r) (?:you|u) (?:an? )?|(?!(?:is|was|are|does|did|get|who|what|how|why)\b))"
-    r"(?:\w+ ){1,2}certified"
+    # certified?" is about the tool, so alone only a name that gives certificates counts.
+    r"|(?:are|r) (?:you|u) (?:an? )?(?:\w+ ){1,2}certified"
+    rf"|{_CERTIFIER} certified|certified (?:in|on) {_CERTIFIER}"
     r"|(?:are|r) (?:you|u) certified(?: (?:in|on|for|with) \w+(?: \w+)?)?"
 )
 
