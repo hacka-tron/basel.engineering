@@ -123,7 +123,12 @@ _FOR_YEARS = re.compile(
     re.IGNORECASE,
 )
 _FOR_YEARS_FIRST = re.compile(rf"^(\W*){_FOR},? (\w)", re.IGNORECASE)
-_NOT = re.compile(r"n['’]t\b|\b(?:not|never)\b", re.IGNORECASE)
+_NOT = re.compile(r"n['’]t\b|\b(?:not(?! only\b)|never)\b", re.IGNORECASE)
+# Where a "not" before a date stops counting, and where one after it does.
+_NEXT_CLAUSE = re.compile(
+    r"\b(?:but|while)\b|(?:[,;]|\band\b)(?= (?:and )?(?:I|he|Basel|have|has)\b)", re.IGNORECASE
+)
+_CLAUSE_END = re.compile(r"\b(?:and|but|while)\b|;|, (?=not\b)", re.IGNORECASE)
 _YES_NO = re.compile(r"^\W*(?:yes|no|yep|nope|yeah|ja|nein)\b\W*", re.IGNORECASE)
 # "At <latest> I use C#" says the same of today, one verb at a time.
 _DONE = dict(
@@ -157,7 +162,7 @@ def _claims(there: bool) -> re.Pattern:
         rf"|{_I} (?:also )?(?:works?(?! on core)|holds?|remains?) (?:(?:as )?{_TITLE} )?{at}\b"
         rf"|{_I} (?!worked|was|started|joined){_NEAR} {at}\b{_NEAR} {_STILL}\b"
         rf"|\b{_LATEST} is (?:my employer|where I (?:{_STILL} )?work)|\bmy employer is {_LATEST}\b"
-        rf"{'|been there (?:ever )?since' if there else ''}"
+        rf"{'|been (?:working |employed )?there (?:ever )?since' if there else ''}"
         # For how long.
         rf"|{_I}{_HAVE}? (?:been|was|worked|spent)\b{_NEAR}\b"
         rf"(?:{at}\b{_NEAR}\b(?:since|{_YEARS})|{_YEARS} {at})\b"
@@ -225,6 +230,20 @@ def is_role_status_question(
     )
 
 
+def _unless_denied(pattern: re.Pattern, new, sentence: str) -> str:
+    """``pattern.sub``, except where a "not" belongs to the date ("I haven't used X since ...")."""
+
+    def reworded(said: re.Match) -> str:
+        # Group 1 of _FOR_YEARS is the text before the period.
+        start = said.end(1) if pattern is _FOR_YEARS else said.start()
+        clause = _NEXT_CLAUSE.split(sentence[:start])[-1]
+        if not re.search(r"\w", clause):
+            clause = _CLAUSE_END.split(sentence[said.end() :])[0]
+        return said[0] if _NOT.search(clause) else new(said)
+
+    return pattern.sub(reworded, sentence)
+
+
 def _in_the_past(sentence: str, named: bool) -> str:
     """Another tense, unless ``named`` from the clause that names the latest employer on."""
     clauses = _CLAUSE.split(sentence)
@@ -258,11 +277,14 @@ def checked_role(question: str, sent: str, sentence: str) -> str:
             _YES_NO.sub("", worded),
         )
     named = {name["latest"] is not None for name in _EMPLOYER.finditer(worded)}
-    if (True in named or (there and not _ELSEWHERE.search(worded))) and not _NOT.search(worded):
-        worded = _START.sub(_starting, _HELD.sub("I started in ", worded))
-        worded = _FOR_YEARS.sub(r"\1", _SINCE_THEN.sub("", worded))
+    if True in named or (there and not _ELSEWHERE.search(worded)):
+        worded = _unless_denied(_START, _starting, _HELD.sub("I started in ", worded))
+        worded = _unless_denied(_SINCE_THEN, lambda said: "", worded)
+        worded = _unless_denied(_FOR_YEARS, lambda said: said[1], worded)
         if named == {True}:
-            worded = _FOR_YEARS_FIRST.sub(lambda said: said[1] + said[2].upper(), worded)
+            worded = _unless_denied(
+                _FOR_YEARS_FIRST, lambda said: said[1] + said[2].upper(), worded
+            )
     asked = there and _STATUS.search(" ".join(re.findall(r"\w+", question.casefold())))
     if (_CLAIM_THERE if there else _CLAIM).search(worded) or (asked and _BARE.search(worded)):
         return "" if _OTHER.search(question) else reply

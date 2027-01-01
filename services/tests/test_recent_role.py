@@ -220,6 +220,8 @@ CLAIMS = [
     "My last day at Microsoft was July 2024.",
     "I joined Microsoft in July 2024 and have been there since.",
     "I joined Microsoft in July 2024 and have been there ever since.",
+    "I joined Microsoft in July 2024 and have been working there ever since.",
+    "I started at Microsoft in July 2024, and I've been working there since.",
     "I'm with Microsoft, and I've been in this role for over two years.",
     "I joined Microsoft in July 2024 and I'm still there.",
     "Microsoft is where I work.",
@@ -438,6 +440,33 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "I joined Microsoft in May 2001 and, since then, have worked on the core Azure team.",
             "I joined Microsoft in May 2001 and have worked on the core Azure team.",
         ),
+        # A "not" about something else leaves the date to be reworded.
+        (
+            "It's not a small team, and I've worked on the core Azure team at Microsoft since May "
+            "2001.",
+            "It's not a small team, and I've worked on the core Azure team at Microsoft starting "
+            "in May 2001.",
+        ),
+        (
+            "I've worked on the core Azure team at Microsoft since May 2001, not on Office.",
+            "I've worked on the core Azure team at Microsoft starting in May 2001, not on Office.",
+        ),
+        (
+            "Since May 2001, I've worked on the core Azure team, and it's never boring.",
+            "Starting in May 2001, I've worked on the core Azure team, and it's never boring.",
+        ),
+        (
+            "Not only that, I've built services at Microsoft since May 2001.",
+            "Not only that, I've built services at Microsoft starting in May 2001.",
+        ),
+        (
+            "I haven't used Java there, but I've worked on the core Azure team since May 2001.",
+            "I haven't used Java there, but I've worked on the core Azure team starting in May "
+            "2001.",
+        ),
+        ("Since May 2001, I haven't used Java at Microsoft.",) * 2,
+        ("I've never used Java, Kotlin or Go at Microsoft, since May 2001.",) * 2,
+        ("At Microsoft I like the work and haven't used Java since May 2001.",) * 2,
         # "Over" as "more than" is no period to drop.
         (
             "I've worked at Google and Microsoft, with over 6 years of experience in backend "
