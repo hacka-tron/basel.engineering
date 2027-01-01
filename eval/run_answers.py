@@ -60,7 +60,7 @@ from services.glassbox.providers.base import (
 )
 from services.glassbox.question_parts import looks_multi_part, search_query
 from services.glassbox.recent_role import is_role_status_question, recent_role_reply
-from services.glassbox.small_talk import is_what_if, line_kind, pick_line
+from services.glassbox.small_talk import fixed_kind, line_kind, pick_line, without_what_if
 from services.glassbox.sources_line import strip_sources_lines
 
 HERE = Path(__file__).resolve().parent
@@ -159,6 +159,8 @@ async def run_case(
         "llm_model": llm.model_id,
     }
     started = time.monotonic()
+    # Like the API: the what-if beside a real question is left out.
+    case = {**case, "question": without_what_if(case["question"])}
     try:
         history = bounded_history([HistoryMessage(**item) for item in case.get("history", [])])
         rewrite = None
@@ -210,8 +212,7 @@ async def run_case(
             case["question"], [turn.content for turn in history], case["corpus"]
         ):
             answer, tokens_in, tokens_out = recent_role_reply(), 0, 0
-        elif is_what_if(case["question"]):
-            small_talk = "silly"
+        elif small_talk := fixed_kind(case["question"], case["corpus"]):
             said = [turn.content for turn in history if turn.role == "assistant"]
             answer, tokens_in, tokens_out = pick_line(small_talk, case["corpus"], said), 0, 0
         elif not chunks:

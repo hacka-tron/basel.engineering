@@ -20,7 +20,12 @@ from pydantic import BaseModel, Field
 from services.glassbox import answer_log
 from services.glassbox.answer_checks import answer_check_failures
 from services.glassbox.answer_gate import AnswerGate
-from services.glassbox.answer_shape import DEEP, answer_shape, shape_hint
+from services.glassbox.answer_shape import (
+    DEEP,
+    answer_shape,
+    shape_hint,
+    unnamed_favorite,
+)
 from services.glassbox.api.sse import frame, with_heartbeat
 from services.glassbox.cache.answer import AnswerCache, RedisAnswerCache
 from services.glassbox.cache.cacheability import uncacheable_reason
@@ -60,6 +65,7 @@ from services.glassbox.providers.factory import get_embedding_provider, get_llm_
 from services.glassbox.question_parts import (
     SPLIT_MAX_TOKENS,
     SPLIT_SYSTEM,
+    favorite_parts,
     looks_multi_part,
     parse_parts,
     parts_hint,
@@ -81,11 +87,12 @@ from services.glassbox.small_talk import (
     QUIPS,
     REAL,
     UNKNOWN,
+    fixed_kind,
     intent_prompt,
-    is_what_if,
     line_kind,
     parse_kind,
     pick_line,
+    without_what_if,
 )
 from services.glassbox.sources_line import SourcesLineFilter
 from services.glassbox.tech_facts import (
@@ -185,7 +192,11 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # approved answer (fewshot.py).
 # v31 (2027-01-01): "Which project are you proudest of?" gets the approved answer on the favorite
 # project (fewshot.py). It named another one.
-_PROMPT_VERSION = "v31"
+# v32 (2027-01-01): small gaps seen live. "W2 or C2C?" gets the approved freelance answer, more
+# wordings of the favorite project get theirs (fewshot.py), and common interview questions get
+# the nudge to a call without a model call (small_talk.fixed_kind). A what-if beside a real
+# question is left out, and so is a favorite no source names beside one they do.
+_PROMPT_VERSION = "v32"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
@@ -919,6 +930,11 @@ def _prompt(
     fitting a job gets its own lines instead (v26). ``parts`` (prompt v23) lists a
     multi-part question's parts at the very end, where Nova Lite reads it last.
     """
+    favorites = favorite_parts(standalone or question)
+    named = [part for part in favorites if not unnamed_favorite(part, chunks)]
+    if len(named) == 1:
+        # Prompt v32: asked for both, the model made one up or said it knew neither.
+        question, standalone, parts = named[0], None, None
     own = get_examples().own_answer(standalone or question, corpus)
     if corpus == "about_me":
         question = without_employer(question)
@@ -1266,6 +1282,8 @@ async def _short_call(
 
 async def _split_question(llm_provider, request_id: str, question: str) -> list[str] | None:
     """Prompt v23: the parts of a multi-part question, or None if the call fails."""
+    if parts := favorite_parts(question):
+        return parts
     raw = await _short_call(
         llm_provider,
         request_id,
@@ -1347,6 +1365,10 @@ async def _stream(
             ttft_ms = elapsed_ms(request_start_ts)
         return frame("token", {"text": text})
 
+    # The log keeps the visitor's own words.
+    logged = request
+    request = request.model_copy(update={"question": without_what_if(request.question)})
+
     async def save(
         *,
         tokens_in: int,
@@ -1363,7 +1385,7 @@ async def _stream(
             answer_log.submit(
                 _save_query,
                 request_id=request_id,
-                request=request,
+                request=logged,
                 turn_index=turn_index,
                 rewritten_query=rewritten_query,
                 ttft_ms=ttft_ms,
@@ -1454,10 +1476,11 @@ async def _stream(
             request.corpus,
         ):
             fixed_reply, reply_kind = recent_role_reply(), "recent_role_reply"
-        if not fixed_reply and is_what_if(request.question):
+        kind = None if fixed_reply else fixed_kind(request.question, request.corpus)
+        if kind:
             said = [message.content for message in request.history if message.role == "assistant"]
-            fixed_reply = pick_line("silly", request.corpus, said)
-            reply_kind = "small_talk_silly"
+            fixed_reply = pick_line(kind, request.corpus, said)
+            reply_kind = f"small_talk_{kind}"
         if fixed_reply:
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)

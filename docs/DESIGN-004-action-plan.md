@@ -111,7 +111,7 @@ DD1 §14 is the current cost model. CloudFront/S3 were already near-$0 in the or
 
 | Item | Monthly |
 |---|---|
-| EC2 `t4g.small` (24/7) | $0 during the AWS T4g free trial (through Dec 31 2026); ~$12.30 after |
+| EC2 `t4g.small` (24/7) | $0 during the AWS T4g free trial (through Dec 31 2027); ~$12.30 after |
 | EBS 20 GB gp3 | ~$1.60 |
 | Public IPv4 (Elastic IP) | ~$3.65 |
 | MySQL (in-cluster, not RDS) | $0 |

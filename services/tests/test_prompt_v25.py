@@ -27,10 +27,12 @@ from services.glassbox.small_talk import (
     INTENT_SYSTEM,
     OFFERS,
     QUIPS,
+    fixed_kind,
     is_fixed_line,
     is_what_if,
     line_kind,
     pick_line,
+    without_what_if,
 )
 from services.tests.test_ask_endpoint import events
 from services.tests.test_ask_history import HISTORY, RecordingLLM, harness  # noqa: F401
@@ -361,6 +363,122 @@ def test_the_answer_eval_gives_a_what_if_the_joke_too():
     )
     assert row["error"] is None and JOKE in row["answer"] and not llm.intents
     assert row["small_talk"] == "silly"
+    both = {**case, "question": f"{WHAT_IFS[0]} And what is a blorp?"}
+    row = asyncio.run(
+        run_answers.run_case(both, embedder=FakeEmbeddingProvider(), llm=llm, retrieve=retrieve)
+    )
+    assert row["answer"] == ANSWER and row["question"] == both["question"]
+    assert "sandwich" not in llm.calls[-1]["prompt"]
+
+
+# --- prompt v32 ------------------------------------------------------------------------
+
+INTERVIEW = [
+    "Tell me about a conflict with a coworker",
+    "Tell me about a time you had a conflict with a co-worker.",
+    "Can you describe a conflict you had at work and how you resolved it?",
+    "Give me an example of a disagreement with a teammate",
+    "How do you handle conflict?",
+    "How do you deal with conflicts on a team?",
+    "Have you ever disagreed with your boss?",
+    "Tell me about a time you disagreed with your manager and what you learned",
+    "Tell me about a time you failed",
+    "What's your biggest failure?",
+    "What is your greatest weakness?",
+    "what would you say is your biggest weakness",
+    "Do you have any weaknesses?",
+    "Where do you see yourself in five years?",
+    "where do u see yourself in 5 years",
+    "What's your 5-year plan?",
+]
+NOT_INTERVIEW = [
+    "how do you handle code review?",
+    "How do you handle disagreements in code review?",
+    "How do you handle merge conflicts?",
+    "How do you resolve conflicts between two writes?",
+    "How do you handle failures in production?",
+    "How do you handle failure?",
+    "Tell me about a time a deployment failed",
+    "Tell me about a time you led a project",
+    "Tell me about a project that failed",
+    "What's your working style?",
+    "What are your strengths?",
+    "What are your strengths and weaknesses?",
+    "What is the biggest weakness of this site?",
+    "How many years of experience do you have?",
+    "What did you do in the last five years?",
+    "What is your greatest weakness? And what did you do at Google?",
+]
+
+
+@pytest.mark.parametrize("question", INTERVIEW)
+def test_a_common_interview_question_is_for_a_call(question):
+    assert fixed_kind(question, "about_me") == "interview"
+    # There it may be about the site.
+    assert fixed_kind(question, "about_system") is None
+
+
+@pytest.mark.parametrize("question", NOT_INTERVIEW)
+def test_work_questions_are_not_for_a_call(question):
+    assert fixed_kind(question, "about_me") is None
+
+
+def test_an_interview_question_gets_the_nudge_without_a_model_call(harness):  # noqa: F811
+    llm = IntentLLM("real")
+    text, _ = _ask(harness, INTERVIEW[0], llm, score=NEAR)
+    assert text in [line for kind, c, line in LINES if (kind, c) == ("interview", "about_me")]
+    assert not llm.calls and harness["cache"].puts == 0
+    assert harness["saved"][0]["timings"]["small_talk_interview"] == 1
+
+
+def test_what_kind_of_consultant_gets_the_plain_line():
+    assert fixed_kind("If you were a consultant, what kind would you be?", "about_me") == (
+        "off_topic"
+    )
+    for other in ("What kind of consultant are you?", "If you were a PM, what kind would you be?"):
+        assert fixed_kind(other, "about_me") is None
+
+
+@pytest.mark.parametrize(
+    ("question", "left"),
+    [
+        (
+            "If you were a sandwich, which one would you be? And what did you do at Microsoft?",
+            "what did you do at Microsoft?",
+        ),
+        ("What did you do at Google? And what animal would you be?", "What did you do at Google?"),
+        ("What animal would you be? Also, have you used .NET?", "have you used .NET?"),
+        ("What animal would you be? And why did you pick Redis?", "why did you pick Redis?"),
+    ],
+)
+def test_a_what_if_beside_a_real_question_is_left_out(question, left):
+    assert without_what_if(question) == left
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "If you were a sandwich, which one would you be?",
+        "If you were a sandwich, which one would you be? Why?",
+        "If you were a sandwich, which one would you be? Tell me why.",
+        "If you were a sandwich, which one would you be? And why that one?",
+        "What animal would you be? Please explain why.",
+        "What animal would you be? And?",
+        "What did you do at Microsoft? And have you used Kafka?",
+        "  two  spaces. And a second sentence? ",
+    ],
+)
+def test_any_other_message_stays_as_it_is(question):
+    assert without_what_if(question) == question
+
+
+def test_the_real_part_is_answered_and_the_log_keeps_the_message(harness):  # noqa: F811
+    llm = IntentLLM("real")
+    question = "If you were a sandwich, which one would you be? And what is a blorp?"
+    assert _ask(harness, question, llm)[0] == ANSWER
+    (call,) = llm.calls
+    assert "what is a blorp?" in call["prompt"] and "sandwich" not in call["prompt"]
+    assert harness["saved"][0]["request"].question == question
 
 
 # --- failures ------------------------------------------------------------------------
