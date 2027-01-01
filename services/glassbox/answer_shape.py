@@ -10,6 +10,7 @@ subjects to keep up to date. Anything not recognized is plain.
 
 import re
 
+from services.glassbox.identity import every_sentence_matches
 from services.glassbox.question_parts import asks_for_intro
 from services.glassbox.retrieval.search import named_technologies, tech_question_terms
 from services.glassbox.tech_facts import listed_skills, used_at, used_for
@@ -46,6 +47,28 @@ _PAST = re.compile(r"\b(?:did|took|why)\b", re.IGNORECASE)
 _WANTED = re.compile(r"\b(?:looking for|open to)\b.*\broles\b|\broles work for me\b", re.IGNORECASE)
 # "What's your favorite <thing>?", "your strongest <thing>?"
 _FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
+# "What did you do at <employer>?" as the whole message: the overview section was copied, a list
+# of areas (prompt v30). In lowercase without punctuation. A title, a technology, a reason or
+# two employers is another question. Fitbit is left out: its answers named one result already,
+# and with this line one of them was a source paragraph copied whole.
+_I = r"(?:you|u|he|basel)"
+_MY = r"(?:your|ur|his|basels)"
+_DONE = (
+    r"(?:do|did|done|doing|build|built|building|work on|worked on|working on|"
+    r"accomplish|accomplished|achieve|achieved)"
+)
+_AT_EMPLOYER = (
+    r"(?: (?:while|during your time|(?:while|when) you (?:were|worked)))?(?: working)? "
+    r"(?:at|for|with) "
+    r"(?:google|microsoft|msft|youtube|nationwide(?: insurance)?)"
+)
+_WORK_AT = re.compile(
+    r"(?:(?:(?:can|could) you )?tell (?:me|us) )?what (?:kind of work )?(?:(?:did|have|were) )?"
+    rf"{_I} (?:actually |really )?{_DONE}{_AT_EMPLOYER}"
+    rf"|(?:what|how) was it (?:like )?working{_AT_EMPLOYER}"
+    rf"|(?:(?:(?:can|could) you )?tell (?:me|us) (?:a (?:little |bit |little bit ))?about|describe|"
+    rf"what was|how was) {_MY} (?:time|work|experience){_AT_EMPLOYER}(?: like)?"
+)
 
 _CALL = "This is a plain question, so answer it the way I would say it out loud"
 _LEAVE_OUT = "in plain words. Shorten by leaving things out, and"
@@ -146,6 +169,12 @@ def shape_hint(
             "worked before, then one single result with its number, and stop."
         )
     asked = standalone or question
+    if shape == PLAIN and corpus == "about_me" and every_sentence_matches(_WORK_AT, asked):
+        hint += (
+            " The question is about my work at one place, so do not list areas of work or a job "
+            "description. Start with one single thing I built there and the result its source "
+            "gives for it, with the number, and stop."
+        )
     if corpus == "about_me" and _ROLE.search(asked) and not _PAST.search(asked):
         hint += _wanted_roles(chunks)
     if missing := _unnamed_favorite(asked, chunks):
