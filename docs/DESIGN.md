@@ -678,7 +678,7 @@ infra/
 
 ### 10.4 Compute
 
-- `t4g.small`, Amazon Linux 2023 or Ubuntu ARM, 20 GB gp3 root volume. As of this writing, AWS runs a `t4g.small` free trial (750 hours/month, all accounts, through Dec 31 2026) that covers this instance's compute cost entirely — not something to design around long-term, but worth knowing it's currently free (see §14).
+- `t4g.small`, Amazon Linux 2023 or Ubuntu ARM, 20 GB gp3 root volume. As of this writing, AWS runs a `t4g.small` free trial (750 hours/month, all accounts, through Dec 31 2027) that covers this instance's compute cost entirely — not something to design around long-term, but worth knowing it's currently free (see §14).
 - **`credit_specification { cpu_credits = "standard" }`**. T4g defaults to unlimited mode, which bills for sustained CPU above baseline. Standard mode throttles instead of charging.
 - IAM instance role with least privilege: `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the two model ARNs, `ssm:GetParameter` on `/glassbox/*`, SSM Session Manager for shell access (no SSH port open).
 - `user_data`: create swap, install k3s, install Flux bootstrap prerequisites. It only runs on first boot, so later host configuration goes through Terraform-managed SSM State Manager associations instead. The first one sets up zram swap (§9.7).
@@ -820,7 +820,7 @@ Approximate on-demand us-east-1 prices; verify in the AWS Pricing Calculator bef
 
 | Item | Monthly |
 |---|---|
-| EC2 `t4g.small` (24/7) | $0 while the AWS T4g free trial lasts (through Dec 31 2026 — see §10.4); ~$12.30 after |
+| EC2 `t4g.small` (24/7) | $0 while the AWS T4g free trial lasts (through Dec 31 2027 — see §10.4); ~$12.30 after |
 | EBS 20 GB gp3 | ~$1.60 |
 | Public IPv4 (Elastic IP) | ~$3.65 |
 | MySQL | $0 — runs in-cluster on the EC2 node's own storage, not RDS (see §10.5) |
