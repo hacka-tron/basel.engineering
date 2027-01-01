@@ -14,6 +14,8 @@ failure, timeout or single-part split leaves the prompt unchanged.
 
 import re
 
+from services.glassbox.identity import every_sentence_matches
+
 MAX_PARTS = 3
 SPLIT_MAX_TOKENS = 120
 _MAX_PART_CHARS = 200
@@ -49,8 +51,26 @@ _LEAVING_EMPLOYER = re.compile(
 _QUESTION_MARKS = re.compile(r"\?+")
 
 
+# "What's your favorite <thing> and your favorite <other>?", as the whole message. An unknown
+# thing often lost the known one its answer, so api/ask.py leaves out one no source names.
+_TWO_FAVORITES = re.compile(
+    r"\W*(?:(?:what(?:['’]?s| is| are)|tell me) )?(?:your |ur )?favou?rite "
+    r"(?P<one>[\w -]{2,30}?),? "
+    r"and (?:what(?:['’]?s| is) )?(?:your |ur )?favou?rite (?P<two>[\w -]{2,30}?)\W*",
+    re.IGNORECASE,
+)
+
+
+def favorite_parts(question: str) -> list[str]:
+    """The two questions in "your favorite <thing> and your favorite <other>", else none."""
+    match = _TWO_FAVORITES.fullmatch(question)
+    return [f"What's your favorite {thing}?" for thing in match.groups()] if match else []
+
+
 def looks_multi_part(question: str) -> bool:
     """Cheap gate: True when the message seems to ask more than one question."""
+    if favorite_parts(question):
+        return True
     # "??" is one question mark run, not two questions ("You built this?? wow").
     if len(_QUESTION_MARKS.findall(question)) >= 2:
         return True
@@ -106,8 +126,23 @@ def asks_for_intro(question: str) -> bool:
     return bool(_INTRO.fullmatch(question))
 
 
+# "W2 or C2C?": no source uses these words, so the section on the roles I want was the closest
+# one and was copied as the answer. "W2" or "full-time" alone is ordinary employment.
+_CONTRACT = r"(?:1099|c2c|c2h|corp (?:to|2) corp|contract to hire)"
+_TERMS = rf"(?:{_CONTRACT}|w ?2|contract|freelance|full ?time)"
+CONTRACT_TERMS = re.compile(
+    r"(?:(?:(?:are|r) (?:you|u) (?:open to|ok with|okay with|fine with|available for)"
+    r"|(?:do|would|can|could) (?:you|u) (?:do|take|work|work on|work as|consider|accept)) )?"
+    rf"(?:an? )?(?:{_TERMS} (?:only )?(?:or|and) )?{_CONTRACT}(?: (?:or|and) {_TERMS})?"
+    r"(?: (?:work|contracts?|roles?|jobs?|projects?|basis|arrangements?))?"
+    r"(?: (?:too|also|ok|okay))?"
+)
+
+
 def search_query(question: str, corpus: str) -> str:
-    """What to search for: the question, or for "tell me about yourself" the most recent job."""
+    """What to search for: the question, or what it means where the sources use other words."""
+    if corpus == "about_me" and every_sentence_matches(CONTRACT_TERMS, question):
+        return "Does Basel take freelance and contract work?"
     match = _INTRO.fullmatch(question) if corpus == "about_me" else None
     if not match:
         return question

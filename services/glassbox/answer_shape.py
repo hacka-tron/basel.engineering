@@ -120,7 +120,7 @@ def answer_shape(question: str, corpus: str | None = None, standalone: str | Non
     return TECH if tech_question_terms(asked) and named_technologies(asked) else PLAIN
 
 
-def _unnamed_favorite(question: str, chunks: list | tuple) -> str:
+def unnamed_favorite(question: str, chunks: list | tuple) -> str:
     """ "favorite <thing>" or "strongest <thing>" when asked for and no source names one."""
     match = _FAVORITE.search(question)
     if not match:
@@ -177,7 +177,7 @@ def shape_hint(
         )
     if corpus == "about_me" and _ROLE.search(asked) and not _PAST.search(asked):
         hint += _wanted_roles(chunks)
-    if missing := _unnamed_favorite(asked, chunks):
+    if missing := unnamed_favorite(asked, chunks):
         # A short, direct answer was "Redis is my favorite <thing>", which no source says.
         hint += (
             f" No source names a {missing}, so claim none: list the ones I have used in one "
