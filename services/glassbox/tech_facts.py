@@ -596,7 +596,8 @@ _LIST_END = re.compile(r";|\u2014|\b(?:but|while|where|and I|before that|in (?:e
 # "I used X at Acme", "At Acme, I used X", "I've used X in my personal project Foo and at Acme":
 # one skill and its places, nothing else before them.
 _USED = r"(?:I(?:['’]ve| have)? (?:also )?(?:used?|worked with|work with))"
-_PROJECT = r"(?:my |the |a )?(?:(?:personal|side) )?(?:project )?"
+_PROJECT = r"(?:my |the |a )?(?:(?:personal|side) )?(?:projects? )?"
+_OWN = r"(?:my )?(?:own )?(?:personal|side) projects\b"
 
 
 def _skill_places(chunks: list) -> dict[str, list[str]]:
@@ -641,23 +642,49 @@ def placed(chunks: list, sentence: str) -> str:
     if not named or _NEGATED.search(sentence.casefold()):
         return sentence
     there = rf"(?:at|in|for|on) {_PROJECT}(?:{'|'.join(map(re.escape, known))})"
+    # "at Acme, Initech, and in my personal projects": one claim for each place (#318).
+    item = rf"(?:{there}|{_PROJECT}(?:{'|'.join(map(re.escape, known))})|(?:in )?{_OWN})(?![\w’'-])"
+    those = rf"(?:{there}(?![\w’'-])|in {_OWN})(?:(?:,? and|,) {item})*"
+    # "..., and at Initech I built ..." is the next claim.
+    ends = r"(?!(?: (?!and\b|but\b|where\b|while\b)[\w-]+){0,5},? I\b)"
     for skill, places in skills.items():
         # "Docker, Service Fabric, and Java" goes on: Docker is not alone.
         one, alone = _word(skill), rf"{_ITEM_END}(?!,? (?:and )?(?!I\b|(?i:in|at)\b)(?-i:[A-Z.]))"
         claim = re.match(
-            rf"\W*(?:yes\b\W*)?(?:{_USED} {one}(?: \w+ly)? {there}(?:,? and {there})*"
-            rf"(?P<own>,? and in (?:my )?personal projects\b)?"
-            rf"|{there},? {_USED} {one}{alone})",
+            rf"\W*(?:yes\b\W*)?(?:{_USED} {one}(?: \w+ly)? {those}{ends}"
+            rf"|{those},? {_USED} {one}{alone})",
             sentence,
             re.I,
         )
         if not (places and claim):
             continue
         said = [place for place in named if re.search(_word(place), claim[0])]
-        invented = claim["own"] and not _split_places(", ".join(places))[1]
+        invented = re.search(_OWN, claim[0], re.I) and not _split_places(", ".join(places))[1]
         if invented or any(p not in places and not _supported(skill, p, chunks) for p in said):
             yes = "Yes, " if _YES.match(sentence) else ""
             return f"{yes}I used {skill} {_spoken(', '.join(places))}."
+    # "I used A and B at Acme, Initech and Foo" loses a place that has neither.
+    several = re.match(
+        rf"(?P<start>\W*(?:yes\b\W*)?{_USED} )(?P<list>[^.;:]+?) (?P<those>{those}){ends}",
+        sentence,
+        re.I,
+    )
+    listed = re.split(r",? and |, ", several["list"]) if several else []
+    if len(listed) > 1 and all(skills.get(skill) for skill in listed):
+        said = sorted(
+            (place for place in named if _says(place, several["those"])),
+            key=several["those"].index,
+        )
+        true = [
+            place
+            for place in said
+            if any(place in skills[s] or _supported(s, place, chunks) for s in listed)
+        ]
+        if true and true != said:
+            if re.search(_OWN, several["those"], re.I):
+                true.append("personal projects")
+            kept = f"{several['start']}{several['list']} {_spoken(', '.join(true))}"
+            return kept + sentence[several.end() :]
     # "I used A at Acme and B in Foo": the same for B.
     for skill, places in skills.items():
         second = re.match(
@@ -686,6 +713,173 @@ def placed(chunks: list, sentence: str) -> str:
         if place not in places and re.search(_word(skill), head):
             head = _without_item(re.escape(skill), head) or head
     return head + rest
+
+
+# Words that don't tell one piece of work from another.
+_COMMON = set(
+    "an as at be by do he if in is it me my no of on or so to up us we the and for with from "
+    "that this which what was were who his her you your our mine into using via them their "
+    "new all also have has had been did one core work project effort initiative team group "
+    "engineer engineering developer service system software microsoft google azure "
+    "distributed design implementation development deployment lead led leader leading "
+    "technical headed spearheaded build built designed".split()
+)
+_ENDING = re.compile(r"(?<=\w{3})(?:ing|ed|es|e|s)$")
+
+
+def _content(text: str) -> set[str]:
+    """The words a piece of work is known by, without their endings."""
+    words = re.findall(r"[a-z0-9+#]{2,}|\d", text.casefold())
+    return {_ENDING.sub("", word) for word in words} - {_ENDING.sub("", w) for w in _COMMON}
+
+
+_LEADS = re.compile(r"\b(?:led|lead|leading|leader|headed|spearhead(?:ed|ing))\b", re.IGNORECASE)
+_MADE = r"(?:[a-z]+ed|built|wrote|rewrote|set up|ran)"
+# "I designed and built", "I built some of": my part, as a source tells it.
+_MY_PART = re.compile(
+    rf"\bI (?:also |have )?(?P<part>{_MADE}(?:(?:,| and|, and| or) {_MADE})*(?: (?:to|on|with)\b)?"
+    r"(?: (?:most|(?:an? )?(?:\w+ )?parts?) of)?) "
+    r"(?P<work>.+?)(?=[,;.](?:\s|$)| (?:that|which|to|by|so|using)\b|$)"
+)
+_LED_CLAIM = re.compile(
+    r"\bI(?:['’]ve| have)?(?P<also> also)? (?:led|headed(?: up)?|spearheaded"
+    r"|(?:was|served as|acted as) (?:the|an?) (?:\w+ )?lead(?: engineer| developer)?"
+    r"(?: (?:on|for|of|in|behind))?)\b ?"
+    rf"(?P<what>.*?)(?=[,;.!](?:\s|$)| (?:but|while|which)\b| and (?:I|{_MADE})\b|$)"
+)
+_TASK = (
+    r"(?:design|architecture|implementation|development|deployment|delivery|creation|build"
+    r"|building|construction|hardening|rollout|effort|work|project|initiative|team|group|engineers)"
+)
+_DO = r"(?:design|build|create|develop|implement|deploy|deliver)"
+# "the design and deployment of X", "a team that built X", "designing X": what stands before X.
+_BEFORE_WORK = re.compile(
+    rf"^(?:(?:the|an?|our) )?(?:[\w-]+ ){{0,2}}?{_TASK}(?:(?:,| and|, and) {_TASK})* "
+    rf"(?:(?:of|for|on|behind)|to {_DO}(?: and {_DO})?|that {_MADE}(?: and {_MADE})?) "
+    r"|^(?:design|build|creat|develop|implement|deploy|deliver)ing(?: and \w+ing)? "
+)
+_AFTER_WORK = re.compile(r" (?:work|efforts?|projects?|initiatives?)(?= (?:at|for|in)\b|$)")
+# "the extension of X": a source's verb before it reads "I built the extension of X".
+_ACTION = re.compile(r"(?:the|an?|our) (?:[\w-]+ ){1,4}?(?:of|from|through|into|to)\b")
+_THAT_WORK = re.compile(
+    r"(?:(?:on|for|of) )?(?:it|this|that|there|(?:the|this|that) (?:work|project|effort|design"
+    r"|team|initiative))?(?: (?:at|there)\b.*)?$"
+)
+
+# "Yes, I led that project." and nothing of what it was.
+_ONLY_LED = re.compile(r"\W*(?:yes\b\W*)?I\b(?!.* and (?!I\b))", re.IGNORECASE)
+
+
+def _only_named(about: set[str], chunks: list) -> bool:
+    """True when one sentence has all of ``about``, and no sentence or part with it tells of
+    something I led."""
+    lines = [
+        (line, chunk.source_path != SHEET_SOURCE and _LEADS.search(chunk.text))
+        for chunk in chunks
+        for line in _SENTENCE.split(chunk.text)
+        if about <= _content(line)
+    ]
+    return bool(lines) and not any(near or _LEADS.search(line) for line, near in lines)
+
+
+def _not_led(about: set[str], chunks: list, sentence: str) -> tuple[str, str] | None:
+    """What a source says I did on the work ``about``, and its line, when none says I led it.
+    One word is enough at the employer that the sentence names too."""
+    sources = sorted(chunks, key=lambda chunk: chunk.source_path != SHEET_SOURCE)
+    told = [line.strip("- ") for chunk in sources for line in _SENTENCE.split(chunk.text)]
+    shared = max((len(about & _content(t)) for t in told if _LEADS.search(t)), default=0)
+    if shared > 1 or 2 * shared >= len(about):
+        return None
+    best, found = 0, None
+    for line in told:
+        part = _MY_PART.search(line)
+        if not part or _LEADS.search(line):
+            continue
+        named = line if part["work"] == "everything" else part["work"]
+        count = len(about & _content(named))
+        there = set(_WORK.findall(line.casefold())) & set(_WORK.findall(sentence.casefold()))
+        if count > best and (count > 1 or (len(about) == 1 and there)):
+            best, found = count, (part["part"], line)
+    return found
+
+
+def led(question: str, chunks: list, sentence: str) -> str:
+    """``sentence`` without "I led" for work that no source says I led (#318): it gets the
+    words a source has for my part ("designed", "built some of"), or "worked on" when a source
+    only names the work. A "Yes" to "were you the lead?" goes too, it says the same.
+
+    Work no source describes, or only vaguely, is left as it is. Nothing becomes a denial.
+    """
+    claim = _LED_CLAIM.search(sentence)
+    yes = re.match(r"\W*yes\b\W*(?=(?:I|at|on|in)\b)", sentence, re.I)
+    if not _LEADS.search(question):
+        yes = None
+    elif yes and not claim:
+        if _not_led(_content(question), chunks, sentence):
+            return sentence[yes.end()].upper() + sentence[yes.end() + 1 :]
+        return sentence
+    if not claim or _NEGATED.search(_CLAUSE.split(sentence[: claim.start()].casefold())[-1]):
+        return sentence
+    what = claim["what"]
+    if re.match(r"(?:at|in|on|for|from|was|is|has)\b", what):
+        return sentence  # "The pilot I led at Acme was small": the work stands before it
+    unnamed = _THAT_WORK.match(what)
+    if unnamed and not _ONLY_LED.match(sentence):
+        return sentence
+    about = _content(question if unnamed else what)
+    if len(about) == 1 and not what.startswith("the "):
+        return sentence  # "backend teams"
+    mine = _not_led(about, chunks, sentence)
+    if mine and unnamed:
+        return _brief(mine[1])
+    start = yes.end() if yes else 0
+    if mine:
+        part, work = mine[0], _AFTER_WORK.sub("", _BEFORE_WORK.sub("", what))
+        if _ACTION.match(work):
+            part, work = "worked on", what
+        said = f"I{claim['also'] or ''} {part} {work}"
+    elif what.startswith("the ") and len(about) > 1 and _only_named(about, chunks):
+        said = f"I{claim['also'] or ''} worked on {what}"
+    elif yes and _not_led(_content(question), chunks, sentence):
+        said = claim[0]  # other work than the question's, which I did lead
+    else:
+        return sentence
+    mended = sentence[start : claim.start()] + said + sentence[claim.end() :]
+    return mended[0].upper() + mended[1:]
+
+
+# "I built the kite framework, which became the standard".
+_RESULT = re.compile(
+    rf"\bI (?:also |have )?{_MADE}(?: and {_MADE})* (?P<work>[^,;]+?)(?P<result>, which [^;]+?)"
+    r"(?P<end>[.!]?)$"
+)
+
+
+def own_result(chunks: list, sentence: str) -> str:
+    """``sentence`` without a result that the sources tell of other work (#318).
+
+    Only when the sources have the result, each time of work that goes by another name, and a
+    sentence elsewhere has the whole name of this one.
+    """
+    claim = _RESULT.search(sentence)
+    if not claim or _PERSONAL.search(sentence.casefold()):
+        return sentence
+    work, result = _content(claim["work"]), _content(claim["result"])
+    lines, others = [], []
+    for chunk in chunks:
+        before, mine = "", None
+        for line in _SENTENCE.split(chunk.text):
+            before = f"{before} {line}"
+            mine = _MY_PART.search(line) or mine
+            lines.append(_content(line))
+            if len(result & lines[-1]) >= 0.7 * len(result):
+                about = _content(mine["work"]) if mine else set()
+                others.append(bool(about - work) and not work <= _content(before))
+    if len(result) < 3 or not others or not all(others):
+        return sentence
+    if not any(work <= line for line in lines):
+        return sentence
+    return f"{sentence[: claim.start('result')]}{claim['end']}"
 
 
 def _work_yes_no(question: str) -> bool:

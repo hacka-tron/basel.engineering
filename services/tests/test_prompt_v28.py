@@ -313,7 +313,7 @@ def test_the_personal_only_sentence_of_the_sheet_is_read(sheet):
 
 
 def test_the_version_is_bumped():
-    assert ask._PROMPT_VERSION == "v34"
+    assert ask._PROMPT_VERSION == "v35"
 
 
 # --- the check of the private files (eval/fact_labels.py) -----------------------------
