@@ -262,8 +262,10 @@ def _in_the_past(sentence: str, named: bool) -> str:
     """Another tense, unless ``named`` from the clause that names the latest employer on."""
     clauses = _CLAUSE.split(sentence)
     for i, clause in enumerate(clauses):
-        named = named or any(name["latest"] for name in _EMPLOYER.finditer(clause))
-        if named and not _ELSEWHERE.search(clause):
+        here = any(name["latest"] for name in _EMPLOYER.finditer(clause))
+        named = named or here
+        # "I use X at <latest> and in my project Foo" names both.
+        if here or (named and not _ELSEWHERE.search(clause)):
             clause = _DOING.sub(lambda verb: f"I've {_DONE[verb[1]]}", clause)
             clauses[i] = _ALSO.sub(lambda verb: verb[1] + _DONE[verb[2]], clause)
     return "".join(clauses)

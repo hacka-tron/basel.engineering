@@ -15,6 +15,7 @@ from services.glassbox.api.ask import WorkerChunk, _prompt, far_fetched
 from services.glassbox.fact_sheet import get_sheet
 from services.glassbox.identity import false_identity
 from services.glassbox.question_parts import search_query
+from services.glassbox.recent_role import _in_the_past
 from services.glassbox.role_fit import is_role_fit_question, job_topic
 from services.glassbox.tech_facts import job_work, listed_skills, tech_hint, used_for
 
@@ -332,3 +333,12 @@ def test_an_on_call_question_keeps_its_answer(monkeypatch):
     assert far_fetched(far, "Are you funny?")
     for question in ("Have you done on-call?", "Have you been on call before?"):
         assert not far_fetched(far, question)
+
+
+def test_a_use_at_the_latest_job_and_elsewhere_is_in_the_past():
+    said = "Yes, I use Lathe at Microsoft and in my personal project Foo."
+    assert _in_the_past(said, False) == (
+        "Yes, I've used Lathe at Microsoft and in my personal project Foo."
+    )
+    for said in ("I use Lathe in my personal project Foo.", "I use Lathe at Google."):
+        assert _in_the_past(said, False) == said
