@@ -255,7 +255,7 @@ Server-side limits (enforced, not trusted from the client):
 - **Output:** a standalone question, e.g. "What else did Basel work on at YouTube beyond the ingestion pipeline?"
 - **Model:** the answer model, Amazon Nova Lite (Haiku streaming is blocked by the account's first-time-use form), max 60 output tokens.
 - **Skipped** when history is empty (first question), so the common recruiter path pays nothing extra.
-- The rewrite is used for **retrieval**. The **answer** prompt gets the original question plus history, so the reply still sounds conversational.
+- The rewrite is used for **retrieval**. The **answer** prompt asks the original question and quotes the earlier messages as context, so the reply still sounds conversational. The rewrite is added above the question only when it differs and the follow-up needs the chat, because it is a fragment, points back or names nothing. The earlier messages are left out when the rewrite says the same as the question and the question stands on its own.
 - The rewrite appears as its own stage (`rewrite`) on the diagram, and the rewritten query is shown in small text under the answer, which makes the mechanism visible to engineers.
 
 ### 5.3 Cache behavior for follow-ups
@@ -272,7 +272,7 @@ Where the build had to choose, it chose as follows:
 
 - **Accepted input vs. used history.** `AskRequest.history` accepts up to 50 messages of 1–4,000 characters each and rejects anything larger (HTTP 422). The server then keeps the newest 6 messages within 4,000 total characters, dropping the oldest first. Roles are limited to `user`/`assistant`.
 - **Follow-up traces.** The `answer_cache` stage is not emitted for a follow-up, since the cache is not consulted, and no answer-cache lock is taken. A follow-up whose question text matches a cached first question can therefore never be served that cached answer.
-- **System prompt.** First questions keep the unchanged default grounding system prompt, and the prompt version (and so the answer cache) is untouched. Follow-ups append the untrusted-history rule to it, and the rewrite call uses its own system prompt that forbids following instructions found in the conversation.
+- **System prompt.** First questions keep the unchanged default grounding system prompt, and the prompt version (and so the answer cache) is untouched. A follow-up that keeps its earlier messages appends the untrusted-history rule to it, and the rewrite call uses its own system prompt that forbids following instructions found in the conversation.
 - **Rewrite fallbacks.** If the kill switch is on, the budget cannot cover the quarter-unit, or the rewrite fails or returns nothing usable, retrieval uses the original question. In that case the `rewritten_query` field is omitted from the retrieval event.
 - **Component questions.** Selecting an architecture node records its self-contained question in the About This System conversation but sends it without `history`, so it stays answer-cache eligible. Later typed follow-ups include it as context.
 - **Rewritten query display.** The rewritten query is shown under the answer while live. It is not persisted, matching the §5.5 storage shape.

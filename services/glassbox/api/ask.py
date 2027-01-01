@@ -219,7 +219,10 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # what it means, and one the rewrite leaves as it is gets no earlier turns. More wordings of a
 # job-fit question, the sheet's on-call lines last for an on-call question, and "<tool> certified?"
 # gets the nudge to a call instead of a "Yes".
-_PROMPT_VERSION = "v34"
+# v35 (2027-01-01, card #318): the prompt is v34's, the answer check claims less. A place without
+# the skill leaves a list of places, "I led" becomes what a source says my part was when none
+# says I led that work, and a result the sources tell of other work is left out (tech_facts.py).
+_PROMPT_VERSION = "v35"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
