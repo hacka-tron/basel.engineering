@@ -73,6 +73,7 @@ def known(tmp_path, monkeypatch):
     "question",
     [
         "Mobile developer?",
+        "Hardware engineer?",
         "Opening for a mobile dev with Flask Garden. Would that suit you?",
         "Are you a data engineer?",
         "Could you be a DBA for us?",
@@ -104,7 +105,6 @@ def test_more_ways_to_ask_about_a_job(question):
         "Are you a Microsoft engineer?",
         "Are you an ex-Google engineer?",
         "Are you a self-taught developer?",
-        "Hardware engineer?",
     ],
 )
 def test_other_questions_that_name_an_engineer(question):
