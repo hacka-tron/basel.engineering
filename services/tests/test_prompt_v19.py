@@ -257,7 +257,7 @@ def test_prompt_version_is_current():
 def test_about_this_system_answers_may_use_three_sentences():
     from services.glassbox.answer_checks import answer_check_failures, word_cap
 
-    system = _prompt("What is cached?", WORK_CHUNKS, None, STRICT_ROUTE, "about_system")
+    system = _prompt("How does the cache work?", WORK_CHUNKS, None, STRICT_ROUTE, "about_system")
     about_me = _prompt("What did you build?", WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
     assert "one to three short sentences" in system
     assert "one or two short sentences" in about_me

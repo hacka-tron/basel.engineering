@@ -448,6 +448,7 @@ def test_what_kind_of_consultant_gets_the_plain_line():
         ),
         ("What did you do at Google? And what animal would you be?", "What did you do at Google?"),
         ("What animal would you be? Also, have you used .NET?", "have you used .NET?"),
+        ("What animal would you be? And why did you pick Redis?", "why did you pick Redis?"),
     ],
 )
 def test_a_what_if_beside_a_real_question_is_left_out(question, left):
@@ -459,6 +460,10 @@ def test_a_what_if_beside_a_real_question_is_left_out(question, left):
     [
         "If you were a sandwich, which one would you be?",
         "If you were a sandwich, which one would you be? Why?",
+        "If you were a sandwich, which one would you be? Tell me why.",
+        "If you were a sandwich, which one would you be? And why that one?",
+        "What animal would you be? Please explain why.",
+        "What animal would you be? And?",
         "What did you do at Microsoft? And have you used Kafka?",
         "  two  spaces. And a second sentence? ",
     ],

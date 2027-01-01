@@ -131,7 +131,7 @@ def asks_for_intro(question: str) -> bool:
 _CONTRACT = r"(?:1099|c2c|c2h|corp (?:to|2) corp|contract to hire)"
 _TERMS = rf"(?:{_CONTRACT}|w ?2|contract|freelance|full ?time)"
 CONTRACT_TERMS = re.compile(
-    r"(?:(?:(?:are|r) (?:you|u) (?:open to|ok with|okay with|fine with|available for|on)"
+    r"(?:(?:(?:are|r) (?:you|u) (?:open to|ok with|okay with|fine with|available for)"
     r"|(?:do|would|can|could) (?:you|u) (?:do|take|work|work on|work as|consider|accept)) )?"
     rf"(?:an? )?(?:{_TERMS} (?:only )?(?:or|and) )?{_CONTRACT}(?: (?:or|and) {_TERMS})?"
     r"(?: (?:work|contracts?|roles?|jobs?|projects?|basis|arrangements?))?"

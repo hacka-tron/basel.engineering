@@ -299,6 +299,14 @@ def fixed_kind(question: str, corpus: str) -> str | None:
     return None
 
 
+# "Tell me why.", "and why that one?" ask about the what-if beside them.
+_ONLY_WHY = re.compile(
+    r"(?:please )?(?:(?:tell (?:me|us)|explain|say)(?: to me)? )?(?:and )?why"
+    r"(?: (?:is )?(?:that|this)(?: one)?| so| not| would (?:you|u) (?:pick|choose|be) "
+    r"(?:that|this|it)(?: one)?)?(?: please)?"
+)
+
+
 def without_what_if(question: str) -> str:
     """The message without a what-if about being a thing, when it asks something else too: the
     model made up the sandwich and the facts in it."""
@@ -307,8 +315,8 @@ def without_what_if(question: str) -> str:
     if not rest or len(rest) == len(sentences):
         return question
     left = re.sub(r"^(?:(?:and|also|but|plus|so)\b[, ]*)+", "", " ".join(rest), flags=re.I)
-    # "Why?" alone belongs to the what-if.
-    return left if len(left.split()) > 2 else question
+    only_why = len(left.split()) < 3 or every_sentence_matches(_ONLY_WHY, left)
+    return question if only_why else left
 
 
 def line_kind(kind: str, question: str) -> str:

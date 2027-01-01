@@ -153,6 +153,9 @@ def test_the_approved_answer_is_read_last_for_its_question(item_id, question):
         "Tell me about your side projects",
         # Ordinary employment, pay, or a second question.
         "Are you open to W2?",
+        # About the job now, not about what I would take.
+        "Are you on W2 or 1099?",
+        "are you on a C2C contract",
         "Full-time?",
         "What's your hourly rate on C2C?",
         "Do you need sponsorship for C2C?",
