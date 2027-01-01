@@ -1399,6 +1399,8 @@ async def _stream(
             ttft_ms = elapsed_ms(request_start_ts)
         return frame("token", {"text": text})
 
+    # Text that left the gate and waits for the kind of message before it is sent.
+    waiting = ""
     # The log keeps the visitor's own words.
     logged = request
     request = request.model_copy(update={"question": without_what_if(request.question)})
@@ -1439,24 +1441,28 @@ async def _stream(
 
     async def read_intent() -> str:
         """The kind of message, asked once: beside the answer, or after it abstained."""
-        nonlocal intent_task, intent_kind, intent_tokens
+        nonlocal intent_task, intent_kind
         if intent_kind is None:
             waited = time.monotonic()
             intent_task = intent_task or asyncio.create_task(budgeted_intent())
             try:
-                intent_kind, intent_tokens = await asyncio.wait_for(intent_task, _INTENT_WAIT_S)
+                intent_kind = await asyncio.wait_for(intent_task, _INTENT_WAIT_S)
             except Exception:  # too slow, or no budget check: the sources' reply stands
                 LOGGER.warning("No intent for %s", request_id, exc_info=True)
                 intent_kind = UNKNOWN
             timings["intent_wait"] = round((time.monotonic() - waited) * 1000)
         return intent_kind
 
-    async def budgeted_intent() -> tuple[str, tuple[int, int]]:
+    async def budgeted_intent() -> str:
+        nonlocal intent_tokens
         questions = intent_questions(question_parts, retrieval_query)
         for _ in questions:
             if not await get_daily_budget(client).reserve(units=REWRITE_BUDGET_UNITS):
-                return UNKNOWN, (0, 0)
-        return await _intent(llm_provider, request_id, questions)
+                return UNKNOWN
+        # An estimate, for a visitor who stops before the call is done: it is billed anyway.
+        intent_tokens = (sum(estimate_tokens(intent_prompt(text)) for text in questions), 0)
+        kind, intent_tokens = await _intent(llm_provider, request_id, questions)
+        return kind
 
     async def stage(
         node: str,
@@ -1877,8 +1883,10 @@ async def _stream(
                         yield token_frame(safe)
                     if gate.ended:
                         break
+                        waiting = safe
             except ContentFilteredError:
                 # The provider's own filter stopped the answer (seen on injection
+                        waiting = ""
                 # attempts). Answer with the polite abstention instead of an error;
                 # the cache write below is skipped for it.
                 content_filtered = True
@@ -1934,6 +1942,7 @@ async def _stream(
                 if replaces_answer(kind, tail):
                     small_talk = line_kind(kind, retrieval_query)
         if small_talk:
+        waiting = tail
             timings[f"small_talk_{small_talk}"] = 1
             said = [message.content for message in request.history if message.role == "assistant"]
             tail = pick_line(small_talk, request.corpus, said)
@@ -1949,6 +1958,7 @@ async def _stream(
             response_parts.append(ABSTENTION_ANSWER)
             yield token_frame(ABSTENTION_ANSWER)
         yield await stage("llm", "end", duration_ms=round((time.monotonic() - llm_started) * 1000))
+        waiting = ""
         # Reaching here means generation completed (errors and client disconnects
         # leave the generator before this point). Refusals and empty answers are
         # never cached; the flags land in the query log's stage_timings_ms JSON.
@@ -2044,14 +2054,14 @@ async def _stream(
         # write after the loop.
         if not settled:
             try:
-                # With the sentence the gate still held: it was generated and billed.
-                generated = "".join(response_parts) + (gate.held if gate else "")
+                # With what was not sent yet: it was generated and billed.
+                generated = "".join(response_parts) + waiting + (gate.held if gate else "")
                 tokens_in, tokens_out = (
                     _token_counts(llm_prompt, generated, llm_usage) if llm_prompt else (0, 0)
                 )
                 await save(
-                    tokens_in=tokens_in,
-                    tokens_out=tokens_out,
+                    tokens_in=tokens_in + intent_tokens[0],
+                    tokens_out=tokens_out + intent_tokens[1],
                     mode="stopped",
                     answer=generated or None,
                 )
