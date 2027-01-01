@@ -254,7 +254,7 @@ def test_normal_answer_is_cached_under_the_current_prompt_version(monkeypatch):
     assert llm.calls == 1
     # Prompt v18: the answer route is the last part of the identity; reads look up
     # both routes, the write goes under the route that answered.
-    assert all(model_id.split("|")[-2] == "v34" for model_id in cache.model_ids)
+    assert all(model_id.split("|")[-2] == "v35" for model_id in cache.model_ids)
     assert {model_id.split("|")[-1] for model_id in cache.model_ids} == {"strict", "casual"}
     assert cache.puts_model_ids == [cache.model_ids[0]]
     assert cache.model_ids[0].endswith("|v35|strict")

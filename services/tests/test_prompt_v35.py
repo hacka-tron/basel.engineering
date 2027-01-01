@@ -19,6 +19,9 @@ SHEET = """# Fact sheet
 - At Google I designed and built tide charts that cut floods from 9 a week to 1.
 - At Google I built a big part of the walnut sorting machine.
 
+## My part in personal projects
+- In Kite Club, my own hobby, I planned and knitted everything.
+
 ## Where I used each skill
 - Lathe: Google, Foo, Bar
 - Loom: Google, Foo
@@ -146,6 +149,10 @@ def test_true_places_stay(true):
             "I also led the pecan peeling machine and repaired ladders.",
             "I also built the pecan peeling machine and repaired ladders.",
         ),
+        ("I led the design of Kite Club, a game.", "I planned and knitted Kite Club, a game."),
+        ("I led harbour alarm efforts at Google.", "I designed harbour alarm at Google."),
+        # A source names it, and doesn't say what I did.
+        ("I led the orchard map at Google.", "I worked on the orchard map at Google."),
     ],
 )
 def test_led_becomes_what_the_sources_say(said, sent):
@@ -179,6 +186,10 @@ def test_a_yes_to_were_you_the_lead_claims_it_too():
         # Nothing in the sources to put in its place.
         "I've led teams at Google.",
         "I led the choir.",
+        "Yes, I have led and mentored jugglers.",
+        "The pecan peeling pilot I led at Google was scoped to one orchard.",
+        "The pecan peeling machine I led.",
+        "I've led teams with pecan and walnut trees.",
         "I wasn't the lead on the walnut sorting machine.",
     ],
 )
@@ -200,6 +211,8 @@ def test_a_result_of_other_work_is_left_out():
     [
         "I built a big part of the walnut sorting machine, which sorts 800 walnuts an hour.",
         "I built a pecan peeling machine, which became the county standard.",
+        # The sheet has the result under a shorter name.
+        "I built tide charts and harbour alarms, which cut floods from 9 a week to 1.",
         # No source has the result, or none has the work by this name.
         "I built a big part of the walnut sorting machine, which my aunt painted bright green.",
         "I built a nut robot, which became the county standard and was copied by 3 orchards.",

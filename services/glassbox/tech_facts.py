@@ -717,18 +717,19 @@ def placed(chunks: list, sentence: str) -> str:
 
 # Words that don't tell one piece of work from another.
 _COMMON = set(
-    "the and for with from that this which what was were who his her you your our mine into using "
-    "via them their new all also have has had been did one core work project effort initiative "
-    "team group engineer engineering developer service system software microsoft google "
-    "azure distributed design implementation development deployment lead led leader leading technical "
-    "headed spearheaded build built designed".split()
+    "an as at be by do he if in is it me my no of on or so to up us we the and for with from "
+    "that this which what was were who his her you your our mine into using via them their "
+    "new all also have has had been did one core work project effort initiative team group "
+    "engineer engineering developer service system software microsoft google azure "
+    "distributed design implementation development deployment lead led leader leading "
+    "technical headed spearheaded build built designed".split()
 )
 _ENDING = re.compile(r"(?<=\w{3})(?:ing|ed|es|e|s)$")
 
 
 def _content(text: str) -> set[str]:
     """The words a piece of work is known by, without their endings."""
-    words = (w for w in re.findall(r"[a-z0-9+#]+", text.casefold()) if len(w) > 2 or w.isdigit())
+    words = re.findall(r"[a-z0-9+#]{2,}|\d", text.casefold())
     return {_ENDING.sub("", word) for word in words} - {_ENDING.sub("", w) for w in _COMMON}
 
 
@@ -757,16 +758,30 @@ _BEFORE_WORK = re.compile(
     rf"(?:(?:of|for|on|behind)|to {_DO}(?: and {_DO})?|that {_MADE}(?: and {_MADE})?) "
     r"|^(?:design|build|creat|develop|implement|deploy|deliver)ing(?: and \w+ing)? "
 )
+_AFTER_WORK = re.compile(r" (?:work|efforts?|projects?|initiatives?)(?= (?:at|for|in)\b|$)")
 _THAT_WORK = re.compile(
     r"(?:(?:on|for|of) )?(?:it|this|that|there|(?:the|this|that) (?:work|project|effort|design"
     r"|team|initiative))?(?: (?:at|there)\b.*)?$"
 )
 
+# "Yes, I led that project." and nothing of what it was.
+_ONLY_LED = re.compile(r"\W*(?:yes\b\W*)?I\b(?!.* and (?!I\b))", re.IGNORECASE)
+
+
+def _names_work(about: set[str], chunks: list) -> bool:
+    """True when one sentence has all of ``about``, in a part that tells of nothing I led."""
+    return any(
+        about <= _content(line)
+        for chunk in chunks
+        if chunk.source_path == SHEET_SOURCE or not _LEADS.search(chunk.text)
+        for line in _SENTENCE.split(chunk.text)
+    )
+
 
 def led(question: str, chunks: list, sentence: str) -> str:
     """``sentence`` without "I led" for work that no source says I led (#318): it gets the
-    words a source has for my part ("designed", "built some of"). A "Yes" to "were you
-    the lead?" goes too, it says the same.
+    words a source has for my part ("designed", "built some of"), or "worked on" when a source
+    only names the work. A "Yes" to "were you the lead?" goes too, it says the same.
 
     Work no source describes, or only vaguely, is left as it is. Nothing becomes a denial.
     """
@@ -777,25 +792,41 @@ def led(question: str, chunks: list, sentence: str) -> str:
         return sentence
     if claim and _NEGATED.search(_CLAUSE.split(sentence[: claim.start()].casefold())[-1]):
         return sentence
+    if claim and re.match(r"(?:at|in|on|for|from|was|is|has)\b", claim["what"]):
+        return sentence  # "The pilot I led at Acme was small": the work stands before it
     unnamed = not claim or _THAT_WORK.match(claim["what"])
+    if claim and unnamed and not _ONLY_LED.match(sentence):
+        return sentence
     about = _content(question if unnamed else claim["what"])
     sources = sorted(chunks, key=lambda chunk: chunk.source_path != SHEET_SOURCE)
     told = [line.strip("- ") for chunk in sources for line in _SENTENCE.split(chunk.text)]
     shared = max((len(about & _content(t)) for t in told if _LEADS.search(t)), default=0)
     mine = [
-        (len(about & _content(part["work"])), part["part"], line)
+        (
+            len(about & _content(line if part["work"] == "everything" else part["work"])),
+            part["part"],
+            line,
+        )
         for line in told
         if not _LEADS.search(line) and (part := _MY_PART.search(line))
     ]
     count, part, line = max(mine, key=lambda found: found[0], default=(0, "", ""))
-    if shared > 1 or 2 * shared >= len(about) or count < 2:
+    if shared > 1 or 2 * shared >= len(about):
         return sentence
+    only_named = count < 2
+    if only_named:
+        specific = claim and claim["what"].startswith("the ") and len(about) > 1
+        if not specific or not _names_work(about, chunks):
+            return sentence
     start = yes.end() if yes else 0
     if not claim:
         return sentence[start].upper() + sentence[start + 1 :]
     if unnamed:
         return _brief(line)
-    work = _BEFORE_WORK.sub("", claim["what"])
+    work = claim["what"]
+    if not only_named:
+        work = _AFTER_WORK.sub("", _BEFORE_WORK.sub("", work))
+    part = "worked on" if only_named else part
     mended = f"{sentence[start : claim.start()]}I{claim['also'] or ''} {part} {work}"
     return mended[0].upper() + mended[1:] + sentence[claim.end() :]
 
@@ -810,23 +841,26 @@ _RESULT = re.compile(
 def own_result(chunks: list, sentence: str) -> str:
     """``sentence`` without a result that the sources tell of other work (#318).
 
-    Only when the sources have the result, each time in a part that lacks a word of the work's
-    name up to there, and a sentence elsewhere has the whole name.
+    Only when the sources have the result, each time of work that goes by another name, and a
+    sentence elsewhere has the whole name of this one.
     """
     claim = _RESULT.search(sentence)
-    if not claim:
+    if not claim or _PERSONAL.search(sentence.casefold()):
         return sentence
     work, result = _content(claim["work"]), _content(claim["result"])
-    told = []
+    lines, others = [], []
     for chunk in chunks:
-        before = ""
+        before, mine = "", None
         for line in _SENTENCE.split(chunk.text):
             before = f"{before} {line}"
-            told.append((_content(line), _content(before)))
-    homes = [around for words, around in told if len(result & words) >= 0.7 * len(result)]
-    if len(result) < 3 or not homes or any(work <= around for around in homes):
+            mine = _MY_PART.search(line) or mine
+            lines.append(_content(line))
+            if len(result & lines[-1]) >= 0.7 * len(result):
+                about = _content(mine["work"]) if mine else set()
+                others.append(bool(about - work) and not work <= _content(before))
+    if len(result) < 3 or not others or not all(others):
         return sentence
-    if not any(work <= words for words, _ in told):
+    if not any(work <= line for line in lines):
         return sentence
     return f"{sentence[: claim.start('result')]}{claim['end']}"
 
