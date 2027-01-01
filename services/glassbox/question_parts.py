@@ -89,10 +89,19 @@ def favorite_parts(question: str) -> list[str]:
     return [f"What's your favorite {thing}?" for thing in match.groups()] if match else []
 
 
+# A name after the first word. "How big was the team?" is a whole question, but only the chat
+# says which team, so a question stands alone only when it also names something.
+_NAMES_SOMETHING = re.compile(r"(?<=\w )(?!I\b)[A-Z]\w+")
+
+
 def needs_chat(question: str) -> bool:
-    """True when a follow-up can't be understood without the chat before it."""
+    """True when a follow-up may not be understood without the chat before it."""
     last = re.split(r"[?!.]+\s+", question.strip().rstrip("?!. "))[-1]
-    return bool(_POINTS_BACK.search(question)) or not _WHOLE_QUESTION.match(last)
+    return (
+        bool(_POINTS_BACK.search(question))
+        or not _WHOLE_QUESTION.match(last)
+        or not _NAMES_SOMETHING.search(question)
+    )
 
 
 def looks_multi_part(question: str) -> bool:

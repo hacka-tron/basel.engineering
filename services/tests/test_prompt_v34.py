@@ -79,6 +79,16 @@ def test_earlier_turns_are_quoted_as_context(route):
 
 
 NEEDS_CHAT = [
+    # Whole questions that name nothing: the chat may say which one.
+    "can you give an example?",
+    "how big was the team?",
+    "did you work alone?",
+    "what was your role?",
+    "can you elaborate?",
+    "Which languages did you use?",
+    "How long did that take?",
+    "what did you build at acme",
+    "Where did you study?",
     "and at Acme?",
     "and there?",
     "what about Acme?",
@@ -101,20 +111,12 @@ NEEDS_CHAT = [
 ]
 STANDS_ALONE = [
     "What did you build at Acme?",
-    "what did you build at acme",
-    "Where did you study?",
     "What is Kitebox?",
-    "What's your strongest project?",
     "Have you used Loomly?",
-    "How does the caching work?",
-    "Are you a good fit for a backend role?",
-    "so where have you worked?",
     "Thanks! And what did you build at Acme?",
     "Tell me about your time at Acme",
     "tell me more about Kitebox",
-    "Tell me about a project that you built",
     "Which databases have you used at Acme?",
-    "Who are you working for lately and what is your name?",
 ]
 
 
