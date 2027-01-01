@@ -159,7 +159,7 @@ def validate_case(case: dict, root: Path = REPO_ROOT) -> None:
     if known_failure is not None and (
         not isinstance(known_failure, str) or not known_failure.strip()
     ):
-        _fail(case_id, "known_failure must be a short BACKLOG reference string")
+        _fail(case_id, "known_failure must be a short reference (a card or a report)")
     if "live_but_off" in case and (category != "live" or case["live_but_off"] is not True):
         _fail(case_id, "live_but_off: true is only for live cases")
 

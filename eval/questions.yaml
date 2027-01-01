@@ -77,7 +77,7 @@ questions:
     expected_sources: [services/glassbox/db/models.py, docs/DESIGN.md]
   - id: system-ingest
     corpus: about_system
-    question: How are source files scanned and ingested into Glassbox?
+    question: How are source files scanned and ingested for this chatbot?
     expected_sources: [services/glassbox/ingest/run.py, docs/DESIGN-003-ingestion.md]
   - id: system-secrets
     corpus: about_system
@@ -97,7 +97,7 @@ questions:
     expected_sources: [services/glassbox/providers/base.py, docs/DESIGN.md]
   - id: system-caches
     corpus: about_system
-    question: Which Redis cache layers does Glassbox use?
+    question: Which Redis cache layers does this site use?
     expected_sources: [docs/DESIGN.md]
   - id: system-rate-limit
     corpus: about_system
@@ -109,7 +109,7 @@ questions:
     expected_sources: [docs/DESIGN.md, services/glassbox/api/ask.py]
   - id: system-edge
     corpus: about_system
-    question: Why does Glassbox use Cloudflare for its edge?
+    question: Why does this site use Cloudflare for its edge?
     expected_sources: [docs/DESIGN-004-action-plan.md, docs/DESIGN.md]
   - id: system-deploy
     corpus: about_system
