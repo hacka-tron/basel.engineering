@@ -47,6 +47,7 @@ def _chunk_containing(path: str, needle: str) -> str:
 
 # (path, text inside a unit that describes something live today)
 LIVE_UNITS = [
+    ("docs/architecture/deep-dive.md", "Production deletes stale documents"),
     ("docs/DESIGN.md", "- MySQL 8.x, `StatefulSet` + PVC on the node's `local-path` storage class"),
     ("docs/DESIGN.md", "**Embeddings:** Amazon Titan Text Embeddings V2"),
     ("docs/DESIGN.md", "**System prompt rules:**"),
@@ -265,7 +266,6 @@ PLANNED_UNITS = [
     ("docs/DESIGN-004-action-plan.md", "load test numbers recorded are not started"),
     ("docs/DESIGN-005-rag-quality.md", "| Answer: faithfulness (planned) |"),
     ("docs/DESIGN-005-rag-quality.md", "### 5.3 Judge design (planned)"),
-    ("docs/architecture/deep-dive.md", "**Deleting stale documents automatically.**"),
 ]
 
 
