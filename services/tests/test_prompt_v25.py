@@ -489,7 +489,8 @@ def test_lines_are_short_honest_and_in_the_owners_style(kind, corpus, line):
 
 def test_a_wrong_label_sounds_no_worse_than_not_knowing():
     """Real questions without an answer ("do you know SAP") land in these two kinds."""
-    assert set(QUIPS["private"]) < set(QUIPS["off_topic"])
+    assert QUIPS["private"] == QUIPS["off_topic"]
+    assert not set(QUIPS["off_topic"]) & set(QUIPS["silly"])
     for quip in QUIPS["off_topic"]:
         assert not re.search(r"\b(?:embarrass|bigger|human|stays)\b", quip), quip
 

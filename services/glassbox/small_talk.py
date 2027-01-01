@@ -26,8 +26,8 @@ UNKNOWN = "unknown"
 # fired?"). An offer, typed back, must get a real answer.
 #
 # Real questions the sources can't answer ("do you know SAP", "who can see my questions")
-# are often labelled off_topic or private. So their lines suit those too, and a private
-# question, which may be a serious one, only gets the plain line.
+# are often labelled off_topic or private. So their lines suit those too, and both
+# kinds, which may hold a serious question, only get the plain line.
 _CANT_ANSWER = (
     "That's not one I can answer from here.",
     "That question has me stumped. Please don't tell the other chatbots.",
@@ -65,7 +65,7 @@ QUIPS: dict[str, tuple[str, ...]] = {
         "I'll let you be the judge of that. I'm only the software.",
     ),
     # Off-topic requests and general software questions.
-    "off_topic": _CANT_ANSWER,
+    "off_topic": _CANT_ANSWER[:1],
     "private": _CANT_ANSWER[:1],
     # Never a label of the model: see is_what_if and line_kind (prompt v30).
     "silly": _CANT_ANSWER[1:],
