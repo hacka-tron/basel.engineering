@@ -737,7 +737,7 @@ _LEADS = re.compile(r"\b(?:led|lead|leading|leader|headed|spearhead(?:ed|ing))\b
 _MADE = r"(?:[a-z]+ed|built|wrote|rewrote|set up|ran)"
 # "I designed and built", "I built some of": my part, as a source tells it.
 _MY_PART = re.compile(
-    rf"\bI (?:also |have )?(?P<part>{_MADE}(?:(?:,| and|, and) {_MADE})*(?: (?:to|on|with)\b)?"
+    rf"\bI (?:also |have )?(?P<part>{_MADE}(?:(?:,| and|, and| or) {_MADE})*(?: (?:to|on|with)\b)?"
     r"(?: (?:most|(?:an? )?(?:\w+ )?parts?) of)?) "
     r"(?P<work>.+?)(?=[,;.](?:\s|$)| (?:that|which|to|by|so|using)\b|$)"
 )
@@ -768,14 +768,37 @@ _THAT_WORK = re.compile(
 _ONLY_LED = re.compile(r"\W*(?:yes\b\W*)?I\b(?!.* and (?!I\b))", re.IGNORECASE)
 
 
-def _names_work(about: set[str], chunks: list) -> bool:
-    """True when one sentence has all of ``about``, in a part that tells of nothing I led."""
-    return any(
-        about <= _content(line)
+def _only_named(about: set[str], chunks: list) -> bool:
+    """True when one sentence has all of ``about``, and no sentence or part with it tells of
+    something I led."""
+    lines = [
+        (line, chunk.source_path != SHEET_SOURCE and _LEADS.search(chunk.text))
         for chunk in chunks
-        if chunk.source_path == SHEET_SOURCE or not _LEADS.search(chunk.text)
         for line in _SENTENCE.split(chunk.text)
-    )
+        if about <= _content(line)
+    ]
+    return bool(lines) and not any(near or _LEADS.search(line) for line, near in lines)
+
+
+def _not_led(about: set[str], chunks: list, sentence: str) -> tuple[str, str] | None:
+    """What a source says I did on the work ``about``, and its line, when none says I led it.
+    One word is enough at the employer that the sentence names too."""
+    sources = sorted(chunks, key=lambda chunk: chunk.source_path != SHEET_SOURCE)
+    told = [line.strip("- ") for chunk in sources for line in _SENTENCE.split(chunk.text)]
+    shared = max((len(about & _content(t)) for t in told if _LEADS.search(t)), default=0)
+    if shared > 1 or 2 * shared >= len(about):
+        return None
+    best, found = 0, None
+    for line in told:
+        part = _MY_PART.search(line)
+        if not part or _LEADS.search(line):
+            continue
+        named = line if part["work"] == "everything" else part["work"]
+        count = len(about & _content(named))
+        there = set(_WORK.findall(line.casefold())) & set(_WORK.findall(sentence.casefold()))
+        if count > best and (count > 1 or (len(about) == 1 and there)):
+            best, found = count, (part["part"], line)
+    return found
 
 
 def led(question: str, chunks: list, sentence: str) -> str:
@@ -786,49 +809,39 @@ def led(question: str, chunks: list, sentence: str) -> str:
     Work no source describes, or only vaguely, is left as it is. Nothing becomes a denial.
     """
     claim = _LED_CLAIM.search(sentence)
-    asked = _LEADS.search(question)
-    yes = re.match(r"\W*yes\b\W*(?=(?:I|at|on|in)\b)", sentence, re.I) if asked else None
-    if not (claim or yes):
+    yes = re.match(r"\W*yes\b\W*(?=(?:I|at|on|in)\b)", sentence, re.I)
+    if not _LEADS.search(question):
+        yes = None
+    elif yes and not claim:
+        if _not_led(_content(question), chunks, sentence):
+            return sentence[yes.end()].upper() + sentence[yes.end() + 1 :]
         return sentence
-    if claim and _NEGATED.search(_CLAUSE.split(sentence[: claim.start()].casefold())[-1]):
+    if not claim or _NEGATED.search(_CLAUSE.split(sentence[: claim.start()].casefold())[-1]):
         return sentence
-    if claim and re.match(r"(?:at|in|on|for|from|was|is|has)\b", claim["what"]):
+    what = claim["what"]
+    if re.match(r"(?:at|in|on|for|from|was|is|has)\b", what):
         return sentence  # "The pilot I led at Acme was small": the work stands before it
-    unnamed = not claim or _THAT_WORK.match(claim["what"])
-    if claim and unnamed and not _ONLY_LED.match(sentence):
+    unnamed = _THAT_WORK.match(what)
+    if unnamed and not _ONLY_LED.match(sentence):
         return sentence
-    about = _content(question if unnamed else claim["what"])
-    sources = sorted(chunks, key=lambda chunk: chunk.source_path != SHEET_SOURCE)
-    told = [line.strip("- ") for chunk in sources for line in _SENTENCE.split(chunk.text)]
-    shared = max((len(about & _content(t)) for t in told if _LEADS.search(t)), default=0)
-    mine = [
-        (
-            len(about & _content(line if part["work"] == "everything" else part["work"])),
-            part["part"],
-            line,
-        )
-        for line in told
-        if not _LEADS.search(line) and (part := _MY_PART.search(line))
-    ]
-    count, part, line = max(mine, key=lambda found: found[0], default=(0, "", ""))
-    if shared > 1 or 2 * shared >= len(about):
-        return sentence
-    only_named = count < 2
-    if only_named:
-        specific = claim and claim["what"].startswith("the ") and len(about) > 1
-        if not specific or not _names_work(about, chunks):
-            return sentence
+    about = _content(question if unnamed else what)
+    if len(about) == 1 and not what.startswith("the "):
+        return sentence  # "backend teams"
+    mine = _not_led(about, chunks, sentence)
+    if mine and unnamed:
+        return _brief(mine[1])
     start = yes.end() if yes else 0
-    if not claim:
-        return sentence[start].upper() + sentence[start + 1 :]
-    if unnamed:
-        return _brief(line)
-    work = claim["what"]
-    if not only_named:
-        work = _AFTER_WORK.sub("", _BEFORE_WORK.sub("", work))
-    part = "worked on" if only_named else part
-    mended = f"{sentence[start : claim.start()]}I{claim['also'] or ''} {part} {work}"
-    return mended[0].upper() + mended[1:] + sentence[claim.end() :]
+    if mine:
+        work = _AFTER_WORK.sub("", _BEFORE_WORK.sub("", what))
+        said = f"I{claim['also'] or ''} {mine[0]} {work}"
+    elif what.startswith("the ") and len(about) > 1 and _only_named(about, chunks):
+        said = f"I{claim['also'] or ''} worked on {what}"
+    elif yes and _not_led(_content(question), chunks, sentence):
+        said = claim[0]  # other work than the question's, which I did lead
+    else:
+        return sentence
+    mended = sentence[start : claim.start()] + said + sentence[claim.end() :]
+    return mended[0].upper() + mended[1:]
 
 
 # "I built the kite framework, which became the standard".

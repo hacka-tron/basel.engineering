@@ -151,6 +151,8 @@ def test_true_places_stay(true):
         ),
         ("I led the design of Kite Club, a game.", "I planned and knitted Kite Club, a game."),
         ("I led harbour alarm efforts at Google.", "I designed harbour alarm at Google."),
+        # One word is enough when the employer is the same.
+        ("Yes, I led the harbour work at Google.", "Yes, I designed the harbour at Google."),
         # A source names it, and doesn't say what I did.
         ("I led the orchard map at Google.", "I worked on the orchard map at Google."),
     ],
@@ -172,6 +174,8 @@ def test_a_yes_to_were_you_the_lead_claims_it_too():
     said = "I built a big part of the walnut sorting machine."
     assert _checked(f"Yes, {said}", question) == said
     assert _checked(f"Yes, {said}", "Did you build the walnut sorting machine?") == f"Yes, {said}"
+    other = "I led 4 jugglers on ladder repair."
+    assert _checked(f"Yes, {other}", question) == other
     led = "Yes, I led 4 jugglers on ladder repair."
     assert _checked(led, "Have you led people?") == led
 
@@ -185,7 +189,9 @@ def test_a_yes_to_were_you_the_lead_claims_it_too():
         "I led 4 jugglers on ladder repair and built tide charts.",
         # Nothing in the sources to put in its place.
         "I've led teams at Google.",
+        "I've led harbour teams at Google.",
         "I led the choir.",
+        "I led the harbour at Nationwide.",
         "Yes, I have led and mentored jugglers.",
         "The pecan peeling pilot I led at Google was scoped to one orchard.",
         "The pecan peeling machine I led.",
