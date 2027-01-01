@@ -333,8 +333,7 @@ def test_an_on_call_question_keeps_its_answer(monkeypatch):
     far = [_chunk("x").model_copy(update={"score": 0.1})]
     assert far_fetched(far, "Are you funny?")
     assert not far_fetched(far, "Have you done on-call?")
-    # Without the hyphen the answer made up what the shifts were for: still the nudge to a call.
-    assert far_fetched(far, "Have you been on call before?")
+    assert not far_fetched(far, "Have you been on call before?")  # since v34
 
 
 def test_a_use_at_the_latest_job_and_elsewhere_is_in_the_past():
