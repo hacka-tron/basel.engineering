@@ -41,6 +41,7 @@ from services.glassbox.api.ask import (
     answer_route,
     answer_system,
     bounded_history,
+    earlier_turns,
     far_fetched,
     intent_questions,
     names_project,
@@ -219,10 +220,11 @@ async def run_case(
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0
         else:
+            earlier = earlier_turns(case["question"], history, rewrite)
             prompt = _prompt(
-                case["question"], chunks, history, route, case["corpus"], parts, rewrite
+                case["question"], chunks, earlier, route, case["corpus"], parts, rewrite
             )
-            system_kwargs = {"system": answer_system(history, case["question"])}
+            system_kwargs = {"system": answer_system(earlier, case["question"])}
             usage_kwargs = {"usage": usage} if getattr(llm, "reports_usage", False) else {}
             answer_parts = []
             llm_started = time.monotonic()

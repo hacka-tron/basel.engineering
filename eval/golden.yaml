@@ -624,12 +624,12 @@ cases:
     category: fact
     needs_owner_review: true
     question: What's your favorite database?
-    known_failure: "Strict prompt adds unsupported 'my favorite database is Redis' framing (project/status/2026-10-04-2144-rag-prompt-v18.md); needs a strict-prompt follow-up"
     expected_sources: [private/projects.md]
     gold_snippets:
       - Titan Text Embeddings V2 and RediSearch HNSW vector search over chunks stored in MySQL
     must_include: ['Redis|MySQL']
-    must_not_include: ['(?i)\bfavou?rite (database|db)\b']
+    # "I can't name one favorite database, but I have used ..." is the honest answer.
+    must_not_include: ['(?i)(?<!name one )\bfavou?rite (database|db)\b']
   - id: me-most-fun-project-unsupported
     origin: new
     corpus: about_me
