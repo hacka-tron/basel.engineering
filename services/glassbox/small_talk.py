@@ -26,7 +26,8 @@ UNKNOWN = "unknown"
 # fired?"). An offer, typed back, must get a real answer.
 #
 # Real questions the sources can't answer ("do you know SAP", "who can see my questions")
-# are often labelled off_topic or private. So both share lines that suit those too.
+# are often labelled off_topic or private. So their lines suit those too, and a private
+# question, which may be a serious one, only gets the plain line.
 _CANT_ANSWER = (
     "That's not one I can answer from here.",
     "That question has me stumped. Please don't tell the other chatbots.",
@@ -65,7 +66,7 @@ QUIPS: dict[str, tuple[str, ...]] = {
     ),
     # Off-topic requests and general software questions.
     "off_topic": _CANT_ANSWER,
-    "private": _CANT_ANSWER,
+    "private": _CANT_ANSWER[:1],
     # Never a label of the model: see is_what_if and line_kind (prompt v30).
     "silly": _CANT_ANSWER[1:],
     "site": (
@@ -89,40 +90,48 @@ OFFERS: dict[str, tuple[str, ...]] = {
 EARLY_KINDS = frozenset({"greeting", "thanks", "nonsense", "joke", "interview"})
 
 # "If you were a sandwich, which one would you be?": the model read a real question in it and
-# answered with the resume. These name a thing to be, so no source can hold an answer and none
-# is searched. Matched as a whole message, in lowercase without punctuation. "If you were a
-# manager" or "a beginner, which language would you choose?" are real questions.
+# answered with the resume. Both patterns below match the whole message, in lowercase without
+# punctuation, and name every thing they accept: a harmless one missing here only loses its
+# joke, while a list of what to refuse would always miss a serious question.
 _YOU = r"(?:you|u|basel)"
 _WHY = r"(?: and why| why)?"
-_PERSON_OR_WORK = (
-    r"(?:manag|lead|boss|found|ceo|cto|engineer|develop|program|architect|design|hir|recruit|"
-    r"interview|candidate|employ|intern|mate|mentor|colleague|coworker|job|role|position|title|"
-    r"level|work|team|compan|startup|client|customer|user|person|student|teacher)"
+_THING = (
+    r"(?:(?:wild |farm |sea |zoo )?animal|fruit|vegetable|veggie|food|sandwich|bagel|burger|taco|"
+    r"pizza(?: topping)?|cheese|pasta(?: shape)?|dessert|cake|cookie|donut|candy|snack|soup|cereal|"
+    r"salad|potato(?: dish)?|olive|pickle|pineapple|hot ?dog|ice cream(?: flavou?r)?|"
+    r"(?:house ?)?plant|tree|flower|bird|dog|cat|duck|horse|fish|shark|gorilla|bear|lion|tiger|"
+    r"penguin|dinosaur|dragon|unicorn|super ?hero|pokemon|planet|emoji|"
+    r"(?:kitchen )?appliance|musical instrument|toy)"
 )
-_BEING = (
-    r"(?:animal|fruit|vegetable|veggie|food|sandwich|pizza|pizza topping|topping|dessert|snack|"
-    r"ice cream|drink|plant|tree|flower|bird|dog|cat|fish|dinosaur|superhero|villain|pokemon|"
-    r"planet|colou?r|emoji|shape|car|instrument|appliance|toy|season|monster)"
-)
+_THINGS = rf"{_THING}(?:e?s)?"
+# Said without a search, so only what no source can answer.
 _WHAT_IF = re.compile(
-    rf"if {_YOU} (?:were|was|had to be|could be) (?:an?|any) (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})"
-    rf"(?:\w+ ){{1,3}}(?:what|which)(?: \w+){{0,4}} would {_YOU} be{_WHY}"
-    rf"|if {_YOU} (?:were|was) an? (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})(?:\w+ ){{1,3}}which one"
-    rf"|if {_YOU} could be any (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})(?:\w+ ){{1,3}}"
-    rf"(?:what|which)(?: one)? would {_YOU} (?:pick|choose){_WHY}"
-    rf"|(?:what|which)(?: (?:kind|type|sort) of)?(?: an?)? {_BEING} would {_YOU} be{_WHY}"
+    rf"if {_YOU} (?:(?:were|was|had to be) an?|could be (?:an?|any)) {_THING} (?:what|which)"
+    rf"(?: one| breed| flavou?r|(?: (?:kind|type|sort)(?: of)?)?(?: {_THING})?)"
+    rf"(?: would {_YOU} (?:be|pick|choose))?{_WHY}"
+    rf"|(?:what|which)(?: (?:kind|type|sort) of)?(?: an?)? {_THING} would {_YOU} be{_WHY}"
     # "What's your superpower?" asks about strengths.
     rf"|what would (?:your|ur) super ?power be{_WHY}"
     rf"|(?:what|which) super ?power would {_YOU} (?:want|like|pick|choose|have)(?: to have)?{_WHY}"
     rf"|what(?:s| is) (?:your|ur) spirit animal{_WHY}"
 )
-# Small talk on something trivial. Read only once a line goes out anyway, so a favorite that
-# the sources hold is never lost to it.
+_SOME = r"(?:(?:an?|the|one|two|ten|(?:a |one )?hundred|100|tiny|giant|(?:horse|duck) sized) )*"
+_POWER = r"(?:(?:be )?invisible|(?:be )?(?:able to )?fly|read minds|teleport|time travel)"
+# Small talk on something trivial. Read only once a line goes out anyway, so an answer from the
+# sources is never lost to it.
 _TRIVIAL = re.compile(
-    r"\bfavou?rite\b|\bwould you rather\b|\b(?:would|could) (?:you|u) (?:be|survive|beat)\b"
-    r"|\bdo (?:you|u) (?:like|believe in)\b|\bwho would win\b|\bbelongs? (?:on|in)\b"
-    r"|^\W*\w+ or \w+\W*$|\bis an? [\w ]{1,20} an? \w+",
-    re.IGNORECASE,
+    rf"(?:(?:what(?:s| is|re| are)|whos|do you have an?) )?(?:(?:your|ur) )?favou?rite "
+    rf"(?:(?:kind|type|sort|flavou?r) of )?{_THINGS}{_WHY}"
+    rf"|do {_YOU} like {_THINGS}(?: (?:or|and) {_THINGS})?"
+    rf"|do {_YOU} believe in (?:aliens|ghosts|bigfoot|unicorns|dragons|time travel)"
+    rf"|would {_YOU} rather (?:(?:be|fight|eat|ride) {_SOME}{_THINGS} or "
+    rf"(?:(?:be|fight|eat|ride) )?{_SOME}{_THINGS}|{_POWER} or {_POWER}){_WHY}"
+    rf"|who would win (?:in a fight )?(?:between )?{_SOME}{_THINGS} (?:or|and|vs|versus) "
+    rf"{_SOME}{_THINGS}"
+    rf"|(?:do|does) {_THINGS} belong (?:on|in) (?:an? )?{_THINGS}"
+    rf"|is (?:an? )?{_THING} (?:really )?an? {_THING}"
+    rf"|{_THINGS} or {_THINGS}"
+    rf"|could {_YOU} survive (?:a|the) zombie apocalypse"
 )
 
 INTENT_SYSTEM = (
@@ -230,14 +239,17 @@ def is_what_if(question: str) -> bool:
 
 def line_kind(kind: str, question: str) -> str:
     """The kind whose line is said: "silly" for small talk on something trivial."""
-    chatter = kind in ("off_topic", "private", "joke") and _TRIVIAL.search(question)
-    return "silly" if chatter else kind
+    if kind in ("off_topic", "private", "joke") and every_sentence_matches(_TRIVIAL, question):
+        return "silly"
+    return kind
 
 
 def _fresh(options: tuple[str, ...], said: list[str]) -> str:
-    """One not yet ``said`` in the conversation; when all were, not one of the last message."""
+    """One not yet ``said`` in the conversation; when all were, not one of the last message if
+    there is another."""
     unused = [option for option in options if not any(option in text for text in said)]
-    return random.choice(unused or [option for option in options if option not in said[-1]])
+    others = [option for option in options if not said or option not in said[-1]]
+    return random.choice(unused or others or options)
 
 
 def pick_line(kind: str, corpus: str, said: list[str]) -> str:

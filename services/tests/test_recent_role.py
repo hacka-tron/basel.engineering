@@ -222,6 +222,10 @@ CLAIMS = [
     "I joined Microsoft in July 2024 and have been there ever since.",
     "I joined Microsoft in July 2024 and have been working there ever since.",
     "I started at Microsoft in July 2024, and I've been working there since.",
+    "I joined Microsoft in July 2024 and have worked there since.",
+    "I joined Microsoft in July 2024 and have worked there ever since.",
+    "I joined Microsoft in July 2024 and have been happily working there ever since.",
+    "I left Google in 2023, joined Microsoft in 2024 and have worked there since.",
     "I'm with Microsoft, and I've been in this role for over two years.",
     "I joined Microsoft in July 2024 and I'm still there.",
     "Microsoft is where I work.",
@@ -292,6 +296,7 @@ FINE = [
     "I left Google in July 2023 and traveled for a year before Microsoft.",
     "I'm currently looking for backend roles after working at Google and Microsoft.",
     "I was at Google for 4 years, and then joined Microsoft.",
+    "I joined Google in 2019 and worked there since graduating, and then joined Microsoft.",
 ]
 
 
@@ -464,6 +469,34 @@ def test_there_counts_only_when_the_talk_is_about_the_latest_role(line):
             "I haven't used Java there, but I've worked on the core Azure team starting in May "
             "2001.",
         ),
+        (
+            "I've been on the core Azure team at Microsoft, not Google, since May 2001.",
+            "I've been on the core Azure team at Microsoft, not Google, starting in May 2001.",
+        ),
+        (
+            "I've worked on the core Azure team, which isn't a small team, since May 2001.",
+            "I've worked on the core Azure team, which isn't a small team, starting in May 2001.",
+        ),
+        (
+            "Most recently I've been at Microsoft, on the core Azure team, not a small team, for "
+            "over two years.",
+            "Most recently I've been at Microsoft, on the core Azure team, not a small team.",
+        ),
+        (
+            "I didn't use Java at Microsoft, and since May 2001 I've used C#.",
+            "I didn't use Java at Microsoft, and starting in May 2001 I've used C#.",
+        ),
+        (
+            "I haven't used Java, but at Microsoft I've used C# since May 2001.",
+            "I haven't used Java, but at Microsoft I've used C# starting in May 2001.",
+        ),
+        ("I didn't use Java at Microsoft, and since May 2001 I haven't used Go.",) * 2,
+        ("I've never had an outage while on call at Microsoft since May 2001.",) * 2,
+        ("I've never had an outage but one at Microsoft since May 2001.",) * 2,
+        ("I like Go, which I haven't used at Microsoft since May 2001.",) * 2,
+        ("I like Go, which I haven't used at Microsoft, since May 2001.",) * 2,
+        ("I've never used Java at Microsoft, not even for tests, since May 2001.",) * 2,
+        ("I haven't, I admit, used Java at Microsoft since May 2001.",) * 2,
         ("Since May 2001, I haven't used Java at Microsoft.",) * 2,
         ("I've never used Java, Kotlin or Go at Microsoft, since May 2001.",) * 2,
         ("At Microsoft I like the work and haven't used Java since May 2001.",) * 2,

@@ -136,6 +136,10 @@ def test_no_shape_asks_for_a_number_or_for_the_most_impressive_fact():
         "Tell me about your time at YouTube",
         "tell me what you did while at Google",
         "What did you accomplish at Nationwide?",
+        "What was it like working at Google?",
+        "Could you tell me about your time at Microsoft?",
+        "What kind of work did you do at Google?",
+        "What did you do when you were at YouTube?",
     ],
 )
 def test_work_at_one_employer_starts_with_one_result(question):

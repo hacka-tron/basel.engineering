@@ -58,13 +58,15 @@ _DONE = (
     r"accomplish|accomplished|achieve|achieved)"
 )
 _AT_EMPLOYER = (
-    r"(?: (?:while|during your time))?(?: working)? (?:at|for|with) "
+    r"(?: (?:while|during your time|(?:while|when) you (?:were|worked)))?(?: working)? "
+    r"(?:at|for|with) "
     r"(?:google|microsoft|msft|youtube|nationwide(?: insurance)?)"
 )
 _WORK_AT = re.compile(
-    rf"(?:(?:can you )?tell (?:me|us) )?what (?:(?:did|have|were) )?{_I} "
-    rf"(?:actually |really )?{_DONE}{_AT_EMPLOYER}"
-    rf"|(?:(?:can you )?tell (?:me|us) (?:a (?:little |bit |little bit ))?about|describe|"
+    r"(?:(?:(?:can|could) you )?tell (?:me|us) )?what (?:kind of work )?(?:(?:did|have|were) )?"
+    rf"{_I} (?:actually |really )?{_DONE}{_AT_EMPLOYER}"
+    rf"|(?:what|how) was it (?:like )?working{_AT_EMPLOYER}"
+    rf"|(?:(?:(?:can|could) you )?tell (?:me|us) (?:a (?:little |bit |little bit ))?about|describe|"
     rf"what was|how was) {_MY} (?:time|work|experience){_AT_EMPLOYER}(?: like)?"
 )
 
