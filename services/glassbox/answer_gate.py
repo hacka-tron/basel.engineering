@@ -12,6 +12,7 @@ A streamed claim can't be taken back, so text is held until its sentence is comp
   corpus;
 * on About Basel, a claim that a personal-only technology was used at work is corrected
   (``tech_facts.py``), a skill told at a place where the fact sheet doesn't have it is put right,
+  "I led" becomes what the sources say my part was, a result of other work is left out,
   a line of the sheet itself ends the answer (prompt v28), and a technology of the question
   that the answer never named is added at the end. Every other sentence is sent as the model
   wrote it.
@@ -25,7 +26,7 @@ from services.glassbox.identity import PLAIN_IDENTITY_REPLY, false_identity
 from services.glassbox.providers.base import ABSTENTION_ANSWER, is_exact_abstention
 from services.glassbox.recent_role import checked_role, recent_role_reply
 from services.glassbox.role_fit import is_role_fit_question
-from services.glassbox.tech_facts import corrected, placed, skipped
+from services.glassbox.tech_facts import corrected, led, own_result, placed, skipped
 
 _SENTENCE_END = re.compile(
     r"[.!?](?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bU\.S\.)[\"'”’)\]*]*\s+|\n+", re.IGNORECASE
@@ -116,7 +117,8 @@ class AnswerGate:
         else:
             fixed = corrected(self._question, self._chunks, role, first=not self._sent.strip())
             if fixed == role:
-                fixed = placed(self._chunks, role)
+                fixed = led(self._question, self._chunks, placed(self._chunks, role))
+                fixed = own_result(self._chunks, fixed)
             if self._after_fact and _POINTS_BACK.search(body):
                 fixed = ""
             self._after_fact = fixed != body and "never for an employer" in fixed
