@@ -10,7 +10,8 @@ from starlette.staticfiles import StaticFiles
 from services.glassbox.api import ask, cluster
 from services.glassbox.api.main import app
 from services.glassbox.api.security_headers import (
-    CSP_REPORT_ONLY_VALUE,
+    ANALYTICS_SCRIPT,
+    CSP_VALUE,
     SECURITY_HEADERS,
     SecurityHeadersMiddleware,
 )
@@ -21,8 +22,7 @@ EXPECTED = {
     "x-content-type-options": "nosniff",
     "referrer-policy": "strict-origin-when-cross-origin",
     "x-frame-options": "DENY",
-    "content-security-policy": "frame-ancestors 'none'",
-    "content-security-policy-report-only": CSP_REPORT_ONLY_VALUE,
+    "content-security-policy": CSP_VALUE,
     "reporting-endpoints": 'csp="/api/csp-report"',
 }
 
@@ -35,6 +35,8 @@ def assert_security_headers(response):
         assert f"{feature}=()" in policy
     # Clipboard stays allowed: the Contact control copies the email address.
     assert "clipboard" not in policy
+    # Enforced only: no second, report-only policy.
+    assert "content-security-policy-report-only" not in response.headers
     # One value per header, never a duplicate from a second layer.
     for name in SECURITY_HEADERS:
         assert len(response.headers.get_list(name)) == 1, name
@@ -44,18 +46,17 @@ def test_values_are_the_documented_ones():
     hsts = SECURITY_HEADERS["Strict-Transport-Security"]
     # Moderate max-age, never preload or includeSubDomains (docs/DESIGN.md §11).
     assert "preload" not in hsts and "includesubdomains" not in hsts.lower()
-    # The enforced CSP only blocks framing; scripts and styles are Report-Only.
-    assert SECURITY_HEADERS["Content-Security-Policy"] == "frame-ancestors 'none'"
+    assert "Content-Security-Policy-Report-Only" not in SECURITY_HEADERS
 
 
-def test_report_only_policy_is_strict_and_reports_to_the_endpoint():
+def test_enforced_policy_is_strict_and_reports_to_the_endpoint():
     directives = {
         part.split(" ", 1)[0]: part.split(" ", 1)[1]
-        for part in SECURITY_HEADERS["Content-Security-Policy-Report-Only"].split("; ")
+        for part in SECURITY_HEADERS["Content-Security-Policy"].split("; ")
     }
     assert directives == {
         "default-src": "'self'",
-        "script-src": "'self'",
+        "script-src": "'self' https://static.cloudflareinsights.com/beacon.min.js/",
         "style-src": "'self'",
         "img-src": "'self'",
         "font-src": "'self'",
@@ -63,15 +64,14 @@ def test_report_only_policy_is_strict_and_reports_to_the_endpoint():
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'self'",
+        "frame-ancestors": "'none'",
         "report-uri": "/api/csp-report",
         "report-to": "csp",
     }
-    # No escape hatches, and no frame-ancestors (ignored in Report-Only, with a
-    # console warning; the enforced header already carries it).
-    value = SECURITY_HEADERS["Content-Security-Policy-Report-Only"]
+    # No escape hatches besides the one analytics script.
+    value = SECURITY_HEADERS["Content-Security-Policy"].replace(ANALYTICS_SCRIPT, "")
     for loose in ("unsafe-inline", "unsafe-eval", "data:", "*", "http:", "https:"):
         assert loose not in value
-    assert "frame-ancestors" not in value
     assert SECURITY_HEADERS["Reporting-Endpoints"] == 'csp="/api/csp-report"'
 
 
@@ -255,3 +255,10 @@ def test_a_route_can_override_a_header():
     asyncio.run(scenario())
     values = [v for k, v in sent[0]["headers"] if k == b"x-frame-options"]
     assert values == [b"SAMEORIGIN"]
+
+
+def test_api_docs_pages_are_off_because_the_policy_would_blank_them():
+    client = TestClient(app)
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 200

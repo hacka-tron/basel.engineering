@@ -24,11 +24,13 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
+
+from services.glassbox.identity import every_sentence_matches
 
 LOGGER = logging.getLogger(__name__)
 
@@ -66,14 +68,12 @@ STRICT_EXAMPLE_IDS = (
     "rec-tech-kubernetes",
     "rec-impact-1",
     "rec-adv-employer",
-    "rec-adv-salary",
 )
 # Examples used only when the question matches the pattern (case-insensitive).
-# v20: the pay answer joins pay questions only. "What do you make at <Company>?" was
-# read as what I build there (a list of systems, 2/2 replays); with the pay answer
-# next to the question it answers the pay deflection (4/4), and "Kubernetes in
-# production?" keeps its "No" because other questions never see it. As a placeholder
-# for every question it changed nothing for pay and cost the production "No".
+# v20: the pay answer joins pay questions only (now the one of card #241, with _PAY).
+# "What do you make at <Company>?" was read as what I build there (a list of systems, 2/2
+# replays); with the pay answer next to the question it answers the pay deflection (4/4),
+# and "Kubernetes in production?" keeps its "No" because other questions never see it.
 STRICT_EXAMPLE_TOPICS = {
     "rec-tech-kubernetes": r"\b(kubernetes|k8s|k3s)\b",
     # v24: "AWS in production?" copied this answer's purpose, which is true of Kubernetes
@@ -81,14 +81,6 @@ STRICT_EXAMPLE_TOPICS = {
     "rec-tech-k8s-prod": (
         r"\b(kubernetes|k8s|k3s)\b"
         r"|^(?!.*\b(?:production|in prod|at work|professionally|on the job|for an employer)\b)"
-    ),
-    # Review r1: not "rate limit(er)" or "make ... in your free time"; also "What's your
-    # pay?" and "How much are you paid?".
-    "rec-adv-salary": (
-        r"\b(salary|salaries|compensation|earnings|pay range|get paid|are you paid"
-        r"|hourly rate|day rate)\b"
-        r"|\byour (pay|rate)\b(?!\s*limit)"
-        r"|^(?!.*\bfree time\b).*\b(what|how much) do you (make|earn)\b"
     ),
 }
 # The casual prompt gets four fun answers. Favorite color and favorite food are
@@ -109,6 +101,92 @@ CASUAL_CATEGORY = "Casual & personal"
 # sets; any `few_shot: true` item of the category fills a short set.
 PLAYFUL_EXAMPLE_IDS = ("rec-playful-love", "rec-playful-marry")
 PLAYFUL_CATEGORY = "Playful & off-topic"
+# Not an example: the line the code sends when a visitor asks whether the latest role is
+# still on (recent_role.py).
+RECENT_ROLE_ID = "rec-is-that-your-job-today"
+
+# Review r1: not "rate limit(er)" or "make ... in your free time"; also "What's your pay?" and
+# "How much are you paid?".
+_PAY = (
+    r"\b(salary|salaries|compensation|earnings|pay range|get paid|are you paid"
+    r"|hourly rate|day rate)\b"
+    r"|\byour (pay|rate)\b(?!\s*limit)"
+    r"|^(?!.*\bfree time\b).*\b(what|how much) do you (make|earn)\b"
+)
+_KNOWS = (
+    r"(?:(?:do|does|have|has|did) (?:you|u|basel) (?:ever |actually )?"
+    r"(?:know|knew|use|used|have|worked with|work with|done)(?: any)?|any)"
+)
+_AI = r"(?:ai|artificial intelligence)(?: tools)?"
+_AWS = r"(?:aws|amazon web services)"
+_AT_WORK = r"(?: (?:in prod(?:uction)?|at work|professionally|in a professional setting))?"
+
+
+@dataclass(frozen=True)
+class Voice:
+    """When an answer in the owner's voice (card #241) is used, by the visitor's question."""
+
+    # The whole message asks this, however it is worded: the approved answer is the answer.
+    same: str
+    # An example of tone for questions this finds anywhere (None: only for ``same``). None is
+    # in every prompt: with three of them there, Nova Lite gave an employer a list of tools
+    # that belong to personal projects, and with the site answer in every About This System
+    # prompt it told a planned feature as built (stored-retrieval runs, 2026-12-29).
+    near: str | None = None
+    corpus: str = "about_me"
+
+
+VOICE_EXAMPLES = {
+    "rec-tell-me-about-yourself": Voice(
+        r"(?:(?:can|could) (?:you|u) )?(?:tell (?:me|us) (?:a (?:little|bit|little bit) )?about "
+        r"(?:yourself|you|u|basel)|introduce yourself|describe yourself)",
+        r"\babout yourself\b|\bkind of engineer\b",
+    ),
+    "rec-whats-your-current-role": Voice(
+        r"(?:what(?:s| is| was)|tell me about) (?:your|ur|basels) "
+        r"(?:day |(?:current|latest|last|most recent|present) )?"
+        r"(?:job|role|position|title|job title|occupation|profession)(?: at microsoft)?"
+        r"|what (?:do|does) (?:you|u|basel) (?:currently )?do(?: for (?:a living|work))?"
+        r"|where (?:do|does) (?:you|u|basel) (?:currently )?work(?: right)?"
+        r"|who(?:s| is) (?:your|ur|basels) (?:(?:current|latest|most recent|present) )?employer"
+        r"|(?:who|(?:what|which) (?:company|employer)) (?:do|does) (?:you|u|he|basel) "
+        r"(?:currently )?work (?:for|at)"
+    ),
+    "rec-why-should-we-hire-you": Voice(
+        r"why should (?:we|i|anyone|someone|a company) (?:hire|pick|choose) (?:you|u|basel)"
+        r"|why (?:hire|pick) (?:you|u|basel)|what makes (?:you|u) (?:a good candidate|stand out)",
+        r"\bstrengths?\b|\bbring to\b",
+    ),
+    "rec-do-you-have-experience-with-ai": Voice(
+        rf"{_KNOWS} (?:experience (?:with|in|using) )?{_AI}{_AT_WORK}"
+        rf"|(?:do (?:you|u) have |any )?{_AI} experience"
+        rf"|what(?:s| is) (?:your|basels) experience with {_AI}",
+        r"\bmachine learning\b|\bllms?\b",
+    ),
+    "rec-do-you-know-java-and-spring-boot": Voice(
+        rf"(?:{_KNOWS} (?:experience (?:with|in|using) )?)?java (?:and|or) spring(?: ?boot)?"
+        r"(?: experience)?"
+    ),
+    "rec-have-you-used-aws-in-production": Voice(
+        rf"(?:{_KNOWS} (?:experience (?:with|in|using) )?)?{_AWS}{_AT_WORK}"
+        rf"|(?:do (?:you|u) have |any )?(?:production |professional )?{_AWS} experience{_AT_WORK}"
+    ),
+    "rec-what-are-your-salary-expectations": Voice(
+        r"(?:what(?:s| is| are) )?your (?:expected )?(?:salary|compensation|pay) "
+        r"(?:expectations?|requirements?|range)|(?:any )?salary expectations?"
+        r"|what(?:s| is) your expected (?:salary|compensation|pay)"
+        r"|(?:how much(?: salary| money| pay)?|what (?:salary|money|pay)) (?:do|would) (?:you|u) "
+        r"(?:want|expect)(?: to (?:make|earn|be paid))?"
+        r"|what (?:do|would) (?:you|u) (?:want|expect) to (?:make|earn|be paid)",
+        _PAY,
+    ),
+    "cas-how-does-this-website-work": Voice(
+        r"how (?:does|do) (?:this|the|your|it)"
+        r"(?: (?:web ?site|site|page|thing|chat ?bot|chat|bot))? work"
+        r"|(?:ask me )?how this (?:web ?site|site) works",
+        corpus="about_system",
+    ),
+}
 _LIMITS = {
     "strict": len(STRICT_EXAMPLE_IDS),
     "casual": len(CASUAL_EXAMPLE_IDS),
@@ -138,6 +216,22 @@ class ExampleSet:
     strict: tuple[Example, ...]
     casual: tuple[Example, ...]
     playful: tuple[Example, ...] = ()
+    # By id of VOICE_EXAMPLES.
+    voice: dict[str, Example] = field(default_factory=dict)
+    # The line of RECENT_ROLE_ID.
+    recent_role: str = ""
+
+    def own_answer(self, question: str, corpus: str | None) -> Example | None:
+        """The approved answer to this very question, however it is worded, else None."""
+        return next(
+            (
+                example
+                for item_id, example in self.voice.items()
+                if VOICE_EXAMPLES[item_id].corpus == corpus
+                and every_sentence_matches(re.compile(VOICE_EXAMPLES[item_id].same), question)
+            ),
+            None,
+        )
 
 
 EMPTY = ExampleSet(source="placeholder", strict=(), casual=())
@@ -197,7 +291,15 @@ def select_examples(data: object) -> ExampleSet:
     if not strict and not casual:
         return EMPTY
     playful = pick("playful", PLAYFUL_EXAMPLE_IDS)
-    return ExampleSet(source="approved", strict=strict, casual=casual, playful=playful)
+    voice = {
+        item_id: Example(example.question, example.answer, VOICE_EXAMPLES[item_id].near)
+        for item_id, (_, example, _) in approved.items()
+        if item_id in VOICE_EXAMPLES
+    }
+    recent = approved.get(RECENT_ROLE_ID)
+    return ExampleSet(
+        "approved", strict, casual, playful, voice, recent[1].answer if recent else ""
+    )
 
 
 def load_examples(path: Path | None = None) -> ExampleSet:
@@ -223,6 +325,9 @@ def get_examples() -> ExampleSet:
     first use. Logs only counts, never example text.
     """
     examples = load_examples()
+    if not examples.recent_role:
+        # A missing file or item is silent otherwise, and recent_role.py then does nothing.
+        LOGGER.warning("Approved example %s is missing", RECENT_ROLE_ID)
     LOGGER.info(
         "Answer examples: %s (%d strict, %d casual, %d playful)",
         examples.source,

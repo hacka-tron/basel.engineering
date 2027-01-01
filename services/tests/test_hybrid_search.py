@@ -222,6 +222,11 @@ def test_ordinary_questions_do_not_fire(question):
     assert tech_question_terms(question) == []
 
 
+def test_a_lone_c_does_not_name_csharp():
+    assert search.named_technologies("Do you know C?") == []
+    assert search.named_technologies("Is plan c a good fit for you?") == []
+
+
 def test_tech_terms_include_every_spelling():
     assert tech_question_terms("Kubernetes in production?") == [
         "kubernetes",
@@ -458,6 +463,15 @@ async def test_text_field_migration_and_bm25_on_real_redis(monkeypatch):
         assert (await lexical("Where is _PLANNED_SOURCE_SIGNAL defined?"))[0] == 2
         assert (await lexical("What reads the retrieval:jobs stream?"))[0] == 3
         assert await lexical("What is the capital of France?") == []
+        # "C#" is indexed as "c": the job-fit prompt denies a technology nothing is found for.
+        csharp = "## Skills\nLanguages: C#, SQL."
+        await client.hset(
+            f"{prefix}4",
+            mapping=chunk_fields("about_system", model, packed, "docs/4.md", 1, csharp),
+        )
+        terms = tech_question_terms("Are you a fit for a C# engineer role?")
+        hits = await search.lexical_search(client, terms, "about_system", model)
+        assert [hit["chunk_id"] for hit in hits] == [4]
         chosen = await hybrid_search(
             client,
             EMBEDDING,

@@ -7,6 +7,7 @@ temporary directory; nothing private is read.
 
 import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -166,11 +167,12 @@ def test_the_checkout_is_ignored_by_git_and_only_about_me_markdown_enters_the_im
     assert dockerignore.index("corpus/about-me-private/**") < dockerignore.index(
         "!corpus/about-me-private/about-me/**/*.md"
     )
-    # Prompt v18: the approved example answers (few-shots) are the one other file.
+    # The other two: the approved example answers (prompt v18) and the fact sheet (v28).
     exceptions = [line for line in dockerignore if line.startswith("!corpus/about-me-private/")]
     assert exceptions == [
         "!corpus/about-me-private/about-me/**/*.md",
         "!corpus/about-me-private/examples/approved-answers.yaml",
+        "!corpus/about-me-private/facts/fact-sheet.md",
     ]
     assert dockerignore.index("corpus/about-me-private/**") < dockerignore.index(
         "!corpus/about-me-private/examples/approved-answers.yaml"
@@ -241,6 +243,38 @@ def test_exactly_one_build_runs_and_the_private_one_never_touches_the_actions_ca
     assert _runs(checkout, configured) is configured
 
 
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        (
+            "items:\n- id: rec-is-that-your-job-today\n  audience:\n  - recruiter\n"
+            "  answer: 'Secret words.'\n- id: rec-b\n  draft: true\n",
+            0,
+        ),
+        ("items:\n- id: rec-is-that-your-job-today\n  answer:\n- id: b\n  answer: No\n", 1),
+        ("items:\n- id: rec-is-that-your-job-today\n  draft: true\n  answer: Secret\n", 1),
+        ("items:\n- id: rec-another\n  answer: 'Secret words.'\n", 1),
+        (None, 1),
+    ],
+)
+def test_a_release_without_the_role_line_fails_and_prints_nothing_private(tmp_path, text, code):
+    steps = _release_steps()
+    names = [step.get("name") for step in steps]
+    place = names.index("Check the private examples")
+    assert place == names.index("Check out the private About Basel repo") + 1
+    step = steps[place]
+    assert step["if"] == "steps.about_me.outputs.configured == 'true'"
+    assert "continue-on-error" not in step
+    path = tmp_path / "corpus/about-me-private/examples/approved-answers.yaml"
+    if text is not None:
+        path.parent.mkdir(parents=True)
+        path.write_text(text)
+    script = REPO / step["run"]
+    done = subprocess.run(["bash", script], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == code
+    assert "Secret" not in done.stdout + done.stderr
+
+
 def test_no_release_step_lists_or_prints_files():
     for step in _release_steps():
         run = step.get("run", "")
@@ -249,8 +283,6 @@ def test_no_release_step_lists_or_prints_files():
 
 def test_every_dockerfile_copy_source_is_tracked_in_git():
     """A build without the private checkout must not fail on an empty COPY source."""
-    import subprocess
-
     tracked = subprocess.run(
         ["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True
     ).stdout.splitlines()
@@ -260,6 +292,6 @@ def test_every_dockerfile_copy_source_is_tracked_in_git():
             continue
         for source in [p for p in parts[1:-1] if not p.startswith("--")]:
             prefix = source.rstrip("/")
-            assert any(
-                f == prefix or f.startswith(prefix + "/") for f in tracked
-            ), f"Dockerfile COPY source {source} has no tracked files"
+            assert any(f == prefix or f.startswith(prefix + "/") for f in tracked), (
+                f"Dockerfile COPY source {source} has no tracked files"
+            )

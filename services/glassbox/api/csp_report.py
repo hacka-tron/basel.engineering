@@ -1,8 +1,7 @@
 """Receive Content-Security-Policy violation reports (docs/DESIGN.md §11).
 
-The site sends ``Content-Security-Policy-Report-Only`` (security_headers.py),
-so browsers report what an enforced policy would block, here, through both
-reporting mechanisms:
+The site sends an enforced ``Content-Security-Policy`` (security_headers.py),
+and browsers report what it blocks, here, through both reporting mechanisms:
 
 - ``report-uri``: one ``application/csp-report`` POST per violation, body
   ``{"csp-report": {"effective-directive": ..., "blocked-uri": ...}}``
@@ -63,7 +62,8 @@ router = APIRouter()
 LOGGER = logging.getLogger(__name__)
 
 REPORT_PATH = "/api/csp-report"
-# The fixed prefix of every log line, so Ops · Diagnose can count them.
+# The fixed prefix of every log line, so Ops · Diagnose can count them. It says
+# "report-only" although the policy is enforced: the runbook greps for this text.
 LOG_MARKER = "csp-report-only violation"
 
 MAX_BODY_BYTES = 8 * 1024

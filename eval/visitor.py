@@ -23,6 +23,7 @@ import yaml
 
 from services.glassbox.answer_checks import third_person_hits, word_count
 from services.glassbox.providers.base import is_abstention
+from services.glassbox.small_talk import is_fixed_line
 
 QUESTIONS_PATH = Path(__file__).resolve().parent / "visitor_questions.yaml"
 GROUPS = ("recruiter", "casual")
@@ -127,6 +128,25 @@ def load_questions(path: Path = QUESTIONS_PATH) -> list[dict]:
     return questions
 
 
+def visitor_cases(holdout: bool) -> list[dict]:
+    """The questions as `eval.run_answers` cases, tuning questions or the held-out ones.
+
+    `playful` is the category without expected facts; `report` here does the scoring.
+    """
+    return [
+        {
+            "id": item["id"],
+            "origin": "visitor",
+            "corpus": item["corpus"],
+            "category": "playful",
+            "question": item["question"],
+            "holdout": holdout,
+        }
+        for item in load_questions()
+        if (item["split"] == "holdout") == holdout
+    ]
+
+
 def answer_hash(answer: str) -> str:
     return hashlib.sha256(answer.encode()).hexdigest()[:12]
 
@@ -227,7 +247,10 @@ def score_rows(
         if labels:
             score["expect"] = labels[name]["expect"]
             # "I don't know" is right only when there is truly nothing to say.
-            score["wrong_abstain"] = score["abstained"] and score["expect"] != "gap"
+            # Prompt v25: a fixed line on a question the sources can answer answers nothing.
+            score["wrong_abstain"] = (score["abstained"] and score["expect"] != "gap") or (
+                score["expect"] == "answer" and is_fixed_line(answers[name])
+            )
             if score["expect"] == "nudge":
                 score["nudged"] = nudges(answers[name])
         verdict = (verdicts or {}).get(name)

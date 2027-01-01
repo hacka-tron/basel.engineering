@@ -91,6 +91,16 @@ async def test_haiku_streams_deltas_with_bounded_tokens_and_grounding_instructio
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("model_id", ["us.moonshotai.kimi-k3.1", "us.anthropic.claude-haiku-5-5"])
+async def test_a_model_without_a_temperature_setting_is_not_sent_one(model_id):
+    client = StubClient()
+    provider = BedrockLLMProvider(client=client, model_id=model_id)
+    parts = [part async for part in provider.generate("q", max_tokens=50, temperature=0.7)]
+    assert parts == ["Hello", " world"]
+    assert client.generation_requests[0]["inferenceConfig"] == {"maxTokens": 50}
+
+
+@pytest.mark.asyncio
 async def test_generate_uses_system_override_when_given():
     client = StubClient()
     provider = BedrockLLMProvider(client=client)

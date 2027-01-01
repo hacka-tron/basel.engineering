@@ -375,7 +375,7 @@ def test_no_database_or_other_writes(redis, monkeypatch):
 def test_report_response_carries_the_security_headers(redis):
     response = post(TestClient(app), REPORT_URI_BODY)
     assert response.headers["x-content-type-options"] == "nosniff"
-    assert "content-security-policy-report-only" in response.headers
+    assert "content-security-policy" in response.headers
 
 
 def test_rate_limiter_default_prefix_is_unchanged():

@@ -35,12 +35,14 @@ import hashlib
 import re
 import sys
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 import yaml
 
 from services.glassbox.privacy import find_pii
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 PORTFOLIO_DIR = ("corpus", "portfolio")
 PUBLIC_DIR = ("frontend", "public", "portfolio")
 # Bump when index_text's output changes: it is folded into every portfolio document's
@@ -324,6 +326,29 @@ def portfolio_files(root: Path) -> list[Path]:
         for path in sorted(base.rglob("*.md"))
         if not any(part.startswith(".") for part in path.relative_to(base).parts)
     ]
+
+
+@lru_cache(maxsize=4)
+def _published_names(root: Path) -> frozenset[str]:
+    names = set()
+    for path in portfolio_files(root):
+        try:
+            data, _ = split_front_matter(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, PortfolioError):
+            continue  # the CI check reports it
+        if data.get("draft") is not True:
+            names.add("".join(re.findall(r"\w+", str(data.get("title", "")).casefold())))
+    return frozenset(names - {""})
+
+
+def names_project(text: str, root: Path = REPO_ROOT) -> bool:
+    """Whether a text names a published project, in any case, spaced or in one word."""
+    names, words = _published_names(root), re.findall(r"\w+", text.casefold())
+    return any(
+        "".join(words[start:end]) in names
+        for start in range(len(words))
+        for end in range(start + 1, min(start + 4, len(words)) + 1)
+    )
 
 
 def _symlinked(public_root: Path, src: str) -> bool:
