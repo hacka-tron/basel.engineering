@@ -82,6 +82,8 @@ from services.glassbox.small_talk import (
     REAL,
     UNKNOWN,
     intent_prompt,
+    is_what_if,
+    line_kind,
     parse_kind,
     pick_line,
 )
@@ -1445,6 +1447,10 @@ async def _stream(
             request.corpus,
         ):
             fixed_reply, reply_kind = recent_role_reply(), "recent_role_reply"
+        if not fixed_reply and is_what_if(request.question):
+            said = [message.content for message in request.history if message.role == "assistant"]
+            fixed_reply = pick_line("silly", request.corpus, said)
+            reply_kind = "small_talk_silly"
         if fixed_reply:
             # Prompt v24: a fixed reply. No model, search, budget slot or cache entry.
             turn_index = sum(message.role == "user" for message in request.history)
@@ -1861,7 +1867,8 @@ async def _stream(
             # Nothing was sent yet, so a fixed line can still go out instead.
             if intent_task or (is_exact_abstention(tail) and not names_project(retrieval_query)):
                 kind = await read_intent()
-                small_talk = kind if replaces_answer(kind, tail) else None
+                if replaces_answer(kind, tail):
+                    small_talk = line_kind(kind, retrieval_query)
         if small_talk:
             timings[f"small_talk_{small_talk}"] = 1
             said = [message.content for message in request.history if message.role == "assistant"]

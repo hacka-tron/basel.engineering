@@ -60,7 +60,7 @@ from services.glassbox.providers.base import (
 )
 from services.glassbox.question_parts import looks_multi_part, search_query
 from services.glassbox.recent_role import is_role_status_question, recent_role_reply
-from services.glassbox.small_talk import pick_line
+from services.glassbox.small_talk import is_what_if, line_kind, pick_line
 from services.glassbox.sources_line import strip_sources_lines
 
 HERE = Path(__file__).resolve().parent
@@ -210,6 +210,10 @@ async def run_case(
             case["question"], [turn.content for turn in history], case["corpus"]
         ):
             answer, tokens_in, tokens_out = recent_role_reply(), 0, 0
+        elif is_what_if(case["question"]):
+            small_talk = "silly"
+            said = [turn.content for turn in history if turn.role == "assistant"]
+            answer, tokens_in, tokens_out = pick_line(small_talk, case["corpus"], said), 0, 0
         elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0
@@ -262,10 +266,10 @@ async def run_case(
                 )
                 row["intent_ms"] = round((time.monotonic() - intent_started) * 1000)
                 if replaces_answer(intent, answer):
-                    small_talk = intent
+                    small_talk = line_kind(intent, query)
                     said = [turn.content for turn in history if turn.role == "assistant"]
                     row["replaced_answer"] = answer
-                    answer = pick_line(intent, case["corpus"], said)
+                    answer = pick_line(small_talk, case["corpus"], said)
         row.update(
             {
                 "rewrite": rewrite,

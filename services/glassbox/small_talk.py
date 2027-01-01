@@ -10,7 +10,9 @@ replace an answer, and only when no retrieved source is close to the message.
 """
 
 import random
+import re
 
+from services.glassbox.identity import every_sentence_matches
 from services.glassbox.privacy import PUBLIC_CONTACT_EMAIL
 
 INTENT_MAX_TOKENS = 8
@@ -64,6 +66,8 @@ QUIPS: dict[str, tuple[str, ...]] = {
     # Off-topic requests and general software questions.
     "off_topic": _CANT_ANSWER,
     "private": _CANT_ANSWER,
+    # Never a label of the model: see is_what_if and line_kind (prompt v30).
+    "silly": _CANT_ANSWER[1:],
     "site": (
         "It's my portfolio, except you can talk to it. The diagram shows what happens "
         "behind the scenes while I answer.",
@@ -83,6 +87,42 @@ OFFERS: dict[str, tuple[str, ...]] = {
     ),
 }
 EARLY_KINDS = frozenset({"greeting", "thanks", "nonsense", "joke", "interview"})
+
+# "If you were a sandwich, which one would you be?": the model read a real question in it and
+# answered with the resume. These name a thing to be, so no source can hold an answer and none
+# is searched. Matched as a whole message, in lowercase without punctuation. "If you were a
+# manager" or "a beginner, which language would you choose?" are real questions.
+_YOU = r"(?:you|u|basel)"
+_WHY = r"(?: and why| why)?"
+_PERSON_OR_WORK = (
+    r"(?:manag|lead|boss|found|ceo|cto|engineer|develop|program|architect|design|hir|recruit|"
+    r"interview|candidate|employ|intern|mate|mentor|colleague|coworker|job|role|position|title|"
+    r"level|work|team|compan|startup|client|customer|user|person|student|teacher)"
+)
+_BEING = (
+    r"(?:animal|fruit|vegetable|veggie|food|sandwich|pizza|pizza topping|topping|dessert|snack|"
+    r"ice cream|drink|plant|tree|flower|bird|dog|cat|fish|dinosaur|superhero|villain|pokemon|"
+    r"planet|colou?r|emoji|shape|car|instrument|appliance|toy|season|monster)"
+)
+_WHAT_IF = re.compile(
+    rf"if {_YOU} (?:were|was|had to be|could be) (?:an?|any) (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})"
+    rf"(?:\w+ ){{1,3}}(?:what|which)(?: \w+){{0,4}} would {_YOU} be{_WHY}"
+    rf"|if {_YOU} could be any (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})(?:\w+ ){{1,3}}"
+    rf"(?:what|which)(?: one)? would {_YOU} (?:pick|choose){_WHY}"
+    rf"|(?:what|which)(?: (?:kind|type|sort) of)?(?: an?)? {_BEING} would {_YOU} be{_WHY}"
+    # "What's your superpower?" asks about strengths.
+    rf"|what would (?:your|ur) super ?power be{_WHY}"
+    rf"|(?:what|which) super ?power would {_YOU} (?:want|like|pick|choose|have)(?: to have)?{_WHY}"
+    rf"|what(?:s| is) (?:your|ur) spirit animal{_WHY}"
+)
+# Small talk on something trivial. Read only once a line goes out anyway, so a favorite that
+# the sources hold is never lost to it.
+_TRIVIAL = re.compile(
+    r"\bfavou?rite\b|\bwould you rather\b|\b(?:would|could) (?:you|u) (?:be|survive|beat)\b"
+    r"|\bdo (?:you|u) (?:like|believe in)\b|\bwho would win\b|\bbelongs? (?:on|in)\b"
+    r"|\bis an? [\w ]{1,20} an? \w+",
+    re.IGNORECASE,
+)
 
 INTENT_SYSTEM = (
     "You sort messages that visitors send to the chatbot on Basel's portfolio site, about "
@@ -182,6 +222,17 @@ def parse_kind(raw: str) -> str:
     return kind if kind == REAL or kind in QUIPS else UNKNOWN
 
 
+def is_what_if(question: str) -> bool:
+    """True when the whole message asks what thing I would be."""
+    return every_sentence_matches(_WHAT_IF, question)
+
+
+def line_kind(kind: str, question: str) -> str:
+    """The kind whose line is said: "silly" for small talk on something trivial."""
+    chatter = kind in ("off_topic", "private", "joke") and _TRIVIAL.search(question)
+    return "silly" if chatter else kind
+
+
 def _fresh(options: tuple[str, ...], said: list[str]) -> str:
     """One not yet ``said`` in the conversation; when all were, not one of the last message."""
     unused = [option for option in options if not any(option in text for text in said)]
@@ -189,7 +240,10 @@ def _fresh(options: tuple[str, ...], said: list[str]) -> str:
 
 
 def pick_line(kind: str, corpus: str, said: list[str]) -> str:
-    return f"{_fresh(QUIPS[kind], said)} {_fresh(OFFERS[corpus], said)}"
+    quips = QUIPS[kind]
+    if kind == "silly" and any(quips[0] in text for text in said):
+        quips = _CANT_ANSWER
+    return f"{_fresh(quips, said)} {_fresh(OFFERS[corpus], said)}"
 
 
 def is_fixed_line(answer: str) -> bool:
