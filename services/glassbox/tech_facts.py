@@ -759,6 +759,8 @@ _BEFORE_WORK = re.compile(
     r"|^(?:design|build|creat|develop|implement|deploy|deliver)ing(?: and \w+ing)? "
 )
 _AFTER_WORK = re.compile(r" (?:work|efforts?|projects?|initiatives?)(?= (?:at|for|in)\b|$)")
+# "the extension of X": a source's verb before it reads "I built the extension of X".
+_ACTION = re.compile(r"(?:the|an?|our) (?:[\w-]+ ){1,4}?(?:of|from|through|into|to)\b")
 _THAT_WORK = re.compile(
     r"(?:(?:on|for|of) )?(?:it|this|that|there|(?:the|this|that) (?:work|project|effort|design"
     r"|team|initiative))?(?: (?:at|there)\b.*)?$"
@@ -832,8 +834,10 @@ def led(question: str, chunks: list, sentence: str) -> str:
         return _brief(mine[1])
     start = yes.end() if yes else 0
     if mine:
-        work = _AFTER_WORK.sub("", _BEFORE_WORK.sub("", what))
-        said = f"I{claim['also'] or ''} {mine[0]} {work}"
+        part, work = mine[0], _AFTER_WORK.sub("", _BEFORE_WORK.sub("", what))
+        if _ACTION.match(work):
+            part, work = "worked on", what
+        said = f"I{claim['also'] or ''} {part} {work}"
     elif what.startswith("the ") and len(about) > 1 and _only_named(about, chunks):
         said = f"I{claim['also'] or ''} worked on {what}"
     elif yes and _not_led(_content(question), chunks, sentence):

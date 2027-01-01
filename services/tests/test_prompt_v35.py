@@ -161,6 +161,15 @@ def test_led_becomes_what_the_sources_say(said, sent):
     assert _checked(said) == sent
 
 
+@pytest.mark.parametrize(
+    "action", ["extension of", "move of", "split of", "careful oiling of", "switch from oak to"]
+)
+def test_led_before_another_action_is_worked_on(action):
+    # It was "I built a big part of the extension of the walnut sorting machine".
+    said = f"I led the {action} the walnut sorting machine at Google."
+    assert _checked(said) == said.replace("led", "worked on")
+
+
 @pytest.mark.parametrize("said", ["Yes, I led that project.", "Yes, I was the lead on that."])
 def test_led_of_unnamed_work_is_the_work_the_question_names(said):
     question = "Were you the lead on the walnut sorting machine?"
