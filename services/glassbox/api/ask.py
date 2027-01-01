@@ -183,7 +183,9 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # (small_talk.py). "What did you do at <employer>?" starts with one result instead of a list of
 # areas (answer_shape.py), and more casual wordings of "how does this site work?" get the
 # approved answer (fewshot.py).
-_PROMPT_VERSION = "v30"
+# v31 (2027-01-01): "Which project are you proudest of?" gets the approved answer on the favorite
+# project (fewshot.py). It named another one.
+_PROMPT_VERSION = "v31"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
