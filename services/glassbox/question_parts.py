@@ -52,7 +52,7 @@ _QUESTION_MARKS = re.compile(r"\?+")
 
 
 # "What's your favorite <thing> and your favorite <other>?", as the whole message. An unknown
-# thing often lost the known one its answer, and the split call leaves the unknown one out.
+# thing often lost the known one its answer, so api/ask.py leaves out one no source names.
 _TWO_FAVORITES = re.compile(
     r"\W*(?:(?:what(?:['’]?s| is| are)|tell me) )?(?:your |ur )?favou?rite "
     r"(?P<one>[\w -]{2,30}?),? "

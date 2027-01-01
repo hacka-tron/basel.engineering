@@ -20,7 +20,13 @@ from pydantic import BaseModel, Field
 from services.glassbox import answer_log
 from services.glassbox.answer_checks import answer_check_failures
 from services.glassbox.answer_gate import AnswerGate
-from services.glassbox.answer_shape import BROAD, DEEP, answer_shape, shape_hint
+from services.glassbox.answer_shape import (
+    BROAD,
+    DEEP,
+    answer_shape,
+    shape_hint,
+    unnamed_favorite,
+)
 from services.glassbox.api.sse import frame, with_heartbeat
 from services.glassbox.cache.answer import AnswerCache, RedisAnswerCache
 from services.glassbox.cache.cacheability import uncacheable_reason
@@ -190,7 +196,7 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v32 (2027-01-01): small gaps seen live. "W2 or C2C?" gets the approved freelance answer, more
 # wordings of the favorite project get theirs (fewshot.py), and common interview questions get
 # the nudge to a call without a model call (small_talk.fixed_kind). A what-if beside a real
-# question is left out, and two favorites in one message are listed as two questions. "How does
+# question is left out, and so is a favorite no source names beside one they do. "How does
 # retrieval work on this site?" has its own short prompt (_BROAD_RULES).
 _PROMPT_VERSION = "v32"
 # How long the answer step waits for the split call once retrieval is done; it has
@@ -926,6 +932,11 @@ def _prompt(
     fitting a job gets its own lines instead (v26). ``parts`` (prompt v23) lists a
     multi-part question's parts at the very end, where Nova Lite reads it last.
     """
+    favorites = favorite_parts(standalone or question)
+    known = [part for part in favorites if not unnamed_favorite(part, chunks)]
+    if len(known) == 1:
+        # Prompt v32: asked for both, the model made one up or said it knew neither.
+        question, standalone, parts = known[0], None, None
     own = get_examples().own_answer(standalone or question, corpus)
     if corpus == "about_me":
         question = without_employer(question)

@@ -270,6 +270,21 @@ def test_other_favorites_are_left_alone(question):
     assert favorite_parts(question) == []
 
 
+def test_a_favorite_no_source_names_is_left_out():
+    question = "What's your favorite pizza topping and your favorite widget?"
+    parts = favorite_parts(question)
+    text = "## Basel's favorite widgets\n\nThe small ones."
+    one = [WorkerChunk(n=1, chunk_id=1, text=text, source_path="private/x.md", title="", score=1)]
+    prompt = _prompt(question, one, corpus="about_me", parts=parts)
+    assert "pizza" not in prompt and "What's your favorite widget?" in prompt
+    # With none or both of them known, the message stays whole.
+    for topic in ("gears", "widgets, and favorite pizza toppings"):
+        text = f"## Basel's favorite {topic}\n\nThe small ones."
+        other = [one[0].model_copy(update={"text": text})]
+        prompt = _prompt(question, other, corpus="about_me", parts=parts)
+        assert "(1) What's your favorite pizza topping? (2)" in prompt
+
+
 def test_two_favorites_need_no_split_call(harness):  # noqa: F811
     llm = harness["llm"] = RecordingLLM()
     question = "What's your favorite blorp and your favorite widget?"
