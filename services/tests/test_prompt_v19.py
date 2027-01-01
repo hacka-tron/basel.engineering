@@ -251,7 +251,7 @@ def test_overlay_maps_playful_items():
 
 
 def test_prompt_version_is_current():
-    assert ask._PROMPT_VERSION == "v32"
+    assert ask._PROMPT_VERSION == "v33"
 
 
 def test_about_this_system_answers_may_use_three_sentences():
@@ -274,13 +274,15 @@ def test_about_this_system_answers_may_use_three_sentences():
     "question",
     ["Have you used Kubernetes?", "How much AWS experience do you have?", "Terraform?"],
 )
-def test_other_questions_keep_the_production_example_first(approved, question):
-    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me").removesuffix(
-        shape_hint(question, "about_me", WORK_CHUNKS)
+def test_other_questions_get_no_production_example(approved, question):
+    # v33: it was copied for a tool no source names.
+    strict = _prompt(question, WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
+    assert strict.index("I don't have <Language> in my memory.") < strict.index(
+        "Q: Have you used Widgets?"
     )
-    absent = strict.index("I don't have <Language> in my memory.")
-    production = strict.index("Q: <Tech> in production?")
-    assert absent < production < strict.index("Q: Have you used Widgets?")
+    assert "Q: <Tech> in production?" not in strict
+    # About This System keeps it: "Does the API expose X?" needs its "No".
+    assert "Q: <Tech> in production?" in _prompt(question, WORK_CHUNKS, corpus="about_system")
 
 
 @pytest.mark.parametrize(
@@ -338,7 +340,7 @@ def test_a_topic_example_joins_only_questions_on_its_topic(monkeypatch):
         )
         assert strict.index("Q: Prod?") < strict.index("Q: K8s?")
     strict = _prompt("Terraform?", WORK_CHUNKS, None, STRICT_ROUTE, "about_me")
-    assert "Q: Prod?" in strict and "Q: K8s?" not in strict
+    assert "Q: Prod?" not in strict and "Q: K8s?" not in strict
 
 
 @pytest.mark.parametrize(

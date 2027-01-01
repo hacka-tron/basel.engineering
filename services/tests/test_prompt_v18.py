@@ -97,7 +97,7 @@ def test_approved_examples_replace_the_work_placeholders_verbatim(approved):
         "Q: Have you used Widgets? A: Yes, I used Widgets at Acme for gizmos, and in my "
         "personal project Foo for bars." in strict
     )
-    assert "Q: Have you used Widgets in production? A: No, but I used them" in strict
+    assert "Q: Have you used Widgets in production?" not in strict  # Kubernetes only (v33)
     assert "<Company>, I built <system>" not in strict  # the work placeholders are gone...
     assert "I don't have <Language> in my memory." in strict  # ...the fixed ones stay
     assert "Do you know Sprockets?" not in strict  # an unlisted few_shot: false item
@@ -451,5 +451,5 @@ def test_run_answers_keeps_the_overlay_out_of_the_golden_rates():
 
 
 def test_module_constants_are_wired():
-    assert ask._PROMPT_VERSION == "v32"
+    assert ask._PROMPT_VERSION == "v33"
     assert ask.ANSWER_ROUTES == (STRICT_ROUTE, CASUAL_ROUTE)

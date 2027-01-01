@@ -15,6 +15,7 @@ failure, timeout or single-part split leaves the prompt unchanged.
 import re
 
 from services.glassbox.identity import every_sentence_matches
+from services.glassbox.role_fit import job_topic
 
 MAX_PARTS = 3
 SPLIT_MAX_TOKENS = 120
@@ -143,6 +144,10 @@ def search_query(question: str, corpus: str) -> str:
     """What to search for: the question, or what it means where the sources use other words."""
     if corpus == "about_me" and every_sentence_matches(CONTRACT_TERMS, question):
         return "Does Basel take freelance and contract work?"
+    topic = job_topic(question) if corpus == "about_me" and not looks_multi_part(question) else []
+    if topic:
+        # The question's own words found the jobs I want and my seniority, not the work.
+        return f"Experience with {' '.join(topic)}"
     match = _INTRO.fullmatch(question) if corpus == "about_me" else None
     if not match:
         return question

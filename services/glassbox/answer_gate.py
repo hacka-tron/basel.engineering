@@ -34,6 +34,8 @@ _POINTS_BACK = re.compile(r"\b(?:these|those) (?:technologies|tools|services|pla
 # "<system>", unless the sources have it. The clause goes, or else the whole sentence.
 _PLACEHOLDER = re.compile(r"<\$?[A-Za-z][^<>\n]{0,80}>")
 _LAST_CLAUSE = re.compile(r",? (?:but|and) (?:(?!\b(?:but|and)\b)[^<])*<.*?([.!?]?)$", re.DOTALL)
+# Nova Lite writes "used.NET".
+_GLUED_NET = re.compile(r"(?<=[a-z,])(?=\.NET\b)")
 # "Yes!" or "No." alone is judged with the sentence it introduces.
 _MIN_WORDS = 3
 
@@ -78,6 +80,7 @@ class AnswerGate:
     def _check(self, sentence: str) -> str:
         if self.ended or not sentence:
             return ""
+        sentence = _GLUED_NET.sub(" ", sentence)
         body = sentence.rstrip()
         space = sentence[len(body) :]
         if self._has_placeholder(body):

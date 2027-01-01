@@ -455,7 +455,7 @@ def test_a_personal_only_technology_leaves_a_list_of_others(answer, expected):
 def test_a_work_question_that_names_no_technology_asks_for_the_work_side():
     hint = tech_hint("Which clouds have you used at work?", _chunks())
     assert "AWS only in personal projects, so leave them out." in hint
-    assert "Answer with what the sources say I used at work." in hint
+    assert "Answer with what the sources say I used at work, only the kind of thing" in hint
 
 
 @pytest.mark.parametrize("abbreviation", ["e.g.", "i.e.", "U.S."])
@@ -480,7 +480,7 @@ def test_nothing_is_said_about_employers():
 def test_an_experience_and_role_question_gets_both_halves():
     hint = tech_hint("Tell me about your experience with AWS and your role at Microsoft", _chunks())
     assert ONLY_AWS in hint and "No, but" not in hint
-    assert "Then answer the rest of the question." in hint
+    assert "Then answer the rest of the question, about my work at Microsoft." in hint
 
 
 def test_the_production_kubernetes_example_is_not_copied_into_other_work_answers(monkeypatch):
@@ -493,7 +493,7 @@ def test_the_production_kubernetes_example_is_not_copied_into_other_work_answers
         ("Terraform at work?", False),
         ("Kubernetes in production?", True),
         ("Have you used k8s at work?", True),
-        ("How much AWS experience do you have?", True),
+        ("How much AWS experience do you have?", False),
     ):
         prompt = _prompt(question, _chunks(), corpus="about_me")
         assert ("Q: Prod?" in prompt) is included, question
@@ -662,4 +662,4 @@ async def test_retrieval_keeps_a_source_for_each_named_technology(monkeypatch):
 
 
 def test_prompt_version():
-    assert ask._PROMPT_VERSION == "v32"
+    assert ask._PROMPT_VERSION == "v33"

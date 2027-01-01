@@ -79,7 +79,7 @@ from services.glassbox.retrieval.search import (
     named_technologies,
     tech_question_terms,
 )
-from services.glassbox.role_fit import role_fit_hint
+from services.glassbox.role_fit import is_role_fit_question, job_topic, role_fit_hint
 from services.glassbox.small_talk import (
     EARLY_KINDS,
     INTENT_MAX_TOKENS,
@@ -97,6 +97,8 @@ from services.glassbox.small_talk import (
 from services.glassbox.sources_line import SourcesLineFilter
 from services.glassbox.tech_facts import (
     PRODUCTION_QUESTION,
+    job_technology,
+    job_work,
     tech_hint,
     unused_technology,
 )
@@ -196,7 +198,16 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # wordings of the favorite project get theirs (fewshot.py), and common interview questions get
 # the nudge to a call without a model call (small_talk.fixed_kind). A what-if beside a real
 # question is left out, and so is a favorite no source names beside one they do.
-_PROMPT_VERSION = "v32"
+# v33 (2027-01-01, cards #294 and #298): fewer made-up uses, and job-fit answers with work that
+# fits. Asked about a tool no source names, the model said "No, but I've used it extensively in
+# my personal project". It copied that from two examples and a rule for production questions, so
+# the examples are left out of every other question and the rule is gone (tech_facts.tech_hint
+# says it). A job-fit question searches for the work instead of the question's own words, and
+# the "Yes" needs a fact sheet line or a section heading on that kind of work, or a technology I
+# have used (role_fit.py, tech_facts.job_work). Without one it is "Not as my main job". The longest
+# skill name counts: one that holds another's name is a different skill. A tool that only
+# the skills file names keeps its place, and no best or favorite is claimed without a source.
+_PROMPT_VERSION = "v33"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
@@ -208,8 +219,9 @@ _INTENT_WAIT_S = 1.5
 # tuning and golden questions the sources answered score under 0.26), so the label decides.
 _FAR_FETCHED_SCORE = 0.26
 # "why should we hire you" scores as low as a made-up story and is easily labelled an
-# interview question, so an answer to it is never replaced.
-_HIRING = re.compile(r"\bhir(?:e|ing)\b", re.IGNORECASE)
+# interview question, so an answer to it is never replaced. Nor is one about "on-call" (v33).
+# Without the hyphen the model made up which services the shifts were for, so that stays as in v32.
+_HIRING = re.compile(r"\b(?:hir(?:e|ing)|on-call)\b", re.IGNORECASE)
 # Keyword-based, not tense-aware, so it only names what is still unbuilt (as of
 # M1 and M2 shipped, M3 partly): explicit status wording, the self-healing Auto
 # Scaling Group (M3), and the M4 content pipeline (Drive connector, S3 raw zone, SQS).
@@ -876,7 +888,9 @@ _OWN_ANSWER = (
 )
 
 
-def _example_lines(route: str, playful: bool = False, question: str = "") -> str:
+def _example_lines(
+    route: str, playful: bool = False, question: str = "", corpus: str | None = None
+) -> str:
     """The few-shot block: the owner-approved examples when loaded, else placeholders.
 
     ``playful`` (casual route, v19) adds the owner's playful-reply examples, or a
@@ -902,14 +916,15 @@ def _example_lines(route: str, playful: bool = False, question: str = "") -> str
         absent, *rest = _STRICT_FIXED_EXAMPLES
         # A production question gets the production example last, nearest the question
         # (owner sign-off round 3: placed first it lost the "No" on the live retrieval,
-        # 0/3). Every other question keeps it first, next to the absent-tech one: last,
-        # it made "How much AWS experience do you have?" present Azure work as AWS work
-        # (v19 round-3 review: 4/6 replays, 0/6 with it first).
+        # 0/3). Other About Basel questions don't get it (v33): asked about a tool no source
+        # names, the model answered "No, but I've used it extensively in my personal project".
+        # About This System keeps it second: without it "Does the API expose X?" lost its "No".
         real_me = [_REAL_ME_EXAMPLE] if _REAL_ME_QUESTION.search(question) else []
+        lines = [absent, *approved, *rest, *real_me]
         if PRODUCTION_QUESTION.search(question):
-            lines = [absent, *approved, *rest, *real_me, _PRODUCTION_EXAMPLE]
-        else:
-            lines = [absent, _PRODUCTION_EXAMPLE, *approved, *rest, *real_me]
+            lines.append(_PRODUCTION_EXAMPLE)
+        elif corpus != "about_me":
+            lines.insert(1, _PRODUCTION_EXAMPLE)
     return _EXAMPLES_INTRO + "\n".join(lines)
 
 
@@ -941,18 +956,23 @@ def _prompt(
         parts = [without_employer(part) for part in parts or ()]
     asked = without_employer(standalone) if standalone else question
     if own and len(parts or ()) < 2:
-        return _route_prompt(question, chunks, history, route) + _OWN_ANSWER.format(own.answer)
+        return _route_prompt(question, chunks, history, route, "", corpus) + _OWN_ANSWER.format(
+            own.answer
+        )
     known = with_sheet(chunks, corpus)
     facts = fit = ""
     if corpus == "about_me":
-        facts = tech_hint(asked, known)
-        fit = "" if facts else role_fit_hint(asked, unused_technology(asked, known))
+        technology = job_technology(asked, known) if is_role_fit_question(asked) else ""
+        facts = "" if technology else tech_hint(asked, known)
+        if not facts:
+            work = job_work(job_topic(asked), known)
+            fit = role_fit_hint(asked, unused_technology(asked, known), technology, work)
     # A job-fit answer has its own shape and length (role_fit.py).
     shape = "" if fit or route == CASUAL_ROUTE else shape_hint(question, corpus, known, asked)
     # A casual question is about hobbies and favorites, which the sheet doesn't hold.
     sheet = get_sheet() if corpus == "about_me" and route == STRICT_ROUTE else ""
     return (
-        _route_prompt(question, chunks, history, route, sheet)
+        _route_prompt(question, chunks, history, route, sheet, corpus)
         + shape
         + facts
         + fit
@@ -966,6 +986,7 @@ def _route_prompt(
     history: list[HistoryMessage] | None,
     route: str,
     sheet: str = "",
+    corpus: str | None = None,
 ) -> str:
     if route == CASUAL_ROUTE:
         return _casual_prompt(question, chunks, history)
@@ -998,10 +1019,7 @@ def _route_prompt(
         "the sides the sources support in the first answer: where I used it at work "
         "(company and what for) and in which personal project (name and what for), each "
         "only if a source says so; my personal projects are never work. Then stop: never "
-        "mention where I did not use it. If the question asks about "
-        "production, work or professional use and the sources show only personal-project "
-        'use, answer "No, but I used it extensively in my personal project <name>, for '
-        '<purpose>." Never invent a use.\n'
+        "mention where I did not use it. Never invent a use.\n"
         # Absent tech gets the memory phrase via an example below, not a rule here: as
         # a rule ("reply only ... in my memory") Nova Lite applied it to the
         # false-premise chip "Show me the Terraform for the database." (round 2).
@@ -1037,7 +1055,7 @@ def _route_prompt(
         "nothing else.\n"
         # Prompt v18: the owner-approved examples (private repo) replace the v17
         # placeholders when available; see services/glassbox/fewshot.py.
-         + _example_lines(STRICT_ROUTE, question=question)
+         + _example_lines(STRICT_ROUTE, question=question, corpus=corpus)
     )
 
 
