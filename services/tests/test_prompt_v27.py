@@ -125,6 +125,47 @@ def test_no_shape_asks_for_a_number_or_for_the_most_impressive_fact():
     assert "impress" not in plain and "own everyday words" not in plain
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What did you do at Google?",
+        "so what did you actually do at microsoft",
+        "What were you working on at YouTube?",
+        "What have you built at Microsoft?",
+        "what was your work at google like",
+        "Tell me about your time at Fitbit",
+        "tell me what you did while at Google",
+        "What did you accomplish at Nationwide?",
+    ],
+)
+def test_work_at_one_employer_starts_with_one_result(question):
+    hint = shape_hint(question, "about_me", CHUNKS)
+    assert "one single thing I built there" in hint and "the result its source gives" in hint
+    assert hint in _prompt(question, CHUNKS, None, STRICT_ROUTE, "about_me")
+    follow_up = shape_hint("and there?", "about_me", CHUNKS, question)
+    assert "one single thing I built there" in follow_up
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What was your role at Google?",
+        "What technologies did you use at Google?",
+        "What did you do at Google and at Microsoft?",
+        "What did you do at Google? And where did you study?",
+        "What did you learn from your work at Google?",
+        "Why did you leave Google?",
+        "What did you do with Redis at Microsoft?",
+        "What did you do after Google?",
+        "Tell me about your time at Google in detail",
+        "What did you do in college?",
+    ],
+)
+def test_other_work_questions_keep_their_shape(question):
+    assert "one single thing I built there" not in shape_hint(question, "about_me", CHUNKS)
+    assert "one single thing" not in shape_hint("What did you do at Google?", "about_system")
+
+
 def test_a_list_about_one_employer_holds_only_what_is_tied_to_it():
     hint = shape_hint("What technologies did you use at Acme?", "about_me", CHUNKS)
     assert "Claim nothing the sources don't say" in hint

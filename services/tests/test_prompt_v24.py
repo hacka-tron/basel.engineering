@@ -662,4 +662,4 @@ async def test_retrieval_keeps_a_source_for_each_named_technology(monkeypatch):
 
 
 def test_prompt_version():
-    assert ask._PROMPT_VERSION == "v29"
+    assert ask._PROMPT_VERSION == "v30"

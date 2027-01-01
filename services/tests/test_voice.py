@@ -185,7 +185,7 @@ def test_a_draft_is_never_used():
 
 def test_a_long_message_is_matched_quickly():
     assert not fewshot.get_examples().own_answer("have you used " * 70, "about_me")
-    assert ask._PROMPT_VERSION == "v29"
+    assert ask._PROMPT_VERSION == "v30"
 
 
 @pytest.mark.parametrize(
