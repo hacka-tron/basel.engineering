@@ -52,7 +52,8 @@ _ROLE_FIT = re.compile(
     # "Mobile developer?", "Are you a data engineer?": only fields, as "a Microsoft engineer" or
     # "a self-taught developer" asks something else.
     r"|^\W*(?:(?:are|r) (?:you|u) (?:an? )?)?(?:(?:senior |site )?"
-    r"(?:mobile|data|security|devops|test|qa|release|reliability|hardware|embedded) (?:engineer|dev|developer)"
+    r"(?:mobile|data|security|devops|test|qa|release|reliability|hardware|embedded)"
+    r" (?:engineer|dev|developer)"
     r"|dba|sre)\W*$",
     re.IGNORECASE,
 )
