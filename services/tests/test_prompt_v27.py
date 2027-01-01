@@ -133,7 +133,7 @@ def test_no_shape_asks_for_a_number_or_for_the_most_impressive_fact():
         "What were you working on at YouTube?",
         "What have you built at Microsoft?",
         "what was your work at google like",
-        "Tell me about your time at Fitbit",
+        "Tell me about your time at YouTube",
         "tell me what you did while at Google",
         "What did you accomplish at Nationwide?",
     ],
@@ -159,6 +159,7 @@ def test_work_at_one_employer_starts_with_one_result(question):
         "What did you do after Google?",
         "Tell me about your time at Google in detail",
         "What did you do in college?",
+        "What did you build at Fitbit?",
     ],
 )
 def test_other_work_questions_keep_their_shape(question):

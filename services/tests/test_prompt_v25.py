@@ -200,6 +200,7 @@ WHAT_IFS = [
     "What would your superpower be?",
     "What superpower would you want?",
     "What's your spirit animal?",
+    "if you were an ice cream flavor, which one?",
 ]
 NOT_WHAT_IFS = [
     "If you were hired tomorrow, what would you do first?",
@@ -251,7 +252,9 @@ def test_a_what_if_gets_the_joke_without_a_model_call(harness, corpus):  # noqa:
         ("private", "do you like olives", "silly"),
         ("joke", "Would you rather fight a duck or a horse?", "silly"),
         ("joke", "tell me a joke", "joke"),
+        ("off_topic", "cats or dogs?", "silly"),
         ("private", "How old are you?", "private"),
+        ("off_topic", "can you write it in Go or Rust?", "off_topic"),
         ("off_topic", "translate this into French", "off_topic"),
         ("interview", "What's your favorite failure?", "interview"),
         ("real", "What's your favorite pizza topping?", "real"),

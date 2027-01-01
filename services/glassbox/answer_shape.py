@@ -49,7 +49,8 @@ _WANTED = re.compile(r"\b(?:looking for|open to)\b.*\broles\b|\broles work for m
 _FAVORITE = re.compile(r"\b(favou?rite|strongest) (\w{3,})", re.IGNORECASE)
 # "What did you do at <employer>?" as the whole message: the overview section was copied, a list
 # of areas (prompt v30). In lowercase without punctuation. A title, a technology, a reason or
-# two employers is another question.
+# two employers is another question. Fitbit is left out: its answers named one result already,
+# and with this line one of them was a source paragraph copied whole.
 _I = r"(?:you|u|he|basel)"
 _MY = r"(?:your|ur|his|basels)"
 _DONE = (
@@ -58,7 +59,7 @@ _DONE = (
 )
 _AT_EMPLOYER = (
     r"(?: (?:while|during your time))?(?: working)? (?:at|for|with) "
-    r"(?:google|microsoft|msft|youtube|fitbit|nationwide(?: insurance)?)"
+    r"(?:google|microsoft|msft|youtube|nationwide(?: insurance)?)"
 )
 _WORK_AT = re.compile(
     rf"(?:(?:can you )?tell (?:me|us) )?what (?:(?:did|have|were) )?{_I} "

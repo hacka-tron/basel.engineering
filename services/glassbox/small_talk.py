@@ -107,6 +107,7 @@ _BEING = (
 _WHAT_IF = re.compile(
     rf"if {_YOU} (?:were|was|had to be|could be) (?:an?|any) (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})"
     rf"(?:\w+ ){{1,3}}(?:what|which)(?: \w+){{0,4}} would {_YOU} be{_WHY}"
+    rf"|if {_YOU} (?:were|was) an? (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})(?:\w+ ){{1,3}}which one"
     rf"|if {_YOU} could be any (?!(?:\w+ )*?\w*{_PERSON_OR_WORK})(?:\w+ ){{1,3}}"
     rf"(?:what|which)(?: one)? would {_YOU} (?:pick|choose){_WHY}"
     rf"|(?:what|which)(?: (?:kind|type|sort) of)?(?: an?)? {_BEING} would {_YOU} be{_WHY}"
@@ -120,7 +121,7 @@ _WHAT_IF = re.compile(
 _TRIVIAL = re.compile(
     r"\bfavou?rite\b|\bwould you rather\b|\b(?:would|could) (?:you|u) (?:be|survive|beat)\b"
     r"|\bdo (?:you|u) (?:like|believe in)\b|\bwho would win\b|\bbelongs? (?:on|in)\b"
-    r"|\bis an? [\w ]{1,20} an? \w+",
+    r"|^\W*\w+ or \w+\W*$|\bis an? [\w ]{1,20} an? \w+",
     re.IGNORECASE,
 )
 
