@@ -73,6 +73,14 @@ SAME = {
         "What are your salary expectations?",
         "How much do you want to make?",
     ],
+    "rec-logistics-location": [
+        "Where are you located?",
+        "where are u based",
+        "Where is Basel located?",
+        "Where are you currently based?",
+        "What's your location?",
+        "Where in the US are you based?",
+    ],
     "rec-fun-fav-project": [
         # The bot offers this one itself (small_talk.OFFERS).
         "Ask me which project I'm proudest of.",
@@ -129,6 +137,10 @@ def test_the_approved_answer_is_read_last_for_its_question(item_id, question):
         "How does this website work?",
         "what are you working on",
         # Work, a part of it, or a reason is another question.
+        "Where was your Google office located?",
+        "Where is this site hosted?",
+        "Where were you based at Google?",
+        "Where are you located and where do you work?",
         "What are you most proud of at work?",
         "Which project at Google are you proudest of?",
         "What's your favorite work project?",

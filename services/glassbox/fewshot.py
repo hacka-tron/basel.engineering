@@ -190,6 +190,12 @@ VOICE_EXAMPLES = {
         _PAY,
     ),
     "rec-logistics-freelance": Voice(CONTRACT_TERMS.pattern),
+    # The sources name no city, so the model made one up from the latest employer (prompt v32).
+    "rec-logistics-location": Voice(
+        r"where(?: in the (?:us|usa|states|country|world))? (?:are|r|is) (?:you|u|basel) "
+        r"(?:currently )?(?:located|based)"
+        r"|(?:what(?:s| is) )?(?:your|ur|basels) (?:current )?location"
+    ),
     # "proudest" alone took any project found (prompt v31). "... at work" is another question.
     "rec-fun-fav-project": Voice(
         rf"(?:ask me )?{_WHICH_PROJECT} (?:(?:are|r) (?:you|u)|im|i am|is basel) "
