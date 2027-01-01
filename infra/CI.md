@@ -413,7 +413,7 @@ applied (order below).
 
 **Two budgets (owner decision, 2026-10-05).** The node's fixed costs (instance,
 disk, IPv4 address: about $17.50 a month on demand once the EC2 trial ends on
-2027-12-31) would trip a whole-bill stop every month for reasons that have
+2026-12-31) would trip a whole-bill stop every month for reasons that have
 nothing to do with LLM spend, so the stop watches Bedrock alone:
 
 - `glassbox-monthly-cost`: the whole account, $30 a month
