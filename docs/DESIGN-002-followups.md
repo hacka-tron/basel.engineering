@@ -255,7 +255,7 @@ Server-side limits (enforced, not trusted from the client):
 - **Output:** a standalone question, e.g. "What else did Basel work on at YouTube beyond the ingestion pipeline?"
 - **Model:** the answer model, Amazon Nova Lite (Haiku streaming is blocked by the account's first-time-use form), max 60 output tokens.
 - **Skipped** when history is empty (first question), so the common recruiter path pays nothing extra.
-- The rewrite is used for **retrieval**. The **answer** prompt gets the original question plus history, so the reply still sounds conversational.
+- The rewrite is used for **retrieval**. The **answer** prompt ends with the original question and quotes the earlier messages as context, so the reply still sounds conversational. The rewrite is added above the question only when it differs and the follow-up needs the chat, because it is a fragment, points back or names nothing. The earlier messages are left out when the rewrite says the same as the question and the question stands on its own.
 - The rewrite appears as its own stage (`rewrite`) on the diagram, and the rewritten query is shown in small text under the answer, which makes the mechanism visible to engineers.
 
 ### 5.3 Cache behavior for follow-ups
