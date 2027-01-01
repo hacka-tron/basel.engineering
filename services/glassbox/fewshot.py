@@ -79,10 +79,8 @@ STRICT_EXAMPLE_TOPICS = {
     "rec-tech-kubernetes": r"\b(kubernetes|k8s|k3s)\b",
     # v24: "AWS in production?" copied this answer's purpose, which is true of Kubernetes
     # only (9 of 10 model runs), so a work question about anything else goes without it.
-    "rec-tech-k8s-prod": (
-        r"\b(kubernetes|k8s|k3s)\b"
-        r"|^(?!.*\b(?:production|in prod|at work|professionally|on the job|for an employer)\b)"
-    ),
+    # v33: nor does any other one. "Have you used <a tool no source names>?" copied it as well.
+    "rec-tech-k8s-prod": r"\b(kubernetes|k8s|k3s)\b",
 }
 # The casual prompt gets four fun answers. Favorite color and favorite food are
 # deliberately left out, so the eval can check that unseen casual questions take

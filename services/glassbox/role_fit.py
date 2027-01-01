@@ -18,7 +18,7 @@ _WHO = (
 _SOFTWARE_JOB = (
     r"\b(?:(?<!civil )(?<!mechanical )(?<!electrical )(?<!chemical )(?<!sales )engineer(?:ing|s)?"
     r"|dev(?:eloper|elopment|ops)?|sre|programmer|architect|tester|qa|back-?end|front-?end"
-    r"|full[- ]?stack|platform|infra(?:structure)?|mobile|software)\b"
+    r"|full[- ]?stack|platform|infra(?:structure)?|mobile|software|dba|databases?)\b"
 )
 _JOB = (
     rf"(?:{_SOFTWARE_JOB}|\b(?:roles?|positions?|jobs?|openings?|engineers?|scientist|researcher"
@@ -26,7 +26,8 @@ _JOB = (
 )
 _FIT = (
     r"(?:fit|match|suited|suitable|qualif(?:y|ied)|cut out|what it takes"
-    r"|the (?:right \w+|skills|background|experience)|(?:good|great|strong) candidate)"
+    r"|right(?= for)|the (?:right (?!size)\w+|skills|background|experience)"
+    r"|(?:good|great|strong) (?:candidate|hire|addition))"
 )
 # The words between two parts of the pattern: one sentence (".NET" does not end it), and
 # bounded, so a long message can't make the search slow.
@@ -45,13 +46,22 @@ _ROLE_FIT = re.compile(
     r"(?:(?:be|become|fill|work as) (?:an?|our|the)|make an? (?:good|great|strong)) "
     rf"(?:[\w+#./-]+ ){{0,4}}?{_JOB}(?: (?:for|on|at) (?:us|\w+ (?:team|company)))?\s*(?:[?.!,]|$)"
     # "Why should we hire you as a <job>?"
-    rf"|\bhire {_WHO} (?:for|as)\b{_GAP}{_JOB}",
+    rf"|\bhire {_WHO} (?:for|as)\b{_GAP}{_JOB}"
+    # "Opening for a <job>. Would that suit you?"
+    rf"|{_JOB}.{{0,200}}\b(?:would|does) (?:that|this|it) (?:suit|fit) you\s*\?*$"
+    # "Mobile developer?", "Are you a data engineer?": only fields, as "a Microsoft engineer" or
+    # "a self-taught developer" asks something else.
+    r"|^\W*(?:(?:are|r) (?:you|u) (?:an? )?)?(?:(?:senior |site )?"
+    r"(?:mobile|data|security|devops|test|qa|release|reliability|hardware|embedded)"
+    r" (?:engineer|dev|developer)"
+    r"|dba|sre)\W*$",
     re.IGNORECASE,
 )
 # "Which roles are you a good fit for these days?" asks for the roles I am looking for.
 _WHICH_ROLE = re.compile(
     r"\b(?:what|which)(?: (?:kinds?|types?|sorts?) of)? (?:roles?|jobs?|positions?)\b", re.I
 )
+_PAST = re.compile(r"\bdid (?:you|u|he|basel) qualify\b|\bpromot(?:ion|ed)\b", re.IGNORECASE)
 _SOFTWARE = re.compile(_SOFTWARE_JOB, re.IGNORECASE)
 _FRONTEND = re.compile(r"\b(?:front[- ]?end|ui|web|react)\b", re.IGNORECASE)
 # "A junior backend role", but not "you will mentor junior engineers" in a job description.
@@ -61,37 +71,100 @@ _LEVEL = re.compile(
     re.IGNORECASE,
 )
 
+# The words before the job noun: "a <video streaming> engineer".
+_KIND = re.compile(
+    r"((?:[\w+#./-]+ ){1,5})(?:engineer(?:ing)?|dev(?:eloper)?|programmer|architect|role"
+    r"|position|job|opening)\b",
+    re.IGNORECASE,
+)
+_FIELD_ALONE = re.compile(r"\b(?:dba|sre|qa|devops|tester)\b", re.IGNORECASE)
+_BEFORE_KIND = re.compile(
+    r".*\b(?:an?|the|our|your|for|as|hiring|you|this|that|some|any|of|we|need|in)\b", re.IGNORECASE
+)
+# What my work is as a whole: no single section or line says it, so the model looks.
+_BROAD = (
+    r"back[- ]?end|front[- ]?end|full[- ]?stack|software|platform|infra(?:structure)?|cloud|web|ui"
+    r"|distributed(?: systems?)?|developer (?:tools|tooling|experience)|solutions?"
+)
+# A level or an employer is no field of work.
+_NO_FIELD = re.compile(
+    rf"\b(?:{_BROAD}|senior|junior|staff|principal|lead|entry|mid|level|experienced|good|great"
+    r"|strong|remote|full[- ]time|contract|engineer(?:ing)?|dev(?:eloper)?|administrator|admin"
+    r"|team|and|or|site|microsoft|google)\b|^\W*systems?\b",
+    re.IGNORECASE,
+)
+# What the sources call it. "design" alone is in "design reviews".
+_FIELD = {
+    "dba": "database",
+    "sre": "reliability",
+    "qa": "test",
+    "tester": "test",
+    "devops": "ci/cd",
+    "design": "design system",
+}
+
 _NEAREST = "at <Company> I <the nearest work its source describes>."
 
 
 def is_role_fit_question(question: str) -> bool:
-    return bool(_ROLE_FIT.search(question)) and not _WHICH_ROLE.search(question)
+    return (
+        bool(_ROLE_FIT.search(question))
+        and not _WHICH_ROLE.search(question)
+        and not _PAST.search(question)
+    )
 
 
-def role_fit_hint(question: str, unused: str = "") -> str:
+def job_topic(question: str) -> list[str]:
+    """What kind of software job it is: ["video", "streaming"]. [] for any other job, and for a
+    broad one ("a senior backend role")."""
+    if not is_role_fit_question(question) or not _SOFTWARE.search(question):
+        return []
+    fields = [_BEFORE_KIND.sub("", match[1]) for match in _KIND.finditer(question)]
+    for field in [*fields, *_FIELD_ALONE.findall(question)]:
+        words = re.split(r"[\s/-]+", _NO_FIELD.sub(" ", field.casefold()))
+        if topic := [_FIELD.get(word, word) for word in words if len(word) > 1]:
+            return topic
+    return []
+
+
+def role_fit_hint(question: str, unused: str = "", technology: str = "", work: str = "") -> str:
     """The lines the answer prompt ends with, or "" for any other question.
 
-    ``unused`` is a technology the job is about that no source names.
+    The sources settle the rest (``tech_facts.py``): ``unused`` is a technology the job is
+    about that none names, ``technology`` what to say of one I have used, and ``work`` a
+    sentence on work of that kind.
     """
     if not is_role_fit_question(question):
         return ""
     # One slot per answer shape: a second one ("In <that job> I also <another thing>") made the
     # model credit one employer's results to another, or to a personal project.
-    work = "At <Company> I <built or ran something of that kind, with its result>."
+    built = "At <Company> I <built or ran something of that kind, with its result>."
     if unused:
         shapes = (
             f'No source names {unused}, so answer like "I haven\'t used {unused}, but {_NEAREST}"'
         )
+    elif technology:
+        shapes = technology
     elif _LEVEL.search(question):
         shapes = (
             "It asks about a level, not only a field, so say neither yes nor no: answer like "
-            f'"{work}" with the one or two pieces of work that show most responsibility.'
+            f'"{built}" with the one or two pieces of work that show most responsibility.'
+        )
+    elif work:
+        shapes = (
+            'Answer like "Yes. At <Company or project> I <what I did, in a few plain words, with '
+            f'its result>." and use only this: {work}'
+        )
+    elif job_topic(question) and not re.search(rf"\b(?:{_BROAD})\b", question, re.IGNORECASE):
+        shapes = (
+            "No source shows work in that very field, so never say that other work is part of "
+            f'it: answer like "Not as my main job, but {_NEAREST}"'
         )
     else:
         frontend = _FRONTEND.search(question)
         project = "In my personal project <Project> I <built something of that kind>."
         shapes = (
-            f'If a source describes work of that very kind, answer like "Yes. {work}" '
+            f'If a source describes work of that very kind, answer like "Yes. {built}" '
             # With this shape too, the model moved an employer's dashboards to a personal project.
             + ("" if frontend else f'or "Yes. {project}" ')
             + "with one to three such pieces of work. If no source does, never stretch other work "

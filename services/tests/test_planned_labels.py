@@ -550,9 +550,10 @@ def test_answer_prompt_v17_persona_brevity_dual_experience_and_factuality():
     assert "Never state a price, count or size that is not in the sources." in style
     # Dual experience: both sides the sources support, never an invented one.
     assert "where I used it at work" in style and "in which personal project" in style
-    # Owner, 2026-10-04: never volunteer the missing side, except for production questions.
+    # Owner, 2026-10-04: never volunteer the missing side. A production question gets its "No"
+    # from tech_facts.py (v33).
     assert "never mention where I did not use it" in style
-    assert '"No, but I used it extensively in my personal project <name>' in style
+    assert '"No, but I used it extensively in my personal project <name>' not in style
     assert "Never invent a use." in style
     # Absent tech: the memory phrase via an example (as a rule it caught the db chip).
     assert "A: I don't have <Language> in my memory." in style

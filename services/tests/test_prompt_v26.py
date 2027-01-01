@@ -99,7 +99,11 @@ def test_the_prompt_ends_with_how_to_answer_a_fit_question(route):
 @pytest.mark.parametrize("question", SOFTWARE)
 def test_a_software_job_is_never_refused(question):
     hint = role_fit_hint(question)
-    assert "Yes. At <Company> I" in hint and "Not as my main job, but" in hint
+    assert "Not as my main job, but" in hint
+    # Since v33 a field that no source is headed with offers no "Yes" (tech_facts.job_work).
+    assert ("Yes. At <Company> I" in hint) is ("UI" in question or "solutions" in question)
+    work = role_fit_hint(question, work="I built a widget line.")
+    assert "Yes. At <Company or project> I" in work
     assert "isn't my field" not in hint
 
 
