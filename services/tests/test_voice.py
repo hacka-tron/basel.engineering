@@ -73,6 +73,16 @@ SAME = {
         "What are your salary expectations?",
         "How much do you want to make?",
     ],
+    "rec-fun-fav-project": [
+        # The bot offers this one itself (small_talk.OFFERS).
+        "Ask me which project I'm proudest of.",
+        "Which project are you proudest of?",
+        "What project are you most proud of?",
+        "What's the project you're most proud of?",
+        "What's your favorite project?",
+        "What is your favourite project you've worked on?",
+        "What's your proudest project?",
+    ],
 }
 
 
@@ -101,6 +111,13 @@ def test_the_approved_answer_is_read_last_for_its_question(item_id, question):
         "Tell me about your projects",
         "How does this website work?",
         "what are you working on",
+        # Work, a part of it, or a reason is another question.
+        "What are you most proud of at work?",
+        "Which project at Google are you proudest of?",
+        "What's your favorite work project?",
+        "Why is it your favorite project?",
+        "What skill are you proudest of?",
+        "What's your favorite project and your favorite movie?",
     ],
 )
 def test_other_questions_are_answered_from_the_sources(question):
@@ -185,7 +202,7 @@ def test_a_draft_is_never_used():
 
 def test_a_long_message_is_matched_quickly():
     assert not fewshot.get_examples().own_answer("have you used " * 70, "about_me")
-    assert ask._PROMPT_VERSION == "v30"
+    assert ask._PROMPT_VERSION == "v31"
 
 
 @pytest.mark.parametrize(

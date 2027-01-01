@@ -186,6 +186,16 @@ VOICE_EXAMPLES = {
         r"|what (?:do|would) (?:you|u) (?:want|expect) to (?:make|earn|be paid)",
         _PAY,
     ),
+    # "proudest" alone took any project found (prompt v31). "... at work" is another question.
+    "rec-fun-fav-project": Voice(
+        r"(?:ask me )?(?:what|which) project (?:(?:are|r) (?:you|u)|im|i am|is basel) "
+        r"(?:the )?(?:proudest|most proud) of"
+        r"|what(?:s| is) the project (?:(?:you|u)(?:re| are)|basel is) (?:the )?"
+        r"(?:proudest|most proud) of"
+        r"|(?:what(?:s| is)|which is) (?:your|ur|basels) (?:favou?rite|proudest) project"
+        r"(?: (?:that )?(?:(?:you|u)(?:ve| have)|basel has) "
+        r"(?:ever )?(?:worked on|built|done|made))?"
+    ),
     "cas-how-does-this-website-work": Voice(
         rf"how (?:does|do) {_SITE} (?:actually |really )?"
         rf"(?:work|{_ANSWERS})"
