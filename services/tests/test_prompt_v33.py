@@ -179,6 +179,11 @@ def test_a_job_of_that_kind_gets_its_work(known):
     assert "use only this: At Microsoft, I hardened the kite string." in prompt
 
 
+def test_a_sentence_keeps_its_result():
+    told = f"At Google, I built hats for all of the owls, {'very ' * 15}nice, and saved 9 days."
+    assert job_work(["hats"], [_chunk(f"## Hats\n\n{told}")]) == told
+
+
 def test_a_long_sentence_is_cut_short():
     long = _chunk(
         "## Hats\n\nAt Google, on hat services, I also built hats for all of the owls, "

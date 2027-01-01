@@ -525,7 +525,7 @@ def _brief(line: str) -> str:
     line = re.sub(r"^(At [A-Z]\w+), on [^,]{1,60}, I ", r"\1, I ", line).replace(
         " I also ", " I ", 1
     )
-    if len(line.split()) <= 25:
+    if len(line.split()) <= 35:  # the result often comes last
         return line
     parts = line.split(", ")
     starts = (", ".join(parts[:n]) for n in range(1, len(parts)))
