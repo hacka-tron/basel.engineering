@@ -119,6 +119,12 @@ _KNOWS = (
 )
 _AI = r"(?:ai|artificial intelligence)(?: tools)?"
 _AWS = r"(?:aws|amazon web services)"
+_SITE = r"(?:this|the|your|it)(?: (?:web ?site|site|page|thing|chat ?bot|chat|bot))?"
+# The whole casual question: "... when the cache misses" or "... so fast" is a technical one.
+_ANSWERS = (
+    r"(?:answer(?: (?:me|people|visitors|(?:a |my |the |our |peoples )?questions?))?"
+    r"|come up with (?:(?:an|the|its|your|ur|these|those|all the) )?(?:answers?|replies))"
+)
 _AT_WORK = r"(?: (?:in prod(?:uction)?|at work|professionally|in a professional setting))?"
 
 
@@ -181,9 +187,13 @@ VOICE_EXAMPLES = {
         _PAY,
     ),
     "cas-how-does-this-website-work": Voice(
-        r"how (?:does|do) (?:this|the|your|it)"
-        r"(?: (?:web ?site|site|page|thing|chat ?bot|chat|bot))? work"
-        r"|(?:ask me )?how this (?:web ?site|site) works",
+        rf"how (?:does|do) {_SITE} (?:actually |really )?"
+        rf"(?:work|{_ANSWERS})"
+        rf"|how do (?:you|u) (?:actually |really )?{_ANSWERS}"
+        r"|(?:ask me )?how this (?:web ?site|site) works"
+        r"|what happens (?:when|after|once|if) i (?:hit (?:send|enter)|press (?:send|enter)"
+        r"|(?:ask|send|type)(?: (?:you|u|it))?(?: (?:a|my|the|this) (?:question|message)"
+        r"| something)?)",
         corpus="about_system",
     ),
 }
