@@ -96,6 +96,41 @@ def skill_places(sheet: str) -> dict[str, str]:
     return places
 
 
+_ON_CALL = re.compile(r"\bon[- ]?call\b", re.IGNORECASE)
+# "Have you been on call?", "any on-call experience?". How I would like it, how often it was or
+# what I changed about it are other questions.
+_ASKS_ON_CALL = re.compile(
+    r"\b(?:have|did|were|was) (?:you|u|basel|he) (?:ever )?"
+    r"(?:(?:been|be|done|do|taken?|worked|work) )?(?:any )?on[- ]?call"
+    r"(?= (?:before|at|in|for)\b|\W*$)"
+    r"|\bon[- ]?call (?:experience|shifts?|duty|work)\b|^\W*on[- ]?call\W*$",
+    re.IGNORECASE,
+)
+_ON_CALL_WISH = re.compile(
+    r"\b(?:would|will|can|could|ok|okay|fine|willing|open|comfortable|happy|mind|like|how)\b",
+    re.IGNORECASE,
+)
+
+
+def asks_on_call(question: str) -> bool:
+    """True when the question is whether or where I have been on call."""
+    return bool(_ASKS_ON_CALL.search(question)) and not _ON_CALL_WISH.search(question)
+
+
+def on_call_hint(question: str, sheet: str) -> str:
+    """The sheet's lines on on-call, for the end of the prompt (v34): without them one employer
+    was left out, or the shifts were told as shifts for the services named around them."""
+    lines = [line[2:] for line in sheet.splitlines() if line[:2] == "- " and _ON_CALL.search(line)]
+    if not lines or not asks_on_call(question):
+        return ""
+    there = [line for line in lines if set(line.split()[1:2]) & set(re.findall(r"\w+", question))]
+    return (
+        f"\nThis is all I know about my on-call work: {' '.join(there or lines)} Name every "
+        "employer in it. No source says which services or teams the shifts were for, so name "
+        "none.\n"
+    )
+
+
 def _plain(line: str) -> str:
     return " ".join(word.rstrip(".") for word in re.findall(r"[\w.+#/]+", line.casefold()))
 

@@ -14,6 +14,7 @@ import re
 from itertools import chain
 
 from services.glassbox.fact_sheet import SHEET_SOURCE, skill_places
+from services.glassbox.providers.base import is_exact_abstention
 from services.glassbox.question_parts import looks_multi_part
 from services.glassbox.retrieval.search import (
     EXPERIENCE_BY_SOURCE,
@@ -561,6 +562,28 @@ def unused_technology(question: str, chunks: list) -> str:
     if not names or any(_named(name, chunks) for name in names):
         return ""
     return _asked_name(names[0], question)
+
+
+# "Have you used <tool>?" as the whole question. Any word can follow "used", only a name the rest.
+_NAME = r"[A-Z][\w.+#/-]*(?<![.])(?: [A-Z][\w.+#/-]*(?<![.])){0,2}"
+_ASKS_FOR_TOOL = re.compile(
+    rf"\W*(?i:(?:have you (?:ever )?used|do you use|did you use)) (?P<used>{_NAME}|[\w+#-]{{3,}})"
+    r"(?i: (?:before|at work|in production|professionally))?\W*"
+    rf"|\W*(?i:have you (?:ever )?worked with|do you know|are you familiar with"
+    rf"|(?:do you have )?(?:any )?experience (?:with|in|using)) (?P<known>{_NAME})"
+    rf"(?i: (?:before|at work|in production|professionally))?\W*"
+    rf"|\W*(?i:do you have any|do you have|any) (?P<any>{_NAME}) experience\W*"
+)
+
+
+def not_in_memory(question: str, chunks: list, answer: str) -> str:
+    """``answer``, or if that is the bare abstention and the question is about one tool that no
+    source names, that the tool is not in my memory (v34)."""
+    match = is_exact_abstention(answer) and _ASKS_FOR_TOOL.fullmatch(question)
+    name = match and (match["used"] or match["known"] or match["any"])
+    if not name or any(re.search(_spelled(name), chunk.text, re.IGNORECASE) for chunk in chunks):
+        return answer
+    return f"I don't have {name} in my memory."
 
 
 def _ties_to_work(name: str, sentence: str) -> bool:

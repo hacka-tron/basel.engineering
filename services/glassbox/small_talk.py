@@ -175,6 +175,11 @@ _INTERVIEW = re.compile(
     r"(?:years?|yrs?)(?: time| from)?"
     r"|(?:what(?:s| is) (?:your|ur)|do (?:you|u) have an?|tell (?:me|us) about (?:your|ur)) "
     r"(?:five|5|ten|10) year plan"
+    # "AWS certified?" is as close to the sources as "AWS?", so it got a "Yes" (v34). "Is k3s
+    # certified?" is about the tool.
+    r"|(?:(?:are|r) (?:you|u) (?:an? )?|(?!(?:is|was|are|does|did|get|who|what|how|why)\b))"
+    r"(?:\w+ ){1,2}certified"
+    r"|(?:are|r) (?:you|u) certified(?: (?:in|on|for|with) \w+(?: \w+)?)?"
 )
 
 INTENT_SYSTEM = (
