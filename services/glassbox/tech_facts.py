@@ -722,7 +722,7 @@ _COMMON = set(
     "new all also have has had been did one core work project effort initiative team group "
     "engineer engineering developer service system software microsoft google azure "
     "distributed design implementation development deployment lead led leader leading "
-    "technical headed spearheaded build built designed".split()
+    "technical headed heading spearheaded build built designed".split()
 )
 _ENDING = re.compile(r"(?<=\w{3})(?:ing|ed|es|e|s)$")
 
@@ -733,7 +733,9 @@ def _content(text: str) -> set[str]:
     return {_ENDING.sub("", word) for word in words} - {_ENDING.sub("", w) for w in _COMMON}
 
 
-_LEADS = re.compile(r"\b(?:led|lead|leading|leader|headed|spearhead(?:ed|ing))\b", re.IGNORECASE)
+_LEADS = re.compile(
+    r"\b(?:led|lead|leading|leader|head(?:ed|ing)|spearhead(?:ed|ing))\b", re.IGNORECASE
+)
 _MADE = r"(?:[a-z]+ed|built|wrote|rewrote|set up|ran)"
 # "I designed and built", "I built some of": my part, as a source tells it.
 _MY_PART = re.compile(
@@ -848,6 +850,8 @@ def led_group(chunks: list, sentence: str) -> str:
     """
     claim = _LED_GROUP.search(sentence)
     if not claim or not any(_LEADS.search(chunk.text) for chunk in chunks):
+        return sentence
+    if _NEGATED.search(_CLAUSE.split(sentence[: claim.start()].casefold())[-1]):
         return sentence
     link, did = claim["link"], claim["did"]
     if _all_led(did, chunks):

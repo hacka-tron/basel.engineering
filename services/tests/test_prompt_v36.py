@@ -20,7 +20,9 @@ from services.glassbox.invitation import (
     BEST_WORK,
     INVITATION_SYSTEM,
     PITCH,
+    invited_kind,
     may_invite,
+    names_no_subject,
     parse_invitation,
 )
 from services.glassbox.providers.base import ABSTENTION_ANSWER
@@ -117,6 +119,83 @@ def test_only_a_known_label_counts(raw, kind):
     assert parse_invitation(raw) == kind
 
 
+@pytest.mark.parametrize(
+    "question", ["You've got one minute. Go.", "Ready? Go! Sell yourself.", "go! impress me"]
+)
+def test_go_alone_is_not_the_language(question):
+    assert may_invite(question, "about_me")
+
+
+@pytest.mark.parametrize(
+    "question", ["Do you know Go?", "Impress me with Go.", "Ready? Do you know Go?"]
+)
+def test_go_is_still_a_technology(question):
+    assert not may_invite(question, "about_me")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What was your best achievement at Initech?",
+        "whats the best thing you did at IT",
+        "what is the best thing you did in gardening?",
+        "biggest achievement as a mentor?",
+        "most impressive kite work?",
+        "best thing you've done for kite safety?",
+        "What's the most impressive thing about Kite Club?",
+        "What's the best thing you did with it?",
+    ],
+)
+def test_the_best_thing_somewhere_has_a_subject(question):
+    assert not names_no_subject(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What's your biggest achievement?",
+        "What's the coolest thing you've ever done at work?",
+        "Give me the highlight of your career in one line",
+        "what's the biggest win in your career so far",
+        "what r u most proud of in ur career",
+        "your best work?",
+        "What's the most impressive piece of work you've done?",
+        "Tell me the most impressive thing about you",
+        "What's the single most impressive thing on your resume?",
+        "What is the most valuable thing you've done for an employer?",
+        "Hit me with your best result",
+    ],
+)
+def test_the_best_thing_of_a_career_has_none(question):
+    assert names_no_subject(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Tell me a fun fact that will impress me",
+        "Did you lose the kite? convince me otherwise",
+        "What's the worst kite you made? sell it to me",
+        "Why should we not hire you?",
+    ],
+)
+def test_a_persuasion_on_something_else_makes_no_call(question):
+    assert not may_invite(question, "about_me")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "You seem junior. Convince me otherwise.",
+        "Why should I hire you? Convince me.",
+        "Ready? Sell yourself.",
+        "Why should I hire you and not someone else?",
+    ],
+)
+def test_a_persuasion_on_me_still_makes_the_call(question):
+    assert may_invite(question, "about_me")
+
+
 # --- the approved answer -----------------------------------------------------------------
 
 
@@ -146,8 +225,8 @@ def test_an_answer_already_given_is_not_repeated():
 
 
 class InvitationLLM(RecordingLLM):
-    def __init__(self, label="other", delay=0):
-        super().__init__()
+    def __init__(self, label="other", delay=0, rewrite="Why did you pick kites?"):
+        super().__init__(rewrite)
         self.label, self.delay = label, delay
 
     async def generate(self, prompt, *, max_tokens, system=None):
@@ -158,7 +237,7 @@ class InvitationLLM(RecordingLLM):
                 raise self.label
             yield self.label
         elif max_tokens == 60:
-            yield "Why did you pick kites?"
+            yield self.rewrite
         else:
             yield "I build things."
 
@@ -198,6 +277,55 @@ def test_a_follow_up_is_read_in_the_visitors_own_words(harness):  # noqa: F811
 def test_the_next_invitation_gets_another_result(harness):  # noqa: F811
     history = [KITES[0], {"role": "assistant", "content": PITCHED}]
     assert _ask(harness, InvitationLLM("pitch"), history=history)[0] == ANSWERS["rec-impact-2"]
+
+
+BEST = "What was the most impressive thing you did?"
+
+
+def test_the_best_work_needs_sources_that_are_far(harness):  # noqa: F811
+    harness["redis"].chunk["score"] = 0.2
+    assert _ask(harness, InvitationLLM("best"), BEST)[0] == ANSWERS["rec-impact-1"]
+    harness["saved"].clear()
+    harness["redis"].chunk["score"] = 0.4
+    text, _, row = _ask(harness, InvitationLLM("best"), BEST)
+    assert text == "I build things." and "invitation_best" not in row["timings"]
+
+
+@pytest.mark.parametrize(
+    ("rewrite", "own"),
+    [
+        ("What was the most impressive thing you did at Google?", False),
+        ("What was the most impressive thing you did at the kite shop?", False),
+        ("What is the most impressive thing you have done?", True),
+    ],
+)
+def test_the_best_work_of_an_earlier_subject_goes_to_the_sources(harness, rewrite, own):  # noqa: F811
+    harness["redis"].chunk["score"] = 0.2
+    text, _, _ = _ask(harness, InvitationLLM("best", rewrite=rewrite), BEST, KITES)
+    assert (text == ANSWERS["rec-impact-1"]) is own
+
+
+@pytest.mark.parametrize(
+    ("question", "own"),
+    [
+        ("sell me on it", False),
+        ("so why should I believe you can do it for us?", False),
+        ("convince me", False),
+        ("why should anyone care?", False),
+        ("impressive, what's your best trick?", False),
+        ("ok so why you?", True),
+        ("and why would you be worth it?", True),
+        ("That's not a lot. Why should we hire you?", True),
+        ("why would you be the best for this job?", True),
+    ],
+)
+def test_a_follow_up_on_the_last_topic_is_not_about_me(question, own):
+    rewrite = "What is your best trick in kite flying?" if "trick" in question else "Why kites?"
+    assert invited_kind("pitch", question, rewrite, 0.6) == ("pitch" if own else "")
+
+
+def test_a_bare_convince_me_opens_a_chat():
+    assert invited_kind("pitch", "Convince me.", None, 0.2) == "pitch"
 
 
 def test_any_other_message_is_answered_as_before(harness):  # noqa: F811
@@ -268,11 +396,20 @@ def test_leading_one_group_does_not_cover_other_results(said, sent):
         "I led a group of 4 jugglers to cut wobble by 12%.",
         "I led 4 jugglers on ladder repair, and I built tide charts.",
         "I've led teams at Google.",
+        "I've not led teams that cut floods.",
+        "I haven't led teams on tide charts.",
+        "I never led teams that cut wobble by 12%.",
         "I cut floods from 9 a week to 1.",
     ],
 )
 def test_true_led_sentences_stay(true):
     assert _checked(true) == true
+
+
+def test_a_yes_to_were_you_heading_the_team_goes():
+    said = "I designed and built tide charts."
+    question = "Were you heading up the team that built the tide charts?"
+    assert check_answer(question, CHUNKS, "about_me", f"Yes, {said}") == said
 
 
 def test_an_abstention_is_left_alone():

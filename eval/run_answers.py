@@ -54,7 +54,7 @@ from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
 from services.glassbox.fact_sheet import get_sheet, with_sheet
 from services.glassbox.fewshot import get_examples
 from services.glassbox.identity import PLAIN_IDENTITY_REPLY, identity_reply, is_identity_question
-from services.glassbox.invitation import may_invite
+from services.glassbox.invitation import invited_kind, may_invite
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
     ContentFilteredError,
@@ -208,7 +208,10 @@ async def run_case(
         row["question_parts"] = parts
         row["invitation"] = None
         if get_examples().invited and may_invite(case["question"], case["corpus"]):
-            row["invitation"] = await _invitation(llm, case["id"], case["question"])
+            label = await _invitation(llm, case["id"], case["question"])
+            score = max((chunk.score for chunk in chunks), default=0)
+            row["invitation_label"] = label
+            row["invitation"] = invited_kind(label, case["question"], rewrite, score)
         intent, intent_tokens, small_talk = None, (0, 0), None
         if is_identity_question(case["question"], follow_up=bool(history)):
             # Same as the API (prompt v24): a fixed reply, no LLM call.

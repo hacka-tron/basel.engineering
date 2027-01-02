@@ -53,6 +53,7 @@ from services.glassbox.invitation import (
     INVITATION_MAX_TOKENS,
     INVITATION_SYSTEM,
     invitation_prompt,
+    invited_kind,
     may_invite,
     parse_invitation,
 )
@@ -1827,6 +1828,8 @@ async def _stream(
             except TimeoutError:
                 LOGGER.warning("Invitation for %s timed out; answering without it", request_id)
             invitation_missing = invited is None
+            score = max((chunk.score for chunk in chunks), default=0)
+            invited = invited_kind(invited, request.question, rewritten_query, score)
         said = [message.content for message in request.history if message.role == "assistant"]
         if own := get_examples().invited_answer(invited, request.question, said):
             # Sent by code: between sources on other things the model often refused to repeat it.
