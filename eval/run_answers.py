@@ -34,6 +34,7 @@ from services.glassbox.api.ask import (
     WorkerChunk,
     _clean_rewrite,
     _intent,
+    _invitation,
     _prompt,
     _rewrite_prompt,
     _split_question,
@@ -51,7 +52,9 @@ from services.glassbox.api.ask import (
 from services.glassbox.cache.embedding import normalize_question
 from services.glassbox.chat_privacy import PRIVACY_REPLY, is_privacy_question
 from services.glassbox.fact_sheet import get_sheet, with_sheet
+from services.glassbox.fewshot import get_examples
 from services.glassbox.identity import PLAIN_IDENTITY_REPLY, identity_reply, is_identity_question
+from services.glassbox.invitation import invited_kind, may_invite
 from services.glassbox.providers.base import (
     ABSTENTION_ANSWER,
     ContentFilteredError,
@@ -203,6 +206,12 @@ async def run_case(
             # Like the API: a follow-up splits its standalone rewrite.
             parts = await _split_question(llm, case["id"], rewrite or case["question"])
         row["question_parts"] = parts
+        row["invitation"] = None
+        if get_examples().invited and may_invite(case["question"], case["corpus"]):
+            label = await _invitation(llm, case["id"], case["question"])
+            score = max((chunk.score for chunk in chunks), default=0)
+            row["invitation_label"] = label
+            row["invitation"] = invited_kind(label, case["question"], rewrite, score)
         intent, intent_tokens, small_talk = None, (0, 0), None
         if is_identity_question(case["question"], follow_up=bool(history)):
             # Same as the API (prompt v24): a fixed reply, no LLM call.
@@ -216,6 +225,11 @@ async def run_case(
         elif small_talk := fixed_kind(case["question"], case["corpus"]):
             said = [turn.content for turn in history if turn.role == "assistant"]
             answer, tokens_in, tokens_out = pick_line(small_talk, case["corpus"], said), 0, 0
+        elif own := get_examples().invited_answer(
+            row["invitation"], case["question"], [t.content for t in history if t.role != "user"]
+        ):
+            # Same as the API (prompt v36): the approved answer, sent by code.
+            answer, tokens_in, tokens_out = own.answer, 0, 0
         elif not chunks:
             # Same as the API: no sources means the canonical abstention, no LLM call.
             answer, tokens_in, tokens_out = ABSTENTION_ANSWER, 0, 0

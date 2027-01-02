@@ -722,7 +722,7 @@ _COMMON = set(
     "new all also have has had been did one core work project effort initiative team group "
     "engineer engineering developer service system software microsoft google azure "
     "distributed design implementation development deployment lead led leader leading "
-    "technical headed spearheaded build built designed".split()
+    "technical headed heading spearheaded build built designed".split()
 )
 _ENDING = re.compile(r"(?<=\w{3})(?:ing|ed|es|e|s)$")
 
@@ -733,7 +733,9 @@ def _content(text: str) -> set[str]:
     return {_ENDING.sub("", word) for word in words} - {_ENDING.sub("", w) for w in _COMMON}
 
 
-_LEADS = re.compile(r"\b(?:led|lead|leading|leader|headed|spearhead(?:ed|ing))\b", re.IGNORECASE)
+_LEADS = re.compile(
+    r"\b(?:led|lead|leading|leader|head(?:ed|ing)|spearhead(?:ed|ing))\b", re.IGNORECASE
+)
 _MADE = r"(?:[a-z]+ed|built|wrote|rewrote|set up|ran)"
 # "I designed and built", "I built some of": my part, as a source tells it.
 _MY_PART = re.compile(
@@ -801,6 +803,65 @@ def _not_led(about: set[str], chunks: list, sentence: str) -> tuple[str, str] | 
         if count > best and (count > 1 or (len(about) == 1 and there)):
             best, found = count, (part["part"], line)
     return found
+
+
+_RESULT_VERB = (
+    r"(?:cut|reduced?|eliminated?|lowered|lower|improved?|increased?|raised?|saved?|shipped|ship"
+    r"|boosted|boost|stabilized?|stopped|stop|ended|drove|drive|delivered|deliver)"
+)
+# "led teams that cut A and B", "led a group of cooks on A": a group and what it did.
+_LED_GROUP = re.compile(
+    r"\bled (?P<group>(?:(?!(?:of|on|to|in|for|with|across|by|from|and)\b)[\w-]+ ){0,4}?"
+    r"(?P<noun>teams?|groups?|engineers|developers|efforts?|projects?|initiatives?)"
+    r"(?: of(?: [\w-]+){1,4}?)?) "
+    rf"(?P<link>that|which|who|to(?= {_RESULT_VERB}\b)|on|in) "
+    r"(?P<did>.+?)(?=[.;!?](?:\s|$)|,? (?:and|but|while|where) "
+    rf"(?:I\b|at [A-Z]|(?!{_RESULT_VERB}\b){_MADE}\b)|$)"
+)
+# Words that two different results share.
+_ANY_RESULT = re.compile(
+    rf"\b(?:{_RESULT_VERB}|\d|(?:hour|day|week|month|year)s?|about|roughly|zero|recurring"
+    r"|reliability|performance)\b"
+)
+
+
+def _all_led(did: str, chunks: list) -> bool:
+    """True when a line on something I led tells of each part of "A, B and C"."""
+    lines = [
+        _content(line)
+        for chunk in chunks
+        for line in _SENTENCE.split(chunk.text)
+        if _LEADS.search(line)
+    ]
+    for part in re.split(r",? and |, ", did):
+        about = _content(_ANY_RESULT.sub("", part.casefold()))
+        shared = max((len(about & line) for line in lines), default=0)
+        if about and shared < 2 and 2 * shared < len(about):
+            return False
+    return True
+
+
+def led_group(chunks: list, sentence: str) -> str:
+    """``sentence`` without "led teams that" before work or results that no source says I led,
+    and with "a team" for "teams" before those that one does (prompt v36).
+
+    "I led teams that cut A and B" becomes "I cut A and B": leading the work on A says nothing
+    about B. "I've led teams" alone stays.
+    """
+    claim = _LED_GROUP.search(sentence)
+    if not claim or not any(_LEADS.search(chunk.text) for chunk in chunks):
+        return sentence
+    if _NEGATED.search(_CLAUSE.split(sentence[: claim.start()].casefold())[-1]):
+        return sentence
+    link, did = claim["link"], claim["did"]
+    if _all_led(did, chunks):
+        if claim["noun"] != "teams" or not _content(did):
+            return sentence
+        return f"{sentence[: claim.start('group')]}a team{sentence[claim.end('group') :]}"
+    if link in ("that", "which", "who") and not re.match(rf"{_RESULT_VERB}\b", did):
+        return sentence  # "a team that built X": led() has the words for my part
+    said = {"to": "worked to ", "on": "worked on ", "in": "worked in "}.get(link, "")
+    return f"{sentence[: claim.start()]}{said}{sentence[claim.start('did') :]}"
 
 
 def led(question: str, chunks: list, sentence: str) -> str:
