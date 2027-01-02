@@ -24,13 +24,15 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
 
 from services.glassbox.identity import every_sentence_matches
+from services.glassbox.invitation import BEST_WORK, PITCH, wants_one_sentence
 from services.glassbox.question_parts import CONTRACT_TERMS
 
 LOGGER = logging.getLogger(__name__)
@@ -217,6 +219,10 @@ VOICE_EXAMPLES = {
         corpus="about_system",
     ),
 }
+# The approved answer to each kind of open invitation (invitation.py), then others for a visitor
+# who has read it already.
+_MORE = ("rec-impact-2", "rec-impact-3")
+INVITED = {PITCH: ("rec-why-should-we-hire-you", *_MORE), BEST_WORK: ("rec-impact-1", *_MORE)}
 _LIMITS = {
     "strict": len(STRICT_EXAMPLE_IDS),
     "casual": len(CASUAL_EXAMPLE_IDS),
@@ -250,6 +256,8 @@ class ExampleSet:
     voice: dict[str, Example] = field(default_factory=dict)
     # The line of RECENT_ROLE_ID.
     recent_role: str = ""
+    # By id, those of INVITED.
+    invited: dict[str, Example] = field(default_factory=dict)
 
     def own_answer(self, question: str, corpus: str | None) -> Example | None:
         """The approved answer to this very question, however it is worded, else None."""
@@ -262,6 +270,20 @@ class ExampleSet:
             ),
             None,
         )
+
+    def invited_answer(
+        self, kind: str | None, question: str, said: Sequence[str] = ()
+    ) -> Example | None:
+        """The approved answer to an open invitation, one not yet ``said`` in the conversation
+        if there is one. Asked for one sentence, it is the first: the pitch's has the number."""
+        if not kind:
+            return None
+        short = wants_one_sentence(question)
+        known = [self.invited[i] for i in INVITED[PITCH if short else kind] if i in self.invited]
+        if short:
+            known = [replace(e, answer=re.split(r"(?<=[.!?])\s", e.answer)[0]) for e in known]
+        fresh = [e for e in known if not any(e.answer in text for text in said)]
+        return next(iter(fresh or known), None)
 
 
 EMPTY = ExampleSet(source="placeholder", strict=(), casual=())
@@ -327,8 +349,9 @@ def select_examples(data: object) -> ExampleSet:
         if item_id in VOICE_EXAMPLES
     }
     recent = approved.get(RECENT_ROLE_ID)
+    invited = {i: approved[i][1] for ids in INVITED.values() for i in ids if i in approved}
     return ExampleSet(
-        "approved", strict, casual, playful, voice, recent[1].answer if recent else ""
+        "approved", strict, casual, playful, voice, recent[1].answer if recent else "", invited
     )
 
 

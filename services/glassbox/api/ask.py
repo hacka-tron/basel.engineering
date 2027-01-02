@@ -49,6 +49,13 @@ from services.glassbox.fact_sheet import (
 )
 from services.glassbox.fewshot import get_examples
 from services.glassbox.identity import identity_reply, is_identity_question
+from services.glassbox.invitation import (
+    INVITATION_MAX_TOKENS,
+    INVITATION_SYSTEM,
+    invitation_prompt,
+    may_invite,
+    parse_invitation,
+)
 from services.glassbox.killswitch import get_kill_switch
 from services.glassbox.limits import (
     REWRITE_BUDGET_UNITS,
@@ -222,7 +229,11 @@ _ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 # v35 (2027-01-01, card #318): the prompt is v34's, the answer check claims less. A place without
 # the skill leaves a list of places, "I led" becomes what a source says my part was when none
 # says I led that work, and a result the sources tell of other work is left out (tech_facts.py).
-_PROMPT_VERSION = "v35"
+# v36 (2027-01-01): an open invitation to impress ("Impress me.", "Why you and not someone more
+# senior?") gets an approved answer with one result. A short call beside the search names it
+# (services/glassbox/invitation.py). "I led teams that cut A and B" loses "led teams that" when
+# no source says both were led (tech_facts.led_group).
+_PROMPT_VERSION = "v36"
 # How long the answer step waits for the split call once retrieval is done; it has
 # usually finished by then (about 0.4 s against retrieval's 0.5 s or more).
 _SPLIT_WAIT_S = 2.0
@@ -1360,6 +1371,19 @@ async def _split_question(llm_provider, request_id: str, question: str) -> list[
     return None if raw is None else parse_parts(raw)
 
 
+async def _invitation(llm_provider, request_id: str, question: str) -> str | None:
+    """Prompt v36: what kind of open invitation it is, "" for none, None if the call fails."""
+    raw = await _short_call(
+        llm_provider,
+        request_id,
+        "Invitation",
+        invitation_prompt(question),
+        max_tokens=INVITATION_MAX_TOKENS,
+        system=INVITATION_SYSTEM,
+    )
+    return None if raw is None else parse_invitation(raw)
+
+
 async def _intent(
     llm_provider, request_id: str, questions: list[str]
 ) -> tuple[str, tuple[int, int]]:
@@ -1420,6 +1444,7 @@ async def _stream(
     coalesced = False
     log_tasks: list[asyncio.Task] = []
     split_task: asyncio.Task | None = None
+    invitation_task: asyncio.Task | None = None
     intent_task: asyncio.Task | None = None
     intent_kind: str | None = None
     intent_tokens = (0, 0)
@@ -1713,6 +1738,18 @@ async def _stream(
                 _split_question(llm_provider, request_id, retrieval_query)
             )
 
+        # Prompt v36: read from the visitor's own words, because a rewrite ties "why you?" to the
+        # last topic. Budgeted and run like the split.
+        if (
+            get_examples().invited
+            and may_invite(request.question, request.corpus)
+            and not await get_kill_switch(client).llm_disabled()
+            and await get_daily_budget(client).reserve(units=REWRITE_BUDGET_UNITS)
+        ):
+            invitation_task = asyncio.create_task(
+                _invitation(llm_provider, request_id, request.question)
+            )
+
         async with client.pubsub() as pubsub:
             await pubsub.subscribe(f"trace:{request_id}")
             yield await stage("queue", "start")
@@ -1782,6 +1819,38 @@ async def _stream(
                     yield frame("retrieval", retrieval_payload)
                 else:
                     raise ValueError(f"unknown worker trace type: {kind}")
+
+        invited, invitation_missing = None, False
+        if invitation_task is not None:
+            try:
+                invited = await asyncio.wait_for(invitation_task, timeout=_SPLIT_WAIT_S)
+            except TimeoutError:
+                LOGGER.warning("Invitation for %s timed out; answering without it", request_id)
+            invitation_missing = invited is None
+        said = [message.content for message in request.history if message.role == "assistant"]
+        if own := get_examples().invited_answer(invited, request.question, said):
+            # Sent by code: between sources on other things the model often refused to repeat it.
+            # They were not used, so they are neither shown nor logged, and nothing is cached.
+            timings[f"invitation_{invited}"] = 1
+            chunks = []
+            yield frame("retrieval", {"chunks": []})
+            yield token_frame(own.answer)
+            total_ms = elapsed_ms(request_start_ts)
+            await save(
+                total_ms=total_ms, tokens_in=0, tokens_out=0, answer=own.answer, abstained=False
+            )
+            yield frame(
+                "done",
+                {
+                    "total_ms": total_ms,
+                    "mode": "full",
+                    "answer_cache": "miss",
+                    "abstained": False,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                },
+            )
+            return
 
         if not chunks:
             # A new embedding model can temporarily have no indexed chunks. Avoid
@@ -2020,6 +2089,9 @@ async def _stream(
             # out or failed) may cover one part only; don't replay that for 24 hours.
             timings["question_split_missing"] = 1
             cache_skip = cache_skip or "split_missing"
+        if invitation_missing:
+            timings["invitation_missing"] = 1
+            cache_skip = cache_skip or "invitation_missing"
         if retrieval_mode != RETRIEVAL_MODE:
             # Mid-rollout skew (#208 review): an older worker searched About Basel
             # without the portfolio, so its answer must not fill the v22 cache.
@@ -2104,7 +2176,7 @@ async def _stream(
         LOGGER.exception("Ask request %s failed", request_id)
         yield frame("error", {"code": "internal", "message": "The request could not be completed"})
     finally:
-        for task in (split_task, intent_task):
+        for task in (split_task, invitation_task, intent_task):
             if task is not None and not task.done():
                 task.cancel()
         await answer_log.settle(log_tasks)
